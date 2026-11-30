@@ -116,10 +116,11 @@ public struct LiveWriteReport: Sendable, Equatable {
     public var line: String {
         let refusals = entries.filter { !$0.accepted }.map { "\(LiveHex.code($0.code)) \(PTP.Response.name($0.response))" }
         let notes = entries.compactMap(\.note)
-        return "live: \(written.count)/\(attempted) written"
-            + (refusals.isEmpty ? "" : " · refused: " + refusals.joined(separator: ", "))
-            + (notes.isEmpty ? "" : " · " + notes.joined(separator: " · "))
-            + (mismatched.isEmpty ? "" : " · DIDN'T STICK: " + mismatched.joined(separator: ", "))
+        var parts = ["live: \(written.count)/\(attempted) written"]
+        if !refusals.isEmpty { parts.append("refused: " + refusals.joined(separator: ", ")) }
+        if !notes.isEmpty { parts.append(notes.joined(separator: " · ")) }
+        if !mismatched.isEmpty { parts.append("DIDN'T STICK: " + mismatched.joined(separator: ", ")) }
+        return parts.joined(separator: " · ")
     }
 }
 

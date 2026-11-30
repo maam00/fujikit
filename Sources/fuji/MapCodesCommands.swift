@@ -70,8 +70,11 @@ enum MapCodesCLI {
         print("")
         for c in report.codes {
             let guess = c.agrees.map { $0 ? "the X-T5 guess was right" : "the X-T5 guess said \(c.inferred.map(String.init) ?? "?")" } ?? ""
-            print("  \(c.field) \(c.value) → \(c.file.map(String.init) ?? "?")" + (c.shiftEntry.map { ", shift entry \($0)" } ?? "")
-                + (guess.isEmpty ? "" : " (\(guess))") + (c.write == "clean" ? "" : " · NOT CLEAN: \(c.write)"))
+            var line = "  \(c.field) \(c.value) → \(c.file.map(String.init) ?? "?")"
+            if let shiftEntry = c.shiftEntry { line += ", shift entry \(shiftEntry)" }
+            if !guess.isEmpty { line += " (\(guess))" }
+            if c.write != "clean" { line += " · NOT CLEAN: \(c.write)" }
+            print(line)
         }
         for k in report.skipped { print("  skipped \(k.field) \(k.value): \(k.why)") }
         if let why = report.aborted { print("STOPPED EARLY: \(why)") }

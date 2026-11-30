@@ -350,10 +350,17 @@ enum ImportCLI {
     static func importRun(_ src: any PhotoSource, _ a: Args, _ library: ImportLibrary) async throws -> ImportSummary {
         let opts = try options(a)
         let verbose = a.verbose
-        print("into \(library.root.path)/<date>/ · "
-              + (opts.last.map { "the newest \($0) file(s) on the card" + (opts.since.map { " from \($0) on" } ?? "") }
-                 ?? opts.since.map { "photos from \($0) on" } ?? "every date on the card")
-              + (opts.thumbsOnly ? " · previews only" : "") + (opts.dryRun ? " · DRY RUN (nothing is copied)" : ""))
+        let scope: String = if let last = opts.last {
+            "the newest \(last) file(s) on the card" + (opts.since.map { " from \($0) on" } ?? "")
+        } else if let since = opts.since {
+            "photos from \(since) on"
+        } else {
+            "every date on the card"
+        }
+        var header = "into \(library.root.path)/<date>/ · \(scope)"
+        if opts.thumbsOnly { header += " · previews only" }
+        if opts.dryRun { header += " · DRY RUN (nothing is copied)" }
+        print(header)
         let counter = Mutex((index: 0, of: 0, lastPrint: 0))
         return try await PhotoImporter.run(source: src, library: library, options: opts) { event in
             switch event {
