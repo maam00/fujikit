@@ -176,8 +176,8 @@ enum CLI {
 
     /// Connect, run `body`, always close the session. `quiet` sends the progress lines to stderr (stdout stays data).
     /// `transport` replaces USB (the `--rehearse` fakes).
-    static func withCamera<T>(_ o: Options, quiet: Bool = false, transport injected: (any PTPTransport)? = nil,
-                              _ body: (FujiCamera) async throws -> T) async throws -> T {
+    static func withCamera<T: Sendable>(_ o: Options, quiet: Bool = false, transport injected: (any PTPTransport)? = nil,
+                              _ body: @MainActor (FujiCamera) async throws -> T) async throws -> T {
         let say: @Sendable (String) -> Void
         if quiet {
             say = { line in FileHandle.standardError.write(Data((line + "\n").utf8)) }
