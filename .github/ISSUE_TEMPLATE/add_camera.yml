@@ -1,0 +1,45 @@
+name: Add or Qualify a Camera
+description: Submit a USB qualification record or read-only camera report for a Fujifilm body/firmware
+labels: ["camera-support"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never attach raw `.dat` settings backups or serial numbers. `fuji qualify-usb --out record.json` redacts serial numbers automatically.
+  - type: input
+    id: model
+    attributes:
+      label: Camera model
+      placeholder: "e.g. X100VI, X-T5, X-T50, X-E5, X-M5, GFX100RF"
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+      placeholder: "e.g. 1.32"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "e.g. macOS 15.4"
+    validations:
+      required: true
+  - type: textarea
+    id: record
+    attributes:
+      label: Redacted output from `fuji info` or `fuji qualify-usb`
+      render: json
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Hardware verification checklist
+      options:
+        - label: Confirmed no raw `.dat` backup or serial number is included
+          required: true
+        - label: Ran `fuji qualify-usb` (write, readback, protected-slot check, exact restore)
+        - label: Power-cycled camera and passed `--restart-check`

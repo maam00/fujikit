@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  swift:
+    name: Build & Test (macOS)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Swift version
+        run: swift --version
+
+      - name: Run Swift test suite
+        run: swift test
+
+      - name: Build CLI with embedded Info.plist
+        run: make build
+
+      - name: Verify embedded Info.plist and CLI help
+        run: |
+          otool -P .build/debug/fuji | grep -q NSBluetoothAlwaysUsageDescription
+          .build/debug/fuji --help

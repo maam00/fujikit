@@ -1,0 +1,15 @@
+.build/
+.swiftpm/
+.DS_Store
+DerivedData/
+*.xcodeproj/
+backups/
+captures/
+*.dat
+*.RAF
+*.raf
+*.JPG
+*.jpg
+*.HIF
+*.hif
+*.log

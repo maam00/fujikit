@@ -1,0 +1,141 @@
+// fuji qualify-usb: the USB write bar for X100VI firmware without verified writes (1.31, 1.32, …). The engine and
+// every safety step are FujiKit USBQualification (USBQualification.swift); this file is arguments, private files
+// and printing. Run it only with the camera's owner present.
+#if os(macOS)
+import FujiKit
+import Foundation
+
+@MainActor
+enum QualifyCLI {
+    static let commands: Set<String> = ["qualify-usb"]
+    static let flag = USBQualification.flag
+
+    static let usage = """
+        fuji qualify-usb \(flag) [--recipe look.json] [--backup new.json] [--out record.json] [--rehearse]
+            Camera: CONNECTION MODE › USB RAW CONV./BACKUP RESTORE, on the cable. Always the whole bar, C7 only:
+            1. backs up C1–C7 to a NEW private file (mode 600; default backups/qualify-<model>-<fw>-<time>.json),
+               flushed and read back before anything is written. It holds the serial: never share it.
+            2. writes the test look into C7 and reads the name and every property back from a fresh snapshot
+            3. puts C7 back exactly from that backup
+            4. reads all seven slots and compares them with the backup byte for byte
+            5. writes an evidence record (no serial, no slot bytes; default next to the backup, *.evidence.json)
+            Without \(flag), firmware without verified writes is refused before anything is read, as every
+            other slot write is. On verified firmware (1.10) the flag isn't needed: the bar runs as a re-check.
+            --rehearse runs against a pretend X100VI on firmware 1.32 in this process (files in backups/rehearsal/).
+        fuji qualify-usb --restart-check --record record.json --backup the-same-backup.json [\(flag)] [--out new.json]
+            Run it twice. First: checks this is the backed-up camera on the same firmware and that it still equals the
+            backup, then writes the test look into C7 again and leaves it there. Switch the camera off and on, then run
+            the same command with the record it wrote: C7 must still hold the look exactly and C1–C6 the backup; C7 is
+            put back and all seven slots compared again. A record that passes everything ("qualified") is a candidate
+            tests/fixtures/camera/<MODEL>-<FW>.hardware.json for review. A record authorizes nothing.
+        Exit: 0 passed so far (or restart check armed) · 3 not qualified (keep the backup; the record says why)
+              1 refused or failed before anything was written.
+        """
+
+    static func run(_ argv: [String]) async throws -> Int32 {
+        let o = CLI.Options(argv)
+        if o.flags.contains("--help") || o.flags.contains("-h") {
+            print(usage)
+            return 0
+        }
+        try CLI.rejectUnknownFlags(o, allowed: [flag, "--recipe", "--backup", "--out", "--rehearse", "--restart-check", "--record"])
+        guard o.positional.isEmpty else {
+            throw CameraError.invalid("qualify-usb takes no file argument (got \(o.positional.joined(separator: " "))); nothing was written")
+        }
+        if let out = o.values["--out"], FileManager.default.fileExists(atPath: out) {
+            throw CameraError.invalid("\(out) already exists; choose a new record file (nothing is overwritten)")
+        }
+        let qualify = o.flags.contains(flag)
+        var look = USBQualification.testLook
+        if let file = o.values["--recipe"] {
+            look = try JSONDecoder().decode(Recipe.self, from: Data(contentsOf: URL(fileURLWithPath: file)))
+        }
+        if o.flags.contains("--restart-check") { return try await restartCheck(o, look: look, qualify: qualify) }
+        guard o.values["--record"] == nil else { throw CameraError.invalid("--record goes with --restart-check; nothing was written") }
+
+        let rehearse = o.flags.contains("--rehearse")
+        let dir = rehearse ? "\(o.backupsDir)/rehearsal" : o.backupsDir
+        let stamp = SlotBackup.fileStamp()
+        let chosen = o.values["--backup"]
+        if let chosen, FileManager.default.fileExists(atPath: chosen) {
+            throw CameraError.invalid("\(chosen) already exists; choose a new backup file (nothing is overwritten)")
+        }
+        print("qualify-usb: test look \"\(look.slotName)\" into C\(USBQualification.slot) only; C1–C7 backed up first, C7 put back after")
+        var outcome = try await CLI.withCamera(o, transport: rehearse ? RehearsalSlotCamera(firmware: "1.32") : nil) { cam in
+            try await USBQualification.run(cam, look: look, qualifyUnverifiedFirmware: qualify, host: host(rehearse),
+                keepBackup: { backup, data in
+                    let fw = BLESlotWriter.normalizeFirmware(backup.firmware) ?? "unknown"
+                    let path = chosen ?? "\(dir)/qualify-\(fileSafe(backup.model))-\(fw)-\(stamp).json"
+                    try keepPrivate(data, path)
+                    return path
+                }, log: { print("  \($0)") })
+        }
+        if rehearse {
+            // A rehearsal is never evidence: the fixture rules require a supervised session on a real body.
+            outcome.record.supervised = false
+            outcome.record.operatorNote = "REHEARSAL: a pretend camera in this process; not evidence"
+        }
+        let backupPath = outcome.backupPath ?? "<backup file>"
+        let recordPath = o.values["--out"] ?? backupPath.replacingOccurrences(of: ".json", with: "") + ".evidence.json"
+        try keepPrivate(try outcome.record.jsonData(), recordPath)
+        report(outcome.record, recordPath: recordPath, backupPath: backupPath)
+        return outcome.ok ? 0 : 3
+    }
+
+    static func restartCheck(_ o: CLI.Options, look: Recipe, qualify: Bool) async throws -> Int32 {
+        guard !o.flags.contains("--rehearse") else {
+            throw CameraError.invalid("--rehearse covers the main run; the restart check needs the real camera and a power cycle (the Swift tests rehearse it)")
+        }
+        guard let recordPath = o.values["--record"], let backupPath = o.values["--backup"] else {
+            throw CameraError.invalid("--restart-check needs --record <record.json> and --backup <the backup it was made with>; nothing was written")
+        }
+        let record = try USBQualification.Record.decode(Data(contentsOf: URL(fileURLWithPath: recordPath)))
+        let backupData = try Data(contentsOf: URL(fileURLWithPath: backupPath))
+        let backup = try SlotBackup.decode(backupData)
+        print("restart check (\(record.result == .restartPending ? "second run, after the power cycle" : "first run: C\(USBQualification.slot) gets the test look for the power cycle")) on \(record.model) \(record.firmware)")
+        let outcome = try await CLI.withCamera(o) { cam in
+            try await USBQualification.restartCheck(cam, record: record, backup: backup, backupData: backupData, look: look,
+                                                    qualifyUnverifiedFirmware: qualify, log: { print("  \($0)") })
+        }
+        let out = o.values["--out"] ?? "\(o.backupsDir)/qualify-\(fileSafe(record.model))-\(record.firmware)-\(SlotBackup.fileStamp())-\(outcome.record.result.rawValue).evidence.json"
+        try keepPrivate(try outcome.record.jsonData(), out)
+        report(outcome.record, recordPath: out, backupPath: backupPath)
+        return outcome.ok ? 0 : 3
+    }
+
+    static func report(_ r: USBQualification.Record, recordPath: String, backupPath: String) {
+        print("")
+        for (name, c) in [("write", r.checks.write), ("readback", r.checks.readback), ("exact_restore", r.checks.exactRestore),
+                          ("restart_persistence", r.checks.restartPersistence)] {
+            print("  \(name): \(c.result.rawValue.uppercased()) · \(c.detail)")
+        }
+        print("result: \(r.result.rawValue) (\(r.model) \(r.firmware))")
+        print("record: \(recordPath) (outcomes only; no serial or slot bytes)")
+        print("backup: \(backupPath) (private: holds the serial)")
+        switch r.result {
+        case .passedCurrentSession, .restartPending:
+            if r.result == .restartPending { print("NOW: switch the camera off and on. C\(USBQualification.slot) holds the test look until the next run puts it back.") }
+            print("next: fuji qualify-usb --restart-check --record \(recordPath) --backup \(backupPath)\(r.verifiedBeforeRun ? "" : " \(flag)")")
+        case .qualified:
+            print("next: \(r.next)")
+        case .notQualified:
+            print("put C\(USBQualification.slot) back if it differs: fuji restore \(backupPath) --slot \(USBQualification.slot)\(r.verifiedBeforeRun ? "" : " \(flag)")")
+        }
+    }
+
+    /// A new file only, mode 600, flushed and read back (BLETrialCLI.durable); its folder mode 700.
+    nonisolated static func keepPrivate(_ data: Data, _ path: String) throws {
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        try BLETrialCLI.durable(data, url)
+    }
+
+    nonisolated static func fileSafe(_ s: String) -> String { String(s.filter { $0.isLetter || $0.isNumber || $0 == "-" }) }
+
+    nonisolated static func host(_ rehearse: Bool) -> String {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        return (rehearse ? "REHEARSAL (pretend camera) on " : "") + "macOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
+    }
+}
+#endif

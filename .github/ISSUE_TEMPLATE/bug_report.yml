@@ -1,0 +1,24 @@
+name: Bug Report
+description: Report a bug in FujiKit or the `fuji` CLI
+labels: ["bug"]
+body:
+  - type: input
+    id: env
+    attributes:
+      label: Environment (macOS / iOS version, Swift version, Camera model & firmware)
+      placeholder: "macOS 15.4, Swift 6.0, X100VI fw 1.32"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Command or code snippet to reproduce
+      render: sh
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output (run with `--verbose` if using CLI; redact serials/SSIDs)
+    validations:
+      required: true

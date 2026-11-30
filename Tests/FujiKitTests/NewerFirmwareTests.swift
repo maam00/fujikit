@@ -1,0 +1,314 @@
+import Foundation
+import Testing
+@testable import FujiKit
+
+/// Groundwork for X100VI firmware newer than 1.10 (1.30 secure profile, 1.31 public, 1.32 preinstalled): settings-file
+/// layouts as data, a read-only probe, the USB write gate and the qualification bar. Every write gate stays as strict.
+@Suite("Newer firmware: layouts, probe, USB write gate, qualification")
+struct NewerFirmwareTests {
+    // MARK: Settings-file layouts
+
+    @Test func layoutTableHoldsOnlyTheFw110File() throws {
+        #expect(FujiSettingsFile.layouts.count == 1)
+        let layout = try #require(FujiSettingsFile.layouts.first)
+        #expect(layout.model == "X100VI" && layout.version == "0100" && layout.size == 70524 && layout.payloadStart == 0xA8)
+        #expect(layout.firmware == ["1.10"] && layout.key == "X100VI-0100-70524@0xA8")
+        #expect(FujiSettingsFile.fw110Size == 70524)
+        let file = try FujiSettingsFile(FakeFujiBLECamera.sampleSettings())
+        #expect(file.layout == layout && file.anchors == (0..<7).map { 0xF800 + $0 * 0x400 })
+        // Everything that used to say "1.10" now reads the table, with the same answers.
+        #expect(BLESlotWriter.supportedFirmware == ["1.10"])
+        #expect(CameraCompatibility.hasSettingsDecoder(model: "X100VI", firmware: "1.10"))
+        for firmware in ["1.11", "1.30", "1.31", "1.32", "Ver1.32"] {
+            #expect(!CameraCompatibility.hasSettingsDecoder(model: "X100VI", firmware: firmware))
+        }
+    }
+
+    @Test func anUnmappedLayoutIsRefusedAsNotMappedYetAndNeverPatched() throws {
+        let newer = FakeFujiBLECamera.secureSampleSettings()
+        let error = #expect(throws: SettingsFileError.self) { try FujiSettingsFile(newer) }
+        let text = error.map { "\($0)" } ?? ""
+        #expect(text.contains("not mapped yet") && text.contains("\(70524 + 1024) bytes") && text.contains("X100VI v0100 70524 bytes"))
+        #expect(text.contains("settings-probe"))
+        // Same size, another header version: keyed on the version too.
+        var version = [UInt8](FakeFujiBLECamera.sampleSettings())
+        version.replaceSubrange(0x10..<0x14, with: Array("0200".utf8))
+        #expect(throws: SettingsFileError.self) { try FujiSettingsFile(bytes: version) }
+        // The 1.10 file still patches exactly as before (golden vectors: LookPatchTests); an unmapped one never does.
+        let trial = #expect(throws: BLESlotTrialLab.Refusal.self) {
+            try BLESlotTrialLab.prepare(baseline: newer, placement: .init(slot: 7, recipe: FakeFujiBLECamera.sampleLooks[0]))
+        }
+        #expect(trial?.reason.contains("not mapped yet") == true)
+    }
+
+    // MARK: Probe
+
+    @Test func probeReportsStructureWithoutSerialOrAuthority() throws {
+        let p = FujiSettingsFile.probe(FakeFujiBLECamera.sampleSettings())
+        #expect(p.magicOK && p.lengthConsistent && p.layout == "X100VI-0100-70524@0xA8" && p.namesPlausible && p.notes.isEmpty)
+        #expect(p.records.count == 7 && p.records.first?.anchor == 0xF800 && p.records.first?.nameOffset == 0xF800 + 0x1E5)
+        #expect(p.records.allSatisfy { $0.name == nil } && p.checksumConstant == 0xE5AE && p.checksumHighHalf == 0)
+        let json = String(decoding: try JSONEncoder().encode(p), as: UTF8.self)
+        #expect(!json.contains("DIALINREHEARSAL"))
+        let named = FujiSettingsFile.probe(FakeFujiBLECamera.sampleSettings(), includeNames: true)
+        #expect(named.records.map(\.name) == FakeFujiBLECamera.sampleLooks.map(\.slotName))
+
+        // A newer-firmware file: another size, so not mapped; the last record counted back is filler, not a name.
+        let newer = FujiSettingsFile.probe(FakeFujiBLECamera.secureSampleSettings())
+        #expect(newer.layout == nil && newer.notes.contains { $0.hasPrefix("not mapped yet") })
+        #expect(newer.size == 70524 + 1024 && newer.lengthConsistent && newer.checksumConstant == 0xE5AE)
+        #expect(!newer.namesPlausible && newer.records.last?.zeroPaddedASCII == false && newer.records.first?.zeroPaddedASCII == true)
+        #expect(FujiSettingsFile.probeChecksumAgreement([p, newer])?.hasPrefix("same K = 0xE5AE") == true)
+        var bumped = [UInt8](FakeFujiBLECamera.sampleSettings())
+        bumped[0x2000] &+= 1 // a payload byte changed without the checksum: the additive model no longer explains both
+        #expect(FujiSettingsFile.probeChecksumAgreement([p, FujiSettingsFile.probe(Data(bumped))])?.hasPrefix("K differs") == true)
+        #expect(FujiSettingsFile.probeChecksumAgreement([p]) == nil)
+        let junk = FujiSettingsFile.probe(Data("not a settings backup".utf8))
+        #expect(!junk.magicOK && junk.records.isEmpty && junk.layout == nil)
+    }
+
+    // MARK: USB write gate
+
+    @Test func usbSlotWritesNeedVerifiedFirmware() throws {
+        #expect(CameraCompatibility.usbVerifiedFirmware == ["X100VI": ["1.10"]])
+        #expect(CameraCompatibility.usbWriteStatus(model: "FUJIFILM X100VI", firmware: "Ver1.10") == .verified)
+        for firmware in ["1.11", "1.30", "1.31", "1.32", "Ver1.32", "1.10.1", ""] {
+            #expect(CameraCompatibility.usbWriteStatus(model: "X100VI", firmware: firmware) == .readOnly, "\(firmware)")
+        }
+        #expect(CameraCompatibility.usbWriteStatus(model: "X-T5", firmware: "1.10") == .unsupported)
+        #expect(CameraCompatibility.readOnlyNotice(firmware: "Ver1.31") == "firmware 1.31 is not verified for writes; read-only")
+        let refused = #expect(throws: CameraError.self) { try CameraCompatibility.requireUSBWrite(model: "X100VI", firmware: "1.32") }
+        #expect(refused?.reason.contains("X100VI firmware 1.32 is not verified for writes; read-only") == true)
+        #expect(refused?.reason.contains("qualify-usb --qualify-unverified-firmware") == true)
+        #expect(try CameraCompatibility.requireUSBWrite(model: "X100VI", firmware: "1.32", qualifying: true) == .readOnly)
+        #expect(try CameraCompatibility.requireUSBWrite(model: "X100VI", firmware: "1.10") == .verified)
+        #expect(throws: CameraError.self) { try CameraCompatibility.requireUSBWrite(model: "X-T5", firmware: "1.10", qualifying: true) }
+        // Readiness reads the same tables: USB colour looks on 1.10 only; Bluetooth decoding on a mapped layout only.
+        func looks(_ firmware: String, _ transport: CameraReadiness.Transport) -> CameraReadiness.Support? {
+            CameraReadiness.capabilities(model: "X100VI", firmware: firmware, transport: transport).first { $0.feature == .savedColorLooks }?.support
+        }
+        #expect(looks("1.10", .usb) == .hardwareTestedPath && looks("1.10", .bluetooth) == .experimentalPath)
+        #expect(looks("1.31", .usb) == .unavailable && looks("1.32", .bluetooth) == .unavailable)
+    }
+
+    // MARK: Qualification bar
+
+    private func connected(_ fake: FakePTPCamera) async throws -> FujiCamera {
+        let cam = FujiCamera(transport: fake, timing: .immediate)
+        try await cam.connect(timeout: .seconds(1))
+        return cam
+    }
+
+    private func slots(_ fake: FakePTPCamera) async -> [Int: [UInt16: Data]] { await fake.slots }
+
+    /// Keeps what the bar hands over, and when, as a real caller's durable save would.
+    final class Kept: Sendable {
+        let backup = LockedValue<SlotBackup?>(nil)
+        let data = LockedValue<Data?>(nil)
+        let at = LockedValue<ContinuousClock.Instant?>(nil)
+        let calls = LockedValue(0)
+        var keep: @Sendable (SlotBackup, Data) throws -> String {
+            { [self] b, d in
+                backup.value = b
+                data.value = d
+                at.value = .now
+                calls.value += 1
+                return "/private/test/qualify-backup.json"
+            }
+        }
+    }
+
+    @Test func withoutTheFlagUnverifiedFirmwareIsRefusedBeforeAnythingIsRead() async throws {
+        let fake = FakePTPCamera()
+        let cam = try await connected(fake)
+        let kept = Kept()
+        let error = await #expect(throws: CameraError.self) {
+            try await USBQualification.run(cam, qualifyUnverifiedFirmware: false, host: "test", keepBackup: kept.keep)
+        }
+        #expect(error?.reason.contains("firmware 1.32 is not verified for writes; read-only") == true)
+        let writes = await fake.writes, reads = await fake.reads
+        #expect(writes.isEmpty && reads.isEmpty && kept.calls.value == 0)
+    }
+
+    @Test func theFlagRunsTheWholeBarOnC7AndLeavesEverySlotAsItWas() async throws {
+        let fake = FakePTPCamera()
+        let original = await slots(fake)
+        let cam = try await connected(fake)
+        let kept = Kept()
+        let outcome = try await USBQualification.run(cam, qualifyUnverifiedFirmware: true, host: "test host", date: "2026-10-16",
+                                                     keepBackup: kept.keep)
+        let r = outcome.record
+        #expect(r.result == .passedCurrentSession && outcome.ok && outcome.backupPath == "/private/test/qualify-backup.json")
+        #expect(r.checks.write.result == .passed && r.checks.readback.result == .passed && r.checks.exactRestore.result == .passed)
+        #expect(r.checks.restartPersistence.result == .notRun && !r.checks.allPassed)
+        #expect(r.model == "X100VI" && r.firmware == "1.32" && r.profile == "X100VI-1.32" && !r.verifiedBeforeRun && r.target == "C7")
+        // The backup came first, complete, with identity; the record binds to its exact bytes.
+        let backup = try #require(kept.backup.value)
+        let data = try #require(kept.data.value)
+        #expect(backup.slots.map(\.slot) == Array(1...7) && backup.serial == "12345678" && backup.firmware == "1.32")
+        #expect(try SlotBackup.decode(data) == backup && r.backupSHA256 == USBQualification.sha256(data))
+        let firstWrite = await fake.commands.first { $0.op == PTP.Op.setDevicePropValue && $0.params.first != UInt32(FujiProp.slot) }
+        #expect(try #require(kept.at.value) < (try #require(firstWrite)).at)
+        // Only C7 was ever written, and every slot ends exactly as it started.
+        #expect(await slots(fake) == original)
+        #expect(await writesOutside(slot: 7, fake).isEmpty)
+        // The record holds outcomes only, in the fixture shape.
+        let json = String(decoding: try r.jsonData(), as: UTF8.self)
+        #expect(!json.contains("12345678") && json.contains("\"schema_version\" : \"dialin.camera-hardware-evidence.v1\""))
+        let object = try #require(try JSONSerialization.jsonObject(with: r.jsonData()) as? [String: Any])
+        #expect(object["supervised"] as? Bool == true && object["backup_before_write"] as? Bool == true)
+        #expect(Set((object["checks"] as? [String: Any])?.keys.map { $0 } ?? []) == ["write", "readback", "exact_restore", "restart_persistence"])
+        #expect(keys(object).allSatisfy { $0.range(of: "serial|pairing|slots|hex|bytes", options: [.regularExpression, .caseInsensitive]) == nil })
+    }
+
+    @Test func verifiedFirmwareRunsTheSameBarWithoutTheFlag() async throws {
+        let fake = FakePTPCamera()
+        await fake.configure { $0.firmware = "1.10" }
+        let outcome = try await USBQualification.run(try await connected(fake), qualifyUnverifiedFirmware: false, host: "test",
+                                                     keepBackup: Kept().keep)
+        #expect(outcome.record.result == .passedCurrentSession && outcome.record.verifiedBeforeRun)
+    }
+
+    @Test func aFailedReadbackStillRestoresC7AndIsNotQualified() async throws {
+        let fake = FakePTPCamera()
+        await fake.configure { $0.ignoreWrites = [FujiProp.highlight] }
+        let original = await slots(fake)
+        let outcome = try await USBQualification.run(try await connected(fake), qualifyUnverifiedFirmware: true, host: "test",
+                                                     keepBackup: Kept().keep)
+        let r = outcome.record
+        #expect(r.result == .notQualified && !outcome.ok && r.checks.readback.result == .failed)
+        #expect(r.checks.readback.detail.contains("0xd19d"))
+        let after = await slots(fake)
+        #expect(r.checks.exactRestore.result == .passed && after == original)
+        #expect(r.next.contains("fuji restore <backup file> --slot 7 --qualify-unverified-firmware"))
+    }
+
+    @Test func aDisconnectAfterWritingBeganIsRecordedNotRetried() async throws {
+        let fake = FakePTPCamera()
+        await fake.configure { $0.disconnectOnWrite = 10 } // 7 backup cursor moves, C7's select and name, then the first property
+        let outcome = try await USBQualification.run(try await connected(fake), qualifyUnverifiedFirmware: true, host: "test",
+                                                     keepBackup: Kept().keep)
+        let r = outcome.record
+        #expect(r.result == .notQualified && r.checks.write.result == .failed && r.checks.exactRestore.result == .failed)
+        #expect(r.checks.write.detail.hasPrefix("Stopped after writing may have begun"))
+    }
+
+    @Test func aBackupThatCannotBeKeptStopsBeforeAnyWrite() async throws {
+        let fake = FakePTPCamera()
+        let cam = try await connected(fake)
+        await #expect(throws: CocoaError.self) {
+            try await USBQualification.run(cam, qualifyUnverifiedFirmware: true, host: "test",
+                                           keepBackup: { _, _ in throw CocoaError(.fileWriteNoPermission) })
+        }
+        #expect(await fake.writes.allSatisfy { $0.propID == FujiProp.slot })
+    }
+
+    @Test func theRestartCheckNeedsTheLookToSurviveAPowerCycleThenPutsC7Back() async throws {
+        let fake = FakePTPCamera()
+        let original = await slots(fake)
+        let kept = Kept()
+        let first = try await USBQualification.run(try await connected(fake), qualifyUnverifiedFirmware: true, host: "test",
+                                                   keepBackup: kept.keep)
+        let backup = try #require(kept.backup.value), data = try #require(kept.data.value)
+        // Run 1 of the restart check: the look goes into C7 and stays for the power cycle.
+        let armed = try await USBQualification.restartCheck(try await connected(fake), record: first.record, backup: backup,
+                                                            backupData: data, qualifyUnverifiedFirmware: true)
+        #expect(armed.record.result == .restartPending && armed.record.restartProbeSHA256 != nil && armed.ok)
+        #expect(await fake.slots[7]?[FujiProp.name] == PTPPack.string(USBQualification.testLook.slotName))
+        // The camera is switched off and on (a new session on the same body), then run 2.
+        let done = try await USBQualification.restartCheck(try await connected(fake), record: armed.record, backup: backup,
+                                                           backupData: data, qualifyUnverifiedFirmware: true)
+        let r = done.record
+        #expect(r.result == .qualified && r.checks.allPassed && r.restartProbeSHA256 == nil)
+        #expect(r.checks.restartPersistence.detail.contains("still held the test look exactly as written"))
+        #expect(r.checks.exactRestore.detail.contains("Re-confirmed after the restart check"))
+        #expect(await slots(fake) == original)
+        #expect(await writesOutside(slot: 7, fake).isEmpty)
+    }
+
+    @Test func aLookLostOverThePowerCycleFailsTheRestartCheckAndC7StillGoesBack() async throws {
+        let fake = FakePTPCamera()
+        let original = await slots(fake)
+        let kept = Kept()
+        let first = try await USBQualification.run(try await connected(fake), qualifyUnverifiedFirmware: true, host: "test",
+                                                   keepBackup: kept.keep)
+        let backup = try #require(kept.backup.value), data = try #require(kept.data.value)
+        let armed = try await USBQualification.restartCheck(try await connected(fake), record: first.record, backup: backup,
+                                                            backupData: data, qualifyUnverifiedFirmware: true)
+        await fake.configure { $0.seed(slot: 7, recipe: Recipe(name: "C7", filmSim: .velvia)) } // the write didn't stick
+        let done = try await USBQualification.restartCheck(try await connected(fake), record: armed.record, backup: backup,
+                                                           backupData: data, qualifyUnverifiedFirmware: true)
+        #expect(done.record.result == .notQualified && done.record.checks.restartPersistence.result == .failed)
+        let after = await slots(fake)
+        #expect(done.record.checks.exactRestore.result == .passed && after == original)
+    }
+
+    @Test func theRestartCheckBindsToTheSameBackupCameraAndFirmware() async throws {
+        let fake = FakePTPCamera()
+        let kept = Kept()
+        let first = try await USBQualification.run(try await connected(fake), qualifyUnverifiedFirmware: true, host: "test",
+                                                   keepBackup: kept.keep)
+        let backup = try #require(kept.backup.value), data = try #require(kept.data.value)
+        let writes = await fake.writes.count
+        var other = backup
+        other.serial = "ANOTHER"
+        await #expect(throws: CameraError.self) {
+            try await USBQualification.restartCheck(try await connected(fake), record: first.record, backup: other,
+                                                    backupData: try other.jsonData(), qualifyUnverifiedFirmware: true)
+        }
+        await #expect(throws: CameraError.self) { // without the flag, unverified firmware is refused as everywhere else
+            try await USBQualification.restartCheck(try await connected(fake), record: first.record, backup: backup,
+                                                    backupData: data, qualifyUnverifiedFirmware: false)
+        }
+        await fake.configure { $0.firmware = "1.31" }
+        await #expect(throws: CameraError.self) {
+            try await USBQualification.restartCheck(try await connected(fake), record: first.record, backup: backup,
+                                                    backupData: data, qualifyUnverifiedFirmware: true)
+        }
+        await fake.configure { $0.firmware = "1.32"; $0.seed(slot: 3, recipe: Recipe(name: "Changed", filmSim: .astia)) }
+        await #expect(throws: CameraError.self) { // the camera drifted from the backup: run the whole bar again
+            try await USBQualification.restartCheck(try await connected(fake), record: first.record, backup: backup,
+                                                    backupData: data, qualifyUnverifiedFirmware: true)
+        }
+        #expect((await fake.writes).dropFirst(writes).allSatisfy { $0.propID == FujiProp.slot }) // cursor moves only
+    }
+
+    // MARK: Firmware the camera actually reported
+
+    @Test func trialRestoreTakesItsFirmwareFromTheTrialRecord() throws {
+        #expect(try BLESlotTrialLab.backupFirmware(fromTrialResult: Data(#"{"firmware":"1.10","result":"verified"}"#.utf8)) == "1.10")
+        #expect(try BLESlotTrialLab.backupFirmware(fromTrialResult: Data(#"{"firmware":"Ver1.32"}"#.utf8)) == "1.32")
+        for bad in [#"{"firmware":"?"}"#, #"{"result":"verified"}"#, #"{"firmware":"1.10.1"}"#, "not json"] {
+            #expect(throws: BLESlotTrialLab.Refusal.self) { try BLESlotTrialLab.backupFirmware(fromTrialResult: Data(bad.utf8)) }
+        }
+    }
+
+    @Test func trialPairingHandsTheSafetyBackupTheFirmwareItRead() async throws {
+        let camera = FakeFujiBLECamera(reportedModel: "FF230003", compressedSettings: true)
+        _ = try await camera.adoptRegisteredKey(timeout: .milliseconds(10))
+        let seen = LockedValue<String?>("unset")
+        let read = try await BLESlotWriter.readSlotsExperimental(from: camera, experimental: true, timing: .immediate,
+                                                                 onSafetyBackup: { _, firmware in seen.value = firmware })
+        #expect(seen.value == "1.10" && read.firmware == "1.10")
+    }
+
+    // MARK: Helpers
+
+    /// SetDevicePropValue commands other than the cursor, sent while the cursor was on another slot.
+    private func writesOutside(slot: Int, _ fake: FakePTPCamera) async -> [UInt16] {
+        var selected = 1
+        var out: [UInt16] = []
+        for c in await fake.commands where c.op == PTP.Op.setDevicePropValue {
+            let id = UInt16(c.params[0])
+            if id == FujiProp.slot { selected = Int(LE.u16([UInt8](c.dataOut ?? Data([1, 0])), 0)); continue }
+            if selected != slot { out.append(id) }
+        }
+        return out
+    }
+
+    private func keys(_ v: Any) -> [String] {
+        if let a = v as? [Any] { return a.flatMap(keys) }
+        if let o = v as? [String: Any] { return o.flatMap { [$0.key] + keys($0.value) } }
+        return []
+    }
+}
