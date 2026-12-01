@@ -20,6 +20,8 @@ FujiKit refuses to guess wire encodings on untested camera bodies or firmware. R
 
 ## How to Qualify New Firmware or a New Body
 
+> `fuji qualify-usb` runs on the X100VI only today. On any other body it refuses before writing anything; send a read-only `fuji info --json` report in an Add Camera issue instead.
+
 Qualification tests **only slot `C7`**, takes a full backup of `C1`–`C7` first, writes a harmless test look, verifies every property on readback, checks that `C1`–`C6` did not move, restores your original `C7`, and verifies restart persistence across a power cycle.
 
 ### Step 1: Prepare your camera

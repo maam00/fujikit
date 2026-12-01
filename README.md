@@ -186,15 +186,23 @@ Every fact in the spec is tagged with its exact evidence level (`VERIFIED-HW`, `
 | **X100VI** | `1.30+` | Supported | Ready to qualify (`fuji qualify-usb`) | Secure BLE + hidden-SSID Wi-Fi implemented (untested on HW) | Blocked |
 | **X-T5, X-T50, X-E5, X-E4, X-M5, GFX** | Any | Read-only probe | Community PRs welcome | Untested | Blocked |
 
-### Own an X100VI on 1.30+, X-T5, X-T50, X-E5, X-E4, or GFX?
+### Own an X100VI on firmware 1.30 or newer?
 
-Help qualify your camera in 2 minutes (safely tests `C7` only, backs up first, verifies readback, and restores your original slot):
+Help qualify your firmware in 2 minutes (safely tests `C7` only, backs up first, verifies readback, and restores your original slot):
 
 ```sh
 fuji qualify-usb --qualify-unverified-firmware --out my-camera-record.json
 ```
 
-See **[`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)** and open an **[Add Camera](.github/ISSUE_TEMPLATE/add_camera.yml)** issue with the redacted output.
+### Own an X-T5, X-T50, X-E5, X-E4, X-M5, or GFX?
+
+Slot writes are blocked on these bodies today, and `fuji qualify-usb` refuses before writing anything. The first step is a read-only report:
+
+```sh
+fuji info --json
+```
+
+See **[`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)** and open an **[Add Camera](.github/ISSUE_TEMPLATE/add_camera.yml)** issue with the output. Check it for your serial number before posting.
 
 ---
 
