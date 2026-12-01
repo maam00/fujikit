@@ -101,7 +101,7 @@ enum RawConvCLI {
         var variants: [RenderVariant] = []
         let wantUnchanged = a.flags.contains("--unchanged")
         if let r = a.values["--recipe"] {
-            let recipe = try JSONDecoder().decode(Recipe.self, from: Data(contentsOf: URL(fileURLWithPath: r)))
+            let recipe = try Recipe.single(from: Data(contentsOf: URL(fileURLWithPath: r)), pathLabel: r)
             variants.append(RenderVariant(name: RenderVariant.slug(recipe.name), label: recipe.name, kind: "recipe",
                                           why: recipe.why.isEmpty ? nil : recipe.why, settings: RenderSettings(recipe: recipe)))
         }

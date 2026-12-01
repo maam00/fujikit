@@ -1,0 +1,19 @@
+{
+  "name": "Street Chrome",
+  "film_sim": "Classic Chrome",
+  "grain": "Weak Small",
+  "color_chrome": "Weak",
+  "color_chrome_fx_blue": "Off",
+  "white_balance": "Daylight",
+  "kelvin": 0,
+  "wb_shift_r": 2,
+  "wb_shift_b": -3,
+  "dynamic_range": "DR200",
+  "highlight": -0.5,
+  "shadow": 1.0,
+  "color": 1,
+  "sharpness": -1,
+  "noise_reduction": -4,
+  "clarity": 0,
+  "why": "Balanced daylight street look with restrained saturation and warm highlights"
+}

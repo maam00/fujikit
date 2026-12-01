@@ -16,7 +16,7 @@ Use `fuji` (or the `fuji mcp` MCP tools) whenever the user wants to inspect a Fu
 
 ## Recipe JSON Schema
 
-Save recipes to a JSON file before running `fuji diff <file.json>`, `fuji load <file.json>`, or `fuji look-live <file.json>`:
+Save recipes to a JSON file before running `fuji diff <file.json>` or `fuji load <file.json>` (an array of 1-7 recipes, as below). `fuji look-live <file.json>` and `fuji rawconv --recipe <file.json>` take a file holding ONE recipe: a single object, or an array with one item.
 
 ```json
 [
@@ -74,14 +74,19 @@ fuji backup
 fuji load plan.json --dry-run
 fuji load plan.json
 
-# Try a single look live without modifying C1-C7
+# EXPERIMENTAL: try a single look on the live shooting state. look.json must hold ONE recipe object,
+# not an array. Only the film simulation write is hardware-verified on the X100VI; whether live changes
+# get saved into the selected C slot is unknown. Tell the user this and run --dry-run first.
+fuji look-live look.json --dry-run
 fuji look-live look.json --snapshot before.json
 fuji look-restore before.json
 
-# Pull recent full-size JPEGs wirelessly over Wi-Fi (read-only via ReadOnlyPTP)
+# Pull recent full-size JPEGs wirelessly over Wi-Fi (read-only on the camera via ReadOnlyPTP).
+# The Mac's Wi-Fi moves to the camera's network for the duration, so this machine is offline until it
+# ends. Ask the user before running it. USB must be unplugged.
 fuji import-wifi --last 10
 
-# Render a RAF using the camera's real X-Processor
+# Render a RAF using the camera's real X-Processor (look.json holds ONE recipe object)
 fuji rawconv DSCF0001.RAF --recipe look.json
 ```
 

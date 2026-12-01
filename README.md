@@ -4,7 +4,7 @@
 
 > **Unofficial.** FujiKit is an independent community project. It is not made by, affiliated with, or endorsed by FUJIFILM Corporation.
 
-Back up, diff, and write custom film simulation slots (`C1`-`C7`) over USB, tweak live camera looks without touching your saved banks, pull full-size photos over camera Wi-Fi without Fujifilm's XApp, inspect `.dat` settings backups, and drive your camera's own X-Processor for authentic in-camera RAW conversion.
+Back up, diff, and write custom film simulation slots (`C1`-`C7`) over USB, try a look on the camera's live shooting state (experimental), pull full-size photos over camera Wi-Fi without Fujifilm's XApp, inspect `.dat` settings backups, and drive your camera's own X-Processor for authentic in-camera RAW conversion.
 
 - **Zero third-party dependencies:** pure Swift 6 (`ImageCaptureCore`, `CoreBluetooth`, `Network`, `Foundation`)
 - **Agent-native out of the box:** built-in stdio MCP server (`fuji mcp`), `--json` output, and an installable [`SKILL.md`](skills/fujikit/SKILL.md) for Claude Code, Codex, Cursor, and Claude Desktop
@@ -51,15 +51,19 @@ fuji backup
 # Load recipes into C1-C7 (backs up first, writes, reads back every property)
 fuji load examples/recipes/classic-chrome-day.json
 
-# Try a look on the live camera state without touching C1-C7
-fuji look-live examples/recipes/classic-chrome-day.json --snapshot live-before.json
+# EXPERIMENTAL: try one look on the live shooting state (live codes, not the C1-C7 slot codes).
+# On the X100VI only the film simulation write has been run on real hardware, and whether the
+# camera folds live changes into the selected C slot is unknown. Preview with --dry-run first.
+fuji look-live examples/recipes/street-chrome.json --dry-run
+fuji look-live examples/recipes/street-chrome.json --snapshot live-before.json
 fuji look-restore live-before.json
 
 # Pull recent full-size photos wirelessly over BLE wake + camera Wi-Fi
+# (unplug USB first; your Mac's Wi-Fi moves to the camera's network until the import ends)
 fuji import-wifi --last 10
 
 # Render a RAF file using your camera's real film-simulation engine (never touches C1-C7)
-fuji rawconv DSCF0001.RAF --recipe examples/recipes/classic-chrome-day.json
+fuji rawconv DSCF0001.RAF --recipe examples/recipes/street-chrome.json
 
 # Inspect a FUJIFILMX-BACKUP .dat file offline (read-only)
 fuji settings-probe backup.dat
@@ -89,8 +93,10 @@ Add this to your MCP config (Claude Code, Codex, Claude Desktop, or Cursor):
 ```
 
 Exposed MCP tools (with `readOnlyHint` annotations):
-- **Read-only:** `fuji_info`, `fuji_show`, `fuji_diff`, `fuji_backup`, `fuji_settings_probe`, `fuji_import_wifi`
-- **Guarded camera actions:** `fuji_load` (supports `dry_run: true`, mandatory fresh backup), `fuji_look_live`, `fuji_rawconv`
+- **Read-only:** `fuji_info`, `fuji_show`, `fuji_diff`, `fuji_backup`, `fuji_settings_probe`
+- **Read-only on the camera, but changes this Mac:** `fuji_import_wifi` (moves the Mac's Wi-Fi to the camera's network for the duration and writes photo files)
+- **Guarded camera actions:** `fuji_load` (supports `dry_run: true`, mandatory fresh backup), `fuji_rawconv`
+- **Experimental:** `fuji_look_live` (see the note in the quickstart above)
 
 ### Option B: Install the Agent Skill
 
