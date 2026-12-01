@@ -1,0 +1,369 @@
+// MCPServer: zero-dependency Swift 6 Model Context Protocol (JSON-RPC 2.0 over stdio) server for FujiKit.
+// Lets Claude Code, Codex, Claude Desktop, and Cursor inspect and safely drive Fujifilm cameras.
+import Foundation
+
+/// Sendable JSON value representation for MCP request arguments and responses.
+public enum JSONValue: Codable, Equatable, Sendable {
+    case null
+    case bool(Bool)
+    case int(Int)
+    case double(Double)
+    case string(String)
+    case array([JSONValue])
+    case object([String: JSONValue])
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let b = try? c.decode(Bool.self) { self = .bool(b) }
+        else if let i = try? c.decode(Int.self) { self = .int(i) }
+        else if let d = try? c.decode(Double.self) { self = .double(d) }
+        else if let s = try? c.decode(String.self) { self = .string(s) }
+        else if let a = try? c.decode([JSONValue].self) { self = .array(a) }
+        else if let o = try? c.decode([String: JSONValue].self) { self = .object(o) }
+        else { throw DecodingError.dataCorruptedError(in: c, debugDescription: "Unsupported JSON value") }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .null: try c.encodeNil()
+        case .bool(let b): try c.encode(b)
+        case .int(let i): try c.encode(i)
+        case .double(let d): try c.encode(d)
+        case .string(let s): try c.encode(s)
+        case .array(let a): try c.encode(a)
+        case .object(let o): try c.encode(o)
+        }
+    }
+
+    public var stringValue: String? {
+        if case .string(let s) = self { return s }
+        return nil
+    }
+
+    public var intValue: Int? {
+        switch self {
+        case .int(let i): return i
+        case .double(let d) where d.rounded() == d: return Int(d)
+        default: return nil
+        }
+    }
+
+    public var boolValue: Bool? {
+        if case .bool(let b) = self { return b }
+        return nil
+    }
+
+    public var objectValue: [String: JSONValue]? {
+        if case .object(let o) = self { return o }
+        return nil
+    }
+
+    public var arrayValue: [JSONValue]? {
+        if case .array(let a) = self { return a }
+        return nil
+    }
+}
+
+public struct MCPToolDefinition: Sendable, Equatable {
+    public let name: String
+    public let description: String
+    public let readOnly: Bool
+    public let destructive: Bool
+    public let inputSchema: JSONValue
+
+    public init(name: String, description: String, readOnly: Bool, destructive: Bool = false, inputSchema: JSONValue) {
+        self.name = name
+        self.description = description
+        self.readOnly = readOnly
+        self.destructive = destructive
+        self.inputSchema = inputSchema
+    }
+
+    public var asJSON: JSONValue {
+        .object([
+            "name": .string(name),
+            "description": .string(description),
+            "inputSchema": inputSchema,
+            "annotations": .object([
+                "readOnlyHint": .bool(readOnly),
+                "destructiveHint": .bool(destructive),
+                "idempotentHint": .bool(readOnly),
+                "openWorldHint": .bool(false),
+            ]),
+        ])
+    }
+}
+
+public struct MCPToolResult: Sendable, Equatable {
+    public let text: String
+    public let isError: Bool
+
+    public init(text: String, isError: Bool = false) {
+        self.text = text
+        self.isError = isError
+    }
+
+    public static func json<T: Encodable>(_ value: T) throws -> MCPToolResult {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let data = try enc.encode(value)
+        return MCPToolResult(text: String(decoding: data, as: UTF8.self), isError: false)
+    }
+}
+
+/// Executor backing MCP tool invocations (injectable for offline tests vs. live macOS hardware).
+public protocol MCPToolExecutor: Sendable {
+    func call(name: String, arguments: [String: JSONValue]) async throws -> MCPToolResult
+}
+
+/// Pure Swift JSON-RPC 2.0 MCP server handling initialize, ping, tools/list, and tools/call.
+public struct MCPServer: Sendable {
+    public static let serverName = "fujikit"
+    public static let serverVersion = "0.2.0"
+    public static let supportedProtocolVersions: Set<String> = ["2024-11-05", "2025-03-26", "2025-06-18"]
+    public static let defaultProtocolVersion = "2024-11-05"
+
+    public let tools: [MCPToolDefinition]
+    public let executor: any MCPToolExecutor
+
+    public init(tools: [MCPToolDefinition] = MCPServer.defaultTools, executor: any MCPToolExecutor) {
+        self.tools = tools
+        self.executor = executor
+    }
+
+    /// Standard Fujifilm camera tool catalog exposed to MCP clients.
+    public static let defaultTools: [MCPToolDefinition] = [
+        MCPToolDefinition(
+            name: "fuji_info",
+            description: "Read-only: inspect connected Fujifilm camera model, firmware, USB mode, advertised slot properties, and whether slot writes are verified.",
+            readOnly: true,
+            inputSchema: .object([
+                "type": .string("object"),
+                "properties": .object([
+                    "timeout_seconds": .object(["type": .string("integer"), "description": .string("Seconds to wait for USB camera (default 15).")]),
+                ]),
+            ])
+        ),
+        MCPToolDefinition(
+            name: "fuji_show",
+            description: "Read-only: read all custom slots (C1-C7) from the connected Fujifilm camera and return decoded film simulation, WB, tone, grain, and clarity values as JSON.",
+            readOnly: true,
+            inputSchema: .object([
+                "type": .string("object"),
+                "properties": .object([
+                    "timeout_seconds": .object(["type": .string("integer"), "description": .string("Seconds to wait for USB camera (default 15).")]),
+                ]),
+            ])
+        ),
+        MCPToolDefinition(
+            name: "fuji_diff",
+            description: "Read-only: diff C1-C7 slots against each other to spot setting drift, compare live camera slots against a backup/recipe JSON file, or diff two JSON files offline.",
+            readOnly: true,
+            inputSchema: .object([
+                "type": .string("object"),
+                "properties": .object([
+                    "file_a": .object(["type": .string("string"), "description": .string("Optional backup or recipe JSON file. If provided alone, compares live camera against file_a. If file_b is also set, diffs file_a vs. file_b offline.")]),
+                    "file_b": .object(["type": .string("string"), "description": .string("Optional second backup or recipe JSON file for offline diff against file_a.")]),
+                    "timeout_seconds": .object(["type": .string("integer"), "description": .string("Seconds to wait for USB camera when reading live slots (default 15).")]),
+                ]),
+            ])
+        ),
+        MCPToolDefinition(
+            name: "fuji_backup",
+            description: "Read-only: save a full timestamped JSON backup of custom slots C1-C7 from the connected Fujifilm camera.",
+            readOnly: true,
+            inputSchema: .object([
+                "type": .string("object"),
+                "properties": .object([
+                    "out_path": .object(["type": .string("string"), "description": .string("Optional destination path for the backup JSON (defaults to ./backups/slots-<timestamp>.json).")]),
+                    "timeout_seconds": .object(["type": .string("integer"), "description": .string("Seconds to wait for USB camera (default 15).")]),
+                ]),
+            ])
+        ),
+        MCPToolDefinition(
+            name: "fuji_settings_probe",
+            description: "Offline, read-only: inspect a FUJIFILMX-BACKUP .dat file structure (magic, model, size, payload, checksum constant, and slot name layout).",
+            readOnly: true,
+            inputSchema: .object([
+                "type": .string("object"),
+                "required": .array([.string("path")]),
+                "properties": .object([
+                    "path": .object(["type": .string("string"), "description": .string("Absolute or relative path to a FUJIFILMX-BACKUP .dat file.")]),
+                    "include_slot_names": .object(["type": .string("boolean"), "description": .string("Include decoded slot names in output (default false).")]),
+                ]),
+            ])
+        ),
+        MCPToolDefinition(
+            name: "fuji_load",
+            description: "Write 1-7 recipes into custom slots C1-CN over USB. Always backs up all 7 slots first, enforces the verified-firmware allowlist, and verifies every written property on readback. Use dry_run=true to preview without touching the camera.",
+            readOnly: false,
+            destructive: false,
+            inputSchema: .object([
+                "type": .string("object"),
+                "required": .array([.string("recipes_path")]),
+                "properties": .object([
+                    "recipes_path": .object(["type": .string("string"), "description": .string("Path to a JSON file containing an array of recipes or a plan object with looks.")]),
+                    "dry_run": .object(["type": .string("boolean"), "description": .string("If true, validate recipes and preview slot assignments without contacting the camera.")]),
+                    "backups_dir": .object(["type": .string("string"), "description": .string("Directory for the mandatory pre-write backup (default ./backups).")]),
+                    "timeout_seconds": .object(["type": .string("integer"), "description": .string("Seconds to wait for USB camera (default 15).")]),
+                ]),
+            ])
+        ),
+        MCPToolDefinition(
+            name: "fuji_look_live",
+            description: "Apply a recipe JSON to the camera's live shooting state without modifying C1-C7. Optionally saves a snapshot JSON for one-command undo.",
+            readOnly: false,
+            destructive: false,
+            inputSchema: .object([
+                "type": .string("object"),
+                "required": .array([.string("recipe_path")]),
+                "properties": .object([
+                    "recipe_path": .object(["type": .string("string"), "description": .string("Path to a recipe JSON file.")]),
+                    "snapshot_path": .object(["type": .string("string"), "description": .string("Optional path to save pre-change live state for undo via fuji_look_restore.")]),
+                    "dry_run": .object(["type": .string("boolean"), "description": .string("Preview live writes without sending to camera.")]),
+                ]),
+            ])
+        ),
+        MCPToolDefinition(
+            name: "fuji_import_wifi",
+            description: "Read-only photo import: wake camera Wi-Fi over Bluetooth LE and download full-size photos via ReadOnlyPTP (delete/format opcodes blocked in code).",
+            readOnly: true,
+            inputSchema: .object([
+                "type": .string("object"),
+                "properties": .object([
+                    "last": .object(["type": .string("integer"), "description": .string("Download the newest N photos (recommended, e.g. 10).")]),
+                    "dest": .object(["type": .string("string"), "description": .string("Destination folder (default ~/Pictures/FujiKit).")]),
+                    "dry_run": .object(["type": .string("boolean"), "description": .string("List photos without downloading.")]),
+                ]),
+            ])
+        ),
+        MCPToolDefinition(
+            name: "fuji_rawconv",
+            description: "Render a .RAF file through the connected Fujifilm camera's own X-Processor over USB using a recipe JSON (never modifies C1-C7).",
+            readOnly: false,
+            destructive: false,
+            inputSchema: .object([
+                "type": .string("object"),
+                "required": .array([.string("raf_path")]),
+                "properties": .object([
+                    "raf_path": .object(["type": .string("string"), "description": .string("Path to the .RAF file.")]),
+                    "recipe_path": .object(["type": .string("string"), "description": .string("Optional recipe JSON path; omit to render unchanged.")]),
+                    "out_dir": .object(["type": .string("string"), "description": .string("Output directory for rendered JPEG.")]),
+                ]),
+            ])
+        ),
+    ]
+
+    /// Handle a single JSON-RPC 2.0 message line. Returns `nil` for JSON-RPC notifications (no id).
+    public func handleLine(_ line: String) async -> String? {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard let data = trimmed.data(using: .utf8),
+              let parsed = try? JSONDecoder().decode(JSONValue.self, from: data),
+              let msg = parsed.objectValue else {
+            return encodeJSON(errorResponse(id: .null, code: -32700, message: "Parse error"))
+        }
+
+        let id = msg["id"]
+        guard let method = msg["method"]?.stringValue else {
+            if let id { return encodeJSON(errorResponse(id: id, code: -32600, message: "Invalid Request: missing method")) }
+            return nil
+        }
+
+        // Notifications have no id and must not produce a JSON-RPC response.
+        if id == nil {
+            return nil
+        }
+        let reqID = id!
+        let params = msg["params"]?.objectValue ?? [:]
+
+        switch method {
+        case "initialize":
+            let requested = params["protocolVersion"]?.stringValue ?? Self.defaultProtocolVersion
+            let negotiated = Self.supportedProtocolVersions.contains(requested) ? requested : Self.defaultProtocolVersion
+            let result: JSONValue = .object([
+                "protocolVersion": .string(negotiated),
+                "capabilities": .object([
+                    "tools": .object(["listChanged": .bool(false)]),
+                ]),
+                "serverInfo": .object([
+                    "name": .string(Self.serverName),
+                    "version": .string(Self.serverVersion),
+                ]),
+            ])
+            return encodeJSON(okResponse(id: reqID, result: result))
+
+        case "ping":
+            return encodeJSON(okResponse(id: reqID, result: .object([:])))
+
+        case "tools/list":
+            let list = tools.map(\.asJSON)
+            return encodeJSON(okResponse(id: reqID, result: .object(["tools": .array(list)])))
+
+        case "tools/call":
+            guard let toolName = params["name"]?.stringValue else {
+                return encodeJSON(errorResponse(id: reqID, code: -32602, message: "Missing tool name"))
+            }
+            guard tools.contains(where: { $0.name == toolName }) else {
+                return encodeJSON(errorResponse(id: reqID, code: -32602, message: "Unknown tool: \(toolName)"))
+            }
+            let args = params["arguments"]?.objectValue ?? [:]
+            do {
+                let res = try await executor.call(name: toolName, arguments: args)
+                let payload: JSONValue = .object([
+                    "content": .array([
+                        .object([
+                            "type": .string("text"),
+                            "text": .string(res.text),
+                        ]),
+                    ]),
+                    "isError": .bool(res.isError),
+                ])
+                return encodeJSON(okResponse(id: reqID, result: payload))
+            } catch {
+                let message = String(describing: error)
+                let payload: JSONValue = .object([
+                    "content": .array([
+                        .object([
+                            "type": .string("text"),
+                            "text": .string("Error: \(message)"),
+                        ]),
+                    ]),
+                    "isError": .bool(true),
+                ])
+                return encodeJSON(okResponse(id: reqID, result: payload))
+            }
+
+        default:
+            return encodeJSON(errorResponse(id: reqID, code: -32601, message: "Method not found: \(method)"))
+        }
+    }
+
+    private func okResponse(id: JSONValue, result: JSONValue) -> JSONValue {
+        .object([
+            "jsonrpc": .string("2.0"),
+            "id": id,
+            "result": result,
+        ])
+    }
+
+    private func errorResponse(id: JSONValue, code: Int, message: String) -> JSONValue {
+        .object([
+            "jsonrpc": .string("2.0"),
+            "id": id,
+            "error": .object([
+                "code": .int(code),
+                "message": .string(message),
+            ]),
+        ])
+    }
+
+    private func encodeJSON(_ value: JSONValue) -> String {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? enc.encode(value) else { return "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32603,\"message\":\"Encoding failure\"}}" }
+        return String(decoding: data, as: UTF8.self)
+    }
+}

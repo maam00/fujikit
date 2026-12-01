@@ -1,0 +1,90 @@
+---
+name: fujikit
+description: Inspect, back up, diff, plan, and safely load Fujifilm C1-C7 film-simulation recipes, import photos wirelessly via ReadOnlyPTP, or run in-camera RAW conversion using the `fuji` CLI or `fuji mcp` server.
+---
+
+# FujiKit Camera Workflow
+
+Use `fuji` (or the `fuji mcp` MCP tools) whenever the user wants to inspect a Fujifilm camera, spot setting drift across `C1`-`C7`, plan film-simulation recipes for a shoot, load recipes into `C1`-`C7`, try a live look, pull photos over Wi-Fi without XApp, or render `.RAF` files on the camera's X-Processor.
+
+## Safety Rules (Always Follow)
+
+1. **Inspect before changing anything:** Run `fuji info --json`, `fuji show --json`, or `fuji diff --json` (or MCP `fuji_info` / `fuji_show` / `fuji_diff`) first so you know what the user already has in `C1`-`C7` and whether their firmware is verified for writes.
+2. **Preview diffs and ask before overwriting slots:** Run `fuji diff plan.json` (or `fuji load plan.json --dry-run`) and confirm which slots the user wants to replace before writing. Never overwrite favorite or protected slots.
+3. **Never commit raw `.dat` backups:** Keep backups in `./backups/` (gitignored) or outside repositories because `.dat` files contain camera serial numbers and network credentials.
+4. **Never use experimental Bluetooth restore flags** (`--i-understand-this-is-experimental`) unless the user explicitly asks for an experimental lab test.
+
+## Recipe JSON Schema
+
+Save recipes to a JSON file before running `fuji diff <file.json>`, `fuji load <file.json>`, or `fuji look-live <file.json>`:
+
+```json
+[
+  {
+    "name": "Street Chrome",
+    "film_sim": "Classic Chrome",
+    "grain": "Weak Small",
+    "color_chrome": "Weak",
+    "color_chrome_fx_blue": "Off",
+    "white_balance": "Daylight",
+    "kelvin": 0,
+    "wb_shift_r": 2,
+    "wb_shift_b": -3,
+    "dynamic_range": "DR200",
+    "highlight": -0.5,
+    "shadow": 1.0,
+    "color": 1,
+    "sharpness": -1,
+    "noise_reduction": -4,
+    "clarity": 0,
+    "why": "Balanced daylight street look with warm highlights"
+  }
+]
+```
+
+### Valid Field Values
+
+- `name`: 1 to 14 printable ASCII characters
+- `film_sim`: `Provia`, `Velvia`, `Astia`, `Pro Neg Hi`, `Pro Neg Std`, `Monochrome`, `Monochrome+Ye`, `Monochrome+R`, `Monochrome+G`, `Sepia`, `Classic Chrome`, `Acros`, `Acros+Ye`, `Acros+R`, `Acros+G`, `Eterna`, `Classic Neg`, `Eterna Bleach Bypass`, `Nostalgic Neg`, `Reala Ace`
+- `grain`: `Off`, `Weak Small`, `Strong Small`, `Weak Large`, `Strong Large`
+- `color_chrome` / `color_chrome_fx_blue`: `Off`, `Weak`, `Strong` (skipped for monochrome simulations)
+- `white_balance`: `Auto`, `Daylight`, `Kelvin`, `Shade`, `Incandescent`, `Fluorescent 1` to `3`, `Underwater` (set `kelvin` 2500 to 10000 in steps of 10 when `Kelvin`, otherwise `0`)
+- `wb_shift_r` / `wb_shift_b`: integers `-9` to `+9`
+- `dynamic_range`: `DR100`, `DR200`, `DR400`
+- `highlight` / `shadow`: `-2.0` to `+4.0` in `0.5` steps
+- `color` / `sharpness` / `noise_reduction`: integers `-4` to `+4`
+- `clarity`: integers `-5` to `+5` (non-zero clarity adds a brief save pause on camera)
+
+## Common Commands
+
+```sh
+# Inspect body, firmware, and current C1-C7 banks as JSON
+fuji info --json
+fuji show --json
+
+# Spot setting drift across C1-C7 on camera, or preview changes before writing
+fuji diff
+fuji diff plan.json
+fuji diff backup-a.json backup-b.json --json
+
+# Back up all 7 slots
+fuji backup
+
+# Preview and load recipes into C1-CN (backs up first, verifies readback)
+fuji load plan.json --dry-run
+fuji load plan.json
+
+# Try a single look live without modifying C1-C7
+fuji look-live look.json --snapshot before.json
+fuji look-restore before.json
+
+# Pull recent full-size JPEGs wirelessly over Wi-Fi (read-only via ReadOnlyPTP)
+fuji import-wifi --last 10
+
+# Render a RAF using the camera's real X-Processor
+fuji rawconv DSCF0001.RAF --recipe look.json
+```
+
+## MCP Server Mode
+
+If the host agent supports MCP, configure `fuji mcp` (stdio JSON-RPC 2.0) to call `fuji_info`, `fuji_show`, `fuji_diff`, `fuji_backup`, `fuji_settings_probe`, `fuji_load`, `fuji_look_live`, `fuji_import_wifi`, and `fuji_rawconv` directly with structured schemas.

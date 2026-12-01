@@ -92,6 +92,8 @@ enum CLI {
             switch o.command {
             case "info": try await info(o)
             case "show", "backup": try await showOrBackup(o)
+            case "diff": return try await diff(o)
+            case "mcp": return await MCPCLI.run()
             case "write-test": try await writeTest(o)
             case "load": try await load(o)
             case "restore": try await restore(o)
@@ -128,9 +130,12 @@ enum CLI {
 
     static let usage = """
         fuji <command> [options]
-          info                       model, firmware, USB mode, slot editing yes/no
-          show                       print C1–C7
-          backup [file]              save C1–C7 as JSON (default backups/slots-<stamp>.json)
+          info [--json]              model, firmware, USB mode, slot editing yes/no
+          show [--json]              print C1-C7
+          diff [fileA] [fileB] [--json]
+                                     diff C1-C7 across banks, live camera vs. JSON, or two JSON files offline
+          backup [file]              save C1-C7 as JSON (default backups/slots-<stamp>.json)
+          mcp                        run Model Context Protocol (MCP) stdio server for AI agents
           write-test [--slot 7] [--recipe look.json]
                                      back up C1–C7, write a test look into C7, read it back
           load <plan.json>           back up C1–C7, then write the plan's looks into C1… in one session
@@ -219,9 +224,40 @@ enum CLI {
     }
 
     static func info(_ o: Options) async throws {
-        try await withCamera(o) { cam in
+        let asJSON = o.flags.contains("--json")
+        try await withCamera(o, quiet: asJSON) { cam in
             let info = await cam.deviceInfo
             let props = Set(info.properties)
+            let mode = try await cam.usbMode()
+            let label = mode.flatMap { [5: "USB TETHER SHOOTING", 6: "USB RAW CONV./BACKUP RESTORE", 8: "webcam"][$0] }
+            let block = Array(0xD18C...0xD1A5).map { UInt16($0) }
+            let missing = block.filter { !props.contains($0) }
+
+            if asJSON {
+                let status: String = switch CameraCompatibility.usbWriteStatus(model: info.model, firmware: info.deviceVersion) {
+                case .verified: "verified"
+                case .readOnly: "read_only"
+                case .unsupported: "unsupported"
+                }
+                let payload = CameraInfoPayload(
+                    manufacturer: info.manufacturer,
+                    model: info.model,
+                    firmware: info.deviceVersion,
+                    serialSuffix: info.serialNumber.isEmpty ? "?" : String(info.serialNumber.suffix(4)),
+                    slotEditing: props.contains(FujiProp.slot),
+                    usbWriteStatus: status,
+                    usbModeCode: mode,
+                    usbModeLabel: label,
+                    propertiesCount: props.count,
+                    operationsCount: info.operations.count,
+                    slotBlockAdvertised: block.count - missing.count,
+                    slotBlockTotal: block.count,
+                    missingSlotProps: missing.map { String(format: "%04X", $0) }
+                )
+                printJSON(payload)
+                return
+            }
+
             print("manufacturer \(info.manufacturer) · model \(info.model) · firmware \(info.deviceVersion) · serial \(info.serialNumber.isEmpty ? "?" : "…" + info.serialNumber.suffix(4))")
             print("slot editing: \(props.contains(FujiProp.slot) ? "yes" : "no") · \(props.count) properties · \(info.operations.count) operations")
             switch CameraCompatibility.usbWriteStatus(model: info.model, firmware: info.deviceVersion) {
@@ -229,9 +265,8 @@ enum CLI {
             case .readOnly: print("slot writes: \(CameraCompatibility.readOnlyNotice(firmware: info.deviceVersion)) (qualify-usb --help)")
             case .unsupported: print("slot writes: not supported on this body")
             }
-            if let mode = try await cam.usbMode() {
-                let label = [5: "USB TETHER SHOOTING", 6: "USB RAW CONV./BACKUP RESTORE", 8: "webcam"][mode] ?? "unknown"
-                print("USB mode (D16E): \(mode) = \(label)")
+            if let mode {
+                print("USB mode (D16E): \(mode) = \(label ?? "unknown")")
             } else {
                 print("USB mode (D16E): not readable")
             }
@@ -241,24 +276,67 @@ enum CLI {
                     print("\(String(format: "%04X", id)): \(shown)")
                 }
             }
-            let block = Array(0xD18C...0xD1A5).map { UInt16($0) }
-            let missing = block.filter { !props.contains($0) }
             print("slot block D18C–D1A5 advertised: \(block.count - missing.count)/\(block.count)"
                 + (missing.isEmpty ? "" : " (missing: \(missing.map { String(format: "%04X", $0) }.joined(separator: " ")))"))
         }
     }
 
     static func showOrBackup(_ o: Options) async throws {
-        let backup = try await withCamera(o) { cam -> SlotBackup in
+        let asJSON = o.flags.contains("--json") && o.command == "show"
+        let backup = try await withCamera(o, quiet: asJSON) { cam -> SlotBackup in
             let t = ContinuousClock.now
             let b = try await cam.backup()
-            print("read 7 slots in \(ms(since: t))")
+            if !asJSON { print("read 7 slots in \(ms(since: t))") }
             return b
+        }
+        if asJSON {
+            printJSON(CameraShowPayload(
+                model: backup.model,
+                firmware: backup.firmware,
+                at: backup.at,
+                slots: backup.slots.map(SlotFields.init(snapshot:))
+            ))
+            return
         }
         for s in backup.slots { print(s.line) }
         if o.command == "backup" {
             let path = try save(backup, to: o.positional.first, o)
             print("saved \(path)")
+        }
+    }
+
+    /// Diff C1-C7 across banks on camera, compare live camera vs. a JSON file, or diff two JSON files offline.
+    static func diff(_ o: Options) async throws -> Int32 {
+        let asJSON = o.flags.contains("--json")
+        if o.positional.count >= 2 {
+            let fileA = o.positional[0]
+            let fileB = o.positional[1]
+            let a = try SlotDiff.loadSlotFields(from: Data(contentsOf: URL(fileURLWithPath: fileA)), pathLabel: fileA)
+            let b = try SlotDiff.loadSlotFields(from: Data(contentsOf: URL(fileURLWithPath: fileB)), pathLabel: fileB)
+            let res = SlotDiff.compare(before: a, after: b, sourceA: fileA, sourceB: fileB)
+            if asJSON { printJSON(res) } else { print(res.formattedText()) }
+            return res.identical ? 0 : 3
+        }
+        let backup = try await withCamera(o, quiet: asJSON) { cam -> SlotBackup in
+            try await cam.backup()
+        }
+        let liveFields = backup.slots.map(SlotFields.init(snapshot:))
+        if let targetFile = o.positional.first {
+            let target = try SlotDiff.loadSlotFields(from: Data(contentsOf: URL(fileURLWithPath: targetFile)), pathLabel: targetFile)
+            let res = SlotDiff.compare(before: liveFields, after: target, sourceA: "\(backup.model) (live)", sourceB: targetFile)
+            if asJSON { printJSON(res) } else { print(res.formattedText()) }
+            return res.identical ? 0 : 3
+        }
+        let cross = SlotDiff.acrossSlots(liveFields)
+        if asJSON { printJSON(cross) } else { print(cross.formattedText()) }
+        return 0
+    }
+
+    static func printJSON<T: Encodable>(_ value: T) {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        if let data = try? enc.encode(value), let str = String(data: data, encoding: .utf8) {
+            print(str)
         }
     }
 
