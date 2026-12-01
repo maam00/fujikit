@@ -234,17 +234,17 @@ struct LiveMCPExecutor: MCPToolExecutor {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: exe)
         proc.arguments = args
-        let outPipe = Pipe()
-        let errPipe = Pipe()
-        proc.standardOutput = outPipe
-        proc.standardError = errPipe
+        // One pipe for stdout and stderr, drained BEFORE waiting: a child that prints more than the pipe buffer
+        // (a long import log) would otherwise block forever on write while we block on waitUntilExit.
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = pipe
+        // The child must never read our stdin: that stream is the client's JSON-RPC channel.
+        proc.standardInput = FileHandle.nullDevice
         try proc.run()
+        let output = pipe.fileHandleForReading.readDataToEndOfFile()
         proc.waitUntilExit()
-        let outStr = String(decoding: outPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        let errStr = String(decoding: errPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        let combined = [outStr.trimmingCharacters(in: .whitespacesAndNewlines), errStr.trimmingCharacters(in: .whitespacesAndNewlines)]
-            .filter { !$0.isEmpty }
-            .joined(separator: "\n")
+        let combined = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         return MCPToolResult(text: combined.isEmpty ? "(no output)" : combined, isError: proc.terminationStatus != 0)
     }
 }

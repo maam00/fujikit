@@ -213,7 +213,7 @@ public struct MCPServer: Sendable {
         ),
         MCPToolDefinition(
             name: "fuji_look_live",
-            description: "Apply a recipe JSON to the camera's live shooting state without modifying C1-C7. Optionally saves a snapshot JSON for one-command undo.",
+            description: "EXPERIMENTAL: apply one recipe JSON to the camera's current shooting state using the live property codes, not the C1-C7 slot codes. On the X100VI only the film simulation write has been run on real hardware, and whether the camera folds live changes into the selected C slot is unknown. Saves a snapshot of the live state before writing; undo by running `fuji look-restore <snapshot>` in a terminal. Use dry_run=true first.",
             readOnly: false,
             destructive: false,
             inputSchema: .object([
@@ -221,15 +221,15 @@ public struct MCPServer: Sendable {
                 "required": .array([.string("recipe_path")]),
                 "properties": .object([
                     "recipe_path": .object(["type": .string("string"), "description": .string("Path to a recipe JSON file.")]),
-                    "snapshot_path": .object(["type": .string("string"), "description": .string("Optional path to save pre-change live state for undo via fuji_look_restore.")]),
+                    "snapshot_path": .object(["type": .string("string"), "description": .string("Optional path to save the pre-change live state (default backups/live-before-<timestamp>.json). Undo with `fuji look-restore <path>`.")]),
                     "dry_run": .object(["type": .string("boolean"), "description": .string("Preview live writes without sending to camera.")]),
                 ]),
             ])
         ),
         MCPToolDefinition(
             name: "fuji_import_wifi",
-            description: "Read-only photo import: wake camera Wi-Fi over Bluetooth LE and download full-size photos via ReadOnlyPTP (delete/format opcodes blocked in code).",
-            readOnly: true,
+            description: "Photo import over the camera's own Wi-Fi. Read-only on the camera (delete/format opcodes are blocked in code), but NOT side-effect free on this Mac: it wakes the camera over Bluetooth LE, moves the Mac's Wi-Fi onto the camera's network for the duration (this Mac is offline until it hands Wi-Fi back), and writes photo files to dest. The USB cable must be unplugged.",
+            readOnly: false,
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
