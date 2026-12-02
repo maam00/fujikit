@@ -92,6 +92,8 @@ actor FakePTPCamera: PTPTransport {
     var rejectKelvinOutsideKelvinWB = false
     /// How many custom slots the body has: selecting a higher one is refused.
     var slotCount = 7
+    /// An X-E5 on 1.12 (issue #14): a slot with no name holds one null character (01 00 00), whatever empty form was sent.
+    var emptyNameIsOneNull = false
     /// Refuse the next N selects of any slot (a glitch, not a missing slot).
     var refuseNextSelects = 0
     /// Hardware-observed conditional refusal: D19F cannot be written while a monochrome simulation is selected.
@@ -189,6 +191,10 @@ actor FakePTPCamera: PTPTransport {
                 return PTPResult(code: PTP.Response.invalidDevicePropValue)
             }
             if ignoreWrites.contains(id) { return PTPResult(code: PTP.Response.ok) }
+            if id == FujiProp.name, emptyNameIsOneNull, bytes == Data([0]) {
+                store(id, Data([1, 0, 0]))
+                return PTPResult(code: PTP.Response.ok)
+            }
             store(id, bytes)
             for (k, v) in writeSideEffects[id] ?? [:] { store(k, v) }
             return PTPResult(code: PTP.Response.ok)

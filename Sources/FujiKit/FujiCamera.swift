@@ -147,11 +147,30 @@ public actor FujiCamera {
         guard let nameProp = try await readProp(FujiProp.name) else {
             throw CameraError.invalid("Could not read C\(slot)'s name. Nothing was written.")
         }
+        let name = try Self.requireSlotName(nameProp, slot: slot)
         var props: [RawProp] = []
         for id in FujiProp.slotBlock {
             if let p = try await readProp(id) { props.append(p) }
         }
-        return SlotSnapshot(slot: slot, name: nameProp.stringValue ?? "", rawProps: props)
+        return SlotSnapshot(slot: slot, name: name, rawProps: props)
+    }
+
+    /// A slot's name as the camera reports it (D18D). A slot nobody has named holds an empty PTP string, which a body
+    /// sends as a lone 0 or as one null character (01 00 00: an X-E5 on 1.12, issue #14). Both are "". nil means the
+    /// bytes are not a name FujiKit can read.
+    static func slotName(_ p: RawProp) -> String? {
+        if let s = p.stringValue { return s }
+        let b = [UInt8](p.bytes)
+        if b.allSatisfy({ $0 == 0 }) || b == [1, 0, 0] { return "" }
+        return nil
+    }
+
+    /// A name FujiKit can't read can't be backed up, so it could not be put back: stop before anything is written.
+    private static func requireSlotName(_ p: RawProp, slot: Int) throws -> String {
+        guard let name = slotName(p) else {
+            throw CameraError.invalid("C\(slot)'s name came back in a form FujiKit can't read (\(p.bytes.hexString)), so it could not be backed up. Nothing was written.")
+        }
+        return name
     }
 
     /// Every custom slot the body has, in order: C1–C7 on most bodies, fewer on some (`readExistingSlots`).
@@ -188,11 +207,12 @@ public actor FujiCamera {
         guard try await writeProp(FujiProp.slot, PTPPack.u16(slot)) else { return nil }
         try await Task.sleep(for: timing.slotSettle)
         guard let nameProp = try await readProp(FujiProp.name) else { return nil }
+        let name = try Self.requireSlotName(nameProp, slot: slot)
         var props: [RawProp] = []
         for id in FujiProp.slotBlock {
             if let p = try await readProp(id) { props.append(p) }
         }
-        return SlotSnapshot(slot: slot, name: nameProp.stringValue ?? "", rawProps: props)
+        return SlotSnapshot(slot: slot, name: name, rawProps: props)
     }
 
     /// C1–C7 as a backup file (same JSON as `npm run cam backup`).
@@ -276,12 +296,9 @@ public actor FujiCamera {
                 }
             }
             if let rbName = try await readProp(FujiProp.name) {
-                if rbName.value != .string(name) {
-                    let shown: String = switch rbName.value {
-                    case .string(let s): s
-                    case .int(let i): String(i)
-                    case .hex(let h): h
-                    }
+                let got = Self.slotName(rbName)
+                if got != name {
+                    let shown = got ?? rbName.bytes.hexString
                     mismatched.append("name wrote \"\(name)\" read \"\(shown)\"")
                     hints.append("name didn't stick (camera shows \"\(shown)\")")
                 }
@@ -305,11 +322,11 @@ public actor FujiCamera {
             throw CameraError.invalid("slot name must be 1–25 plain ASCII characters")
         }
         try await selectSlot(slot)
-        let old = try await readProp(FujiProp.name)?.stringValue ?? ""
+        let old = try await readProp(FujiProp.name).flatMap(Self.slotName) ?? ""
         guard try await writeProp(FujiProp.name, PTPPack.string(name)) else {
             throw CameraError.refused("the name for C\(slot)", code: PTP.Response.generalError)
         }
-        let now = try await readProp(FujiProp.name)?.stringValue ?? ""
+        let now = try await readProp(FujiProp.name).flatMap(Self.slotName) ?? ""
         log("C\(slot) name \"\(old)\" → \"\(now)\"")
         return (old, now)
     }

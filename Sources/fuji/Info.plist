@@ -7,9 +7,9 @@
 	<key>CFBundleName</key>
 	<string>fuji</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.2.3</string>
+	<string>0.2.4</string>
 	<key>CFBundleVersion</key>
-	<string>5</string>
+	<string>6</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>fuji talks to your Fujifilm camera over Bluetooth to back up settings and wake Wi-Fi.</string>
 	<key>NSCameraUsageDescription</key>

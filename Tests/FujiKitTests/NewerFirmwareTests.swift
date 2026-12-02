@@ -246,6 +246,46 @@ struct NewerFirmwareTests {
         #expect(CameraCompatibility.usbWriteStatus(model: "X-T5", firmware: "4.32") == .readOnly)
     }
 
+    /// Issue #14: an X-E5 whose last slot had no name. The camera reports that as 01 00 00, which used to read back
+    /// as a "different name" after the restore and fail a run that had put everything back.
+    @Test func aLastSlotWithNoNameIsPutBackAndPassesTheBar() async throws {
+        for unnamed in [Data([1, 0, 0]), Data([0])] {
+            let fake = FakePTPCamera()
+            await fake.configure {
+                $0.model = "X-E5"; $0.firmware = "1.12"
+                $0.emptyNameIsOneNull = unnamed.count == 3
+                $0.slots[7]?[FujiProp.name] = unnamed
+            }
+            let original = await slots(fake)
+            let kept = Kept()
+            let first = try await USBQualification.run(try await connected(fake), full: true, qualifyUnverifiedFirmware: true, host: "test",
+                                                       keepBackup: kept.keep)
+            #expect(first.record.checks.exactRestore.result == .passed, "\(first.record.checks.exactRestore.detail)")
+            #expect(first.record.result == .passedCurrentSession && first.record.profile == "X-E5-1.12")
+            #expect(first.record.toolVersion == MCPServer.serverVersion)
+            let backup = try #require(kept.backup.value), data = try #require(kept.data.value)
+            #expect(backup.slots.last?.name == "")
+            let armed = try await USBQualification.restartCheck(try await connected(fake), record: first.record, backup: backup,
+                                                                backupData: data, qualifyUnverifiedFirmware: true)
+            let done = try await USBQualification.restartCheck(try await connected(fake), record: armed.record, backup: backup,
+                                                               backupData: data, qualifyUnverifiedFirmware: true)
+            #expect(done.record.result == .qualified)
+            #expect(await slots(fake) == original)
+        }
+    }
+
+    /// A name that is neither text nor empty can't be backed up, so it could not be put back: stop while reading.
+    @Test func aSlotNameFujiKitCannotReadStopsBeforeAnyWrite() async throws {
+        let fake = FakePTPCamera()
+        await fake.configure { $0.model = "X-E5"; $0.firmware = "1.12"; $0.slots[3]?[FujiProp.name] = Data([0xFF, 0xFE, 0x41]) }
+        let kept = Kept()
+        let refused = await #expect(throws: CameraError.self) {
+            try await USBQualification.run(try await connected(fake), qualifyUnverifiedFirmware: true, host: "test", keepBackup: kept.keep)
+        }
+        #expect(refused?.reason.contains("C3's name came back in a form FujiKit can't read (fffe41)") == true)
+        #expect(await writesOutside(slot: 0, fake).isEmpty && kept.calls.value == 0)
+    }
+
     @Test func anOlderBodyIsRefusedBeforeAnythingIsReadEvenWithTheFlag() async throws {
         let fake = FakePTPCamera()
         await fake.configure { $0.model = "X-T4"; $0.firmware = "2.12" }
