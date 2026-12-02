@@ -255,6 +255,101 @@ struct NewerFirmwareTests {
         #expect(refusedWrites.isEmpty && refusedReads.isEmpty && kept.calls.value == 0)
     }
 
+    @Test func aBodyWithFourSlotsIsQualifiedOnC4() async throws {
+        let fake = FakePTPCamera()
+        await fake.configure { f in
+            f.model = "X-S20"
+            f.firmware = "3.10"
+            f.slotCount = 4
+            for s in 5...7 { f.slots[s] = nil }
+        }
+        let original = await slots(fake)
+        let kept = Kept()
+        let first = try await USBQualification.run(try await connected(fake), qualifyUnverifiedFirmware: true, host: "test",
+                                                   keepBackup: kept.keep)
+        let backup = try #require(kept.backup.value), data = try #require(kept.data.value)
+        #expect(first.record.result == .passedCurrentSession && first.record.target == "C4" && first.record.targetSlot == 4)
+        #expect(backup.slots.map(\.slot) == [1, 2, 3, 4])
+        #expect(first.record.checks.exactRestore.detail.contains("all 4 slots matched"))
+        let armed = try await USBQualification.restartCheck(try await connected(fake), record: first.record, backup: backup,
+                                                            backupData: data, qualifyUnverifiedFirmware: true)
+        #expect(armed.record.result == .restartPending)
+        #expect(await fake.slots[4]?[FujiProp.name] == PTPPack.string(USBQualification.testLook.slotName))
+        let done = try await USBQualification.restartCheck(try await connected(fake), record: armed.record, backup: backup,
+                                                           backupData: data, qualifyUnverifiedFirmware: true)
+        #expect(done.record.result == .qualified && done.record.target == "C4")
+        #expect(await slots(fake) == original)
+        #expect(await writesOutside(slot: 4, fake).isEmpty)
+    }
+
+    @Test func aSevenSlotBodyThatAnswersForFewerIsAFaultNotASmallerBody() async throws {
+        // The X100VI has seven slots: a camera that stops answering at C7 must not get the test in C6.
+        let fake = FakePTPCamera()
+        await fake.configure { $0.slotCount = 6 }
+        let kept = Kept()
+        let refused = await #expect(throws: CameraError.self) {
+            try await USBQualification.run(try await connected(fake), qualifyUnverifiedFirmware: true, host: "test", keepBackup: kept.keep)
+        }
+        #expect(refused?.reason.contains("X100VI has 7 custom slots") == true && kept.calls.value == 0)
+        #expect(await writesOutside(slot: 0, fake).isEmpty, "only the edit cursor moved")
+        // One refused select is a glitch, not a missing slot: the slot is asked again.
+        let glitchy = FakePTPCamera()
+        await glitchy.configure { $0.refuseNextSelects = 1 }
+        let all = try await connected(glitchy).readExistingSlots()
+        #expect(all.map(\.slot) == Array(1...7))
+        // A hole in the middle is never a shorter list.
+        let holed = FakePTPCamera()
+        await holed.configure { $0.model = "X-S20"; $0.slots[3]?[FujiProp.name] = nil }
+        let cam = try await connected(holed)
+        await #expect(throws: CameraError.self) { try await cam.readExistingSlots() }
+    }
+
+    @Test func fullCoverageWritesEveryValueIntoTheLastSlotAndListsWhatTheCameraRefused() async throws {
+        let fake = FakePTPCamera()
+        // This body has no Reala Ace and no Auto Ambience white balance.
+        await fake.configure { f in
+            f.rejectValues = [FujiProp.filmSimulation: [PTPPack.u16(FujiFilmSim.realaAce)],
+                              FujiProp.whiteBalance: [PTPPack.u16(FujiWB.ambiencePriority)]]
+        }
+        let original = await slots(fake)
+        let kept = Kept()
+        let outcome = try await USBQualification.run(try await connected(fake), full: true, qualifyUnverifiedFirmware: true, host: "test",
+                                                     keepBackup: kept.keep)
+        let r = outcome.record
+        let c = try #require(r.coverage)
+        #expect(r.result == .passedCurrentSession, "the four checks decide the result: \(r.checks) \(c.failed)")
+        // Kelvin is left out: C7 isn't on a Kelvin white balance, so its stored Kelvin number couldn't be put back.
+        #expect(c.result == .failed && c.filmSimulations.passed.count == 19 && c.whiteBalances.passed.count == WhiteBalance.allCases.count - 2)
+        #expect(c.skipped == [USBQualification.kelvinSkipped] && !c.whiteBalances.passed.contains("Kelvin 5600"))
+        #expect(c.filmSimulations.failed.count == 1 && c.filmSimulations.failed[0].hasPrefix("Reala Ace: "))
+        #expect(c.whiteBalances.failed.count == 1 && c.whiteBalances.failed[0].hasPrefix("Auto Ambience: "))
+        #expect(c.grain.passed.count == Grain.allCases.count && c.colorChrome.passed.count == 3 && c.colorChromeFxBlue.passed.count == 3)
+        #expect(r.notCovered.contains("values other than the test look and those under coverage"))
+        // Everything went into C7 and every slot is back as it was.
+        #expect(await slots(fake) == original)
+        #expect(await writesOutside(slot: 7, fake).isEmpty)
+        // The record round-trips, and a record without coverage (every earlier record) still decodes.
+        let again = try USBQualification.Record.decode(try r.jsonData())
+        #expect(again == r)
+        let json = String(decoding: try r.jsonData(), as: UTF8.self)
+        #expect(json.contains("\"film_simulations\"") && !json.contains("12345678"))
+        // A clean body: all pass.
+        let clean = FakePTPCamera()
+        let ok = try await USBQualification.run(try await connected(clean), full: true, qualifyUnverifiedFirmware: true, host: "test",
+                                                keepBackup: Kept().keep)
+        #expect(ok.record.coverage?.result == .passed && ok.record.coverage?.failed.isEmpty == true)
+        #expect(ok.record.coverage?.passedCount == FilmSimulation.allCases.count + WhiteBalance.allCases.count - 1 + Grain.allCases.count + 6)
+        // A last slot that is on Kelvin gets Kelvin covered too, and its own number back.
+        let kelvin = FakePTPCamera()
+        await kelvin.configure { $0.seed(slot: 7, recipe: Recipe.testLook(name: "Kelvin look", kelvin: 4300)) }
+        let before = await slots(kelvin)
+        let k = try await USBQualification.run(try await connected(kelvin), full: true, qualifyUnverifiedFirmware: true, host: "test",
+                                               keepBackup: Kept().keep)
+        #expect(k.record.result == .passedCurrentSession && k.record.coverage?.skipped.isEmpty == true)
+        #expect(k.record.coverage?.whiteBalances.passed.contains("Kelvin 5600") == true)
+        #expect(await slots(kelvin) == before)
+    }
+
     @Test func aSlotWithDRangePriorityOnIsPutBackAndPassesTheBar() async throws {
         let fake = FakePTPCamera()
         await fake.configure { f in

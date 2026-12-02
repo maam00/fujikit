@@ -103,7 +103,7 @@ public final class ReadOnlyPTP: PTPTransport, Sendable {
     public func transact(_ operation: UInt16, params: [UInt32], dataOut: Data?, timeout: Duration?) async throws -> PTPResult {
         if let why = Self.refusal(operation, params: params, dataOut: dataOut) {
             blockedLog.withLock { $0.append(String(format: "0x%04X ", operation) + why) }
-            throw ImportError.unsupported("Dial In only copies photos, so it refused this (\(why)). Nothing on the card changed.")
+            throw ImportError.unsupported("FujiKit only copies photos, so it refused this (\(why)). Nothing on the card changed.")
         }
         return try await inner.transact(operation, params: params, dataOut: dataOut, timeout: timeout)
     }

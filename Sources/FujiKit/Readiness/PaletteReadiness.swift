@@ -31,7 +31,7 @@ extension CameraReadiness {
         }
         let colorSupport = capabilities.first(where: { $0.feature == .savedColorLooks })?.support
         guard colorSupport == .hardwareTestedPath || colorSupport == .experimentalPath else {
-            return result(.needsVerification, "0 of 7 looks checked", "Dial In cannot verify all seven looks on this camera software yet.",
+            return result(.needsVerification, "0 of 7 looks checked", "FujiKit cannot verify all seven looks on this camera software yet.",
                           ["Use a validated camera-software layout before checking the day palette."])
         }
 

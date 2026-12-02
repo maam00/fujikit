@@ -167,7 +167,7 @@ enum CLI {
                                      OFFLINE: edit a settings backup, fix its checksum, check the round trip
           settings-probe <file.dat> [more.dat …] [--json] [--include-slot-names]
                                      OFFLINE, read-only: size, header, payload, checksum K, and whether seven records
-                                     from the end have names at +0x1E5. For files Dial In hasn't mapped; never patches
+                                     from the end have names at +0x1E5. For files FujiKit hasn't mapped; never patches
           qualify-usb \(USBQualification.flag) [--recipe look.json] [--backup f.json] [--out record.json]
           qualify-usb --restart-check --record record.json --backup f.json [\(USBQualification.flag)]
                                      the full USB write bar on C7 for firmware without verified writes (qualify-usb --help)

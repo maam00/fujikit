@@ -234,7 +234,7 @@ public enum BLESlotWriter {
         do {
             original = try FujiSettingsFile(b0.data)
         } catch {
-            throw WriteError.unsupportedCamera("This camera's settings file isn't the layout Dial In knows (\(error)). Nothing was written.")
+            throw WriteError.unsupportedCamera("This camera's settings file isn't the layout FujiKit knows (\(error)). Nothing was written.")
         }
         let plan: LookSlotMap.Plan
         do {
@@ -376,7 +376,7 @@ public enum BLESlotWriter {
         }
         let file: FujiSettingsFile
         do { file = try FujiSettingsFile(b.data) } catch {
-            throw WriteError.unsupportedCamera("This camera's settings file isn't the layout Dial In knows (\(error)).")
+            throw WriteError.unsupportedCamera("This camera's settings file isn't the layout FujiKit knows (\(error)).")
         }
         guard b.checksumOK == true else { throw WriteError.backupFailed("The verification backup arrived damaged. Nothing is marked verified.") }
         if let expectedIdentity, !expectedIdentity.isSameCamera(as: BackupIdentity(b.data)) {
@@ -471,10 +471,10 @@ public enum BLESlotWriter {
         let stored = BackupIdentity(backup)
         let storedFile: FujiSettingsFile
         do { storedFile = try FujiSettingsFile(backup) } catch {
-            throw WriteError.unsupportedCamera("This backup isn't a file Dial In can put back (\(error)). Nothing was written.")
+            throw WriteError.unsupportedCamera("This backup isn't a file FujiKit can put back (\(error)). Nothing was written.")
         }
         guard !stored.serial.isEmpty else {
-            throw WriteError.differentCamera("This backup doesn't say which camera it came from, so Dial In won't put it back. Nothing was written.")
+            throw WriteError.differentCamera("This backup doesn't say which camera it came from, so FujiKit won't put it back. Nothing was written.")
         }
 
         if !experimental { try requireValidatedWrites(isSimulated: camera.isSimulated) }
@@ -498,7 +498,7 @@ public enum BLESlotWriter {
         }
         let now: FujiSettingsFile
         do { now = try FujiSettingsFile(fresh.data) } catch {
-            throw WriteError.unsupportedCamera("This camera's settings file isn't the layout Dial In knows (\(error)). Nothing was written.")
+            throw WriteError.unsupportedCamera("This camera's settings file isn't the layout FujiKit knows (\(error)). Nothing was written.")
         }
         do {
             try Task.checkCancellation()
@@ -582,8 +582,8 @@ public enum BLESlotWriter {
         }
         guard let after = try? FujiSettingsFile(data), let sentFile = try? FujiSettingsFile(sent),
               let freshFile = try? FujiSettingsFile(fresh) else {
-            log.add("the read-back isn't a file Dial In reads")
-            return .notVerified("The camera's settings came back in a form Dial In can't check. \(restoreRecovery)")
+            log.add("the read-back isn't a file FujiKit reads")
+            return .notVerified("The camera's settings came back in a form FujiKit can't check. \(restoreRecovery)")
         }
         func region(_ f: FujiSettingsFile, _ s: Int) -> ArraySlice<UInt8> { f.bytes[f.slotRegion(s)] }
         let others = (1...7).filter { !slots.contains($0) }.filter { region(after, $0) != region(freshFile, $0) }
@@ -766,7 +766,7 @@ public enum BLESlotWriter {
         // This exact transport ID was observed on the paired X100VI 1.10. It is NOT a global model alias.
         let trialProductID = experimental && model == "FF230003"
         if !model.isEmpty && CameraCompatibility.modelKey(model) != CameraCompatibility.modelKey(FujiSettingsFile.model) && !trialProductID {
-            throw WriteError.unsupportedCamera("This is a \(model). Dial In writes looks into an X100VI only. Nothing was written.")
+            throw WriteError.unsupportedCamera("This is a \(model). FujiKit writes looks over Bluetooth into an X100VI only. Nothing was written.")
         }
         if requireSupported, (model.isEmpty || firmware == nil) {
             throw WriteError.unsupportedCamera("The camera model and firmware could not be identified. Nothing was written.")

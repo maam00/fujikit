@@ -1,0 +1,21 @@
+# Hardware records
+
+The evidence behind the compatibility table. Each file holds outcomes only: no serial number, no slot contents, no backup.
+
+| Folder | What is in it | What it allows |
+| --- | --- | --- |
+| [`verified/`](verified/) | One record per model and firmware in `CameraCompatibility.usbVerifiedFirmware`, from a supervised run on the real camera with this project's own code. | USB slot writes on exactly that model and firmware. |
+| [`community/`](community/) | Records people sent in that were not made with the `fuji` CLI, for example a port or a fork. | Nothing. They are listed in [`docs/COMPATIBILITY.md`](../docs/COMPATIBILITY.md) as reports. |
+
+A test (`RecordsTests`) keeps the two in step: every verified firmware has a record here with all four checks passed, there is no record in `verified/` without a matching entry in the code, and no record in either folder carries a serial number.
+
+## Records
+
+| Record | Source |
+| --- | --- |
+| [`verified/X100VI-1.10.json`](verified/X100VI-1.10.json) | Maintainer's camera, 2026-10-15. It predates `fuji qualify-usb`, so it has fewer fields than a current record. |
+| [`community/X-T5-4.32.json`](community/X-T5-4.32.json) | [Issue #6](https://github.com/maam00/fujikit/issues/6), 2026-12-02, by its author, with a TypeScript port of `qualify-usb` over WebUSB on Linux. Copied as posted. |
+
+## Sending one
+
+Run `fuji qualify-usb` as described in [`docs/COMPATIBILITY.md`](../docs/COMPATIBILITY.md) and post the record in an [Add Camera](https://github.com/maam00/fujikit/issues/new?template=add_camera.yml) issue. Never post the backup file: it holds your camera's serial number.

@@ -1,0 +1,45 @@
+{
+  "backup_before_write": true,
+  "backup_sha256": "9668c53b8dfb88d78594a71a85a2229fc96beaee01fe1bb45dba29c9804614b7",
+  "checks": {
+    "exact_restore": {
+      "detail": "C7 was put back from the session's backup; a final read of all seven slots matched that backup byte for byte (names and every property). Re-confirmed after the restart check: C7 put back again and all seven slots matched the backup byte for byte.",
+      "result": "passed"
+    },
+    "readback": {
+      "detail": "Every written property and the name read back from a fresh C7 snapshot; only Grain Off may read 6 or 7 for a written 1. C7's other properties did not move.",
+      "result": "passed"
+    },
+    "restart_persistence": {
+      "detail": "After the camera was switched off and on, C7 still held the test look exactly as written over USB (name and every property) and C1–C6 still matched the backup.",
+      "result": "passed"
+    },
+    "write": {
+      "detail": "The test look \"DialIn Test\" went into C7 over USB: the name and all 16 properties were acknowledged, none refused or stepped down.",
+      "result": "passed"
+    }
+  },
+  "date": "2026-12-02",
+  "firmware": "4.32",
+  "host": "Linux (WebUSB)",
+  "model": "X-T5",
+  "next": "Review it, then copy it to tests/fixtures/camera/<MODEL>-<FIRMWARE>.hardware.json with \"profile\" set to the profile id it supports, and propose the profile change (docs/ADD-YOUR-CAMERA.md). This record authorizes nothing by itself.",
+  "not_covered": [
+    "other bodies",
+    "values other than the test look",
+    "photographs",
+    "Bluetooth writes",
+    "other host OSes and native ImageCaptureCore"
+  ],
+  "operator": "the camera's owner, running FilmKit Studio USB qualification with the camera attached",
+  "private_material": "The raw backup holds the camera's serial and slot bytes; it stays with the owner and is not part of this record.",
+  "profile": "X-T5-4.32",
+  "result": "qualified",
+  "schema_version": "dialin.camera-hardware-evidence.v1",
+  "supervised": true,
+  "target": "C7",
+  "test_look": "DialIn Test",
+  "tool": "FilmKit Studio (WebUSB port of fuji qualify-usb)",
+  "transport": "usb",
+  "verified_before_run": false
+}
