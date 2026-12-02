@@ -41,7 +41,7 @@ body:
     id: tool_detail
     attributes:
       label: fuji version, or the port's name and commit
-      placeholder: "e.g. fuji 0.2.2, or FilmKit Studio fork @ 25005b7"
+      placeholder: "e.g. fuji 0.2.4, or FilmKit Studio fork @ 25005b7"
   - type: textarea
     id: record
     attributes:

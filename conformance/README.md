@@ -1,6 +1,6 @@
 # Conformance trace for `fuji qualify-usb`
 
-[`qualify-usb.trace.json`](qualify-usb.trace.json) is every `GetDevicePropValue` and `SetDevicePropValue` FujiKit sends during a qualification run, in order, for eleven scenarios against a simulated camera. If you port the qualification flow to another language or transport, run your port against the same simulated camera and compare. A port that sends the same commands and reaches the same outcomes produces records we can read the same way as our own.
+[`qualify-usb.trace.json`](qualify-usb.trace.json) is every `GetDevicePropValue` and `SetDevicePropValue` FujiKit sends during a qualification run, in order, for twelve scenarios against a simulated camera. If you port the qualification flow to another language or transport, run your port against the same simulated camera and compare. A port that sends the same commands and reaches the same outcomes produces records we can read the same way as our own.
 
 A test in this repo (`ConformanceTraceTests`) regenerates the file and fails when the code and the file disagree, so the file is always what the current code sends.
 
@@ -33,7 +33,8 @@ Each phase starts a new session on the same simulated camera, as a real run does
   2. `reject_props`, `reject_values`: the camera refuses the property, or that exact value of it.
   3. `reject_color_in_monochrome`: `D19F` is refused while the selected slot's `D192` is a monochrome simulation (codes 6–10 and 12–15).
   4. `ignore_writes`: the camera answers OK and keeps its old value.
-  5. Otherwise the bytes are stored in the selected slot.
+  5. `empty_name_is_one_null`: a `set D18D 00` (an empty name) is stored as `010000`, one null character. Real bodies report a slot nobody has named this way (seen on an X-E5 with firmware 1.12 and an X100VI with 1.31). It is still an empty name.
+  6. Otherwise the bytes are stored in the selected slot.
 - Timing is not part of the trace. Against a real camera FujiKit waits 100 ms after a select and 20 ms before each property write.
 
 ## Running a port against it

@@ -62,6 +62,10 @@ class SimulatedCamera {
       if (sim && MONOCHROME.has(parseInt(sim.slice(2, 4) + sim.slice(0, 2), 16))) return false
     }
     if (c.ignore_writes.includes(key)) return true
+    if (id === 0xD18D && c.empty_name_is_one_null && value === '00') {
+      this.slots[this.selected].d18d = '010000'
+      return true
+    }
     if (isSlotProp(id)) (this.slots[this.selected] ??= {})[key] = value
     else this.global[key] = value
     return true

@@ -25,6 +25,7 @@ struct ConformanceTraceTests {
         var rejectValues: [UInt16: [Data]] = [:]
         var ignoreWrites: [UInt16] = []
         var rejectColorInMonochrome = false
+        var emptyNameIsOneNull = false
         var disconnectOnWrite = 0
         var seed: @Sendable (isolated FakePTPCamera) -> Void = { _ in }
     }
@@ -51,6 +52,10 @@ struct ConformanceTraceTests {
                  }),
         Scenario(name: "kelvin-last-slot", feature: "core", about: "The last slot is on a Kelvin white balance.",
                  seed: { f in f.seed(slot: 7, recipe: Recipe.testLook(name: "Kelvin look")) }),
+        Scenario(name: "unnamed-last-slot", feature: "core",
+                 about: "The last slot has no name, which the camera holds as one null character (01 00 00): the empty name is put back and the restore must pass.",
+                 model: "X-E5", firmware: "1.12", emptyNameIsOneNull: true,
+                 seed: { f in f.slots[7]?[FujiProp.name] = Data([1, 0, 0]) }),
         Scenario(name: "clarity-refused", feature: "core", about: "The camera refuses Clarity: not qualified, the slot is put back.",
                  rejectProps: [FujiProp.clarity]),
         Scenario(name: "highlight-does-not-stick", feature: "core",
@@ -86,6 +91,7 @@ struct ConformanceTraceTests {
             f.rejectValues = s.rejectValues.mapValues { Set($0) }
             f.ignoreWrites = Set(s.ignoreWrites)
             f.rejectColorInMonochrome = s.rejectColorInMonochrome
+            f.emptyNameIsOneNull = s.emptyNameIsOneNull
             f.disconnectOnWrite = s.disconnectOnWrite == 0 ? nil : s.disconnectOnWrite
         }
         await fake.configure(s.seed)
@@ -95,7 +101,8 @@ struct ConformanceTraceTests {
                 "model": s.model, "firmware": s.firmware, "serial": "12345678", "slot_count": s.slotCount,
                 "reject_props": s.rejectProps.map(code), "ignore_writes": s.ignoreWrites.map(code),
                 "reject_values": Dictionary(uniqueKeysWithValues: s.rejectValues.map { (code($0.key), $0.value.map(\.hexString)) }),
-                "reject_color_in_monochrome": s.rejectColorInMonochrome, "disconnect_on_write": s.disconnectOnWrite,
+                "reject_color_in_monochrome": s.rejectColorInMonochrome, "empty_name_is_one_null": s.emptyNameIsOneNull,
+                "disconnect_on_write": s.disconnectOnWrite,
             ] as [String: Any],
             "initial_slots": slots(await fake.slots),
         ]

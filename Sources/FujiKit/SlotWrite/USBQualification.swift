@@ -73,6 +73,8 @@ public enum USBQualification {
         public var firmware: String
         public var transport = "usb"
         public var tool = "fuji qualify-usb"
+        /// The fuji version that made the record (records from before 0.2.4 don't have it).
+        public var toolVersion: String? = MCPServer.serverVersion
         public var host: String
         public var date: String
         /// The command is explicit and needs the camera attached and the owner's flag; the record says so, nothing more.
@@ -96,7 +98,7 @@ public enum USBQualification {
         public var next: String
 
         enum CodingKeys: String, CodingKey {
-            case schemaVersion = "schema_version", profile, model, firmware, transport, tool, host, date, supervised
+            case schemaVersion = "schema_version", profile, model, firmware, transport, tool, toolVersion = "tool_version", host, date, supervised
             case operatorNote = "operator", backupBeforeWrite = "backup_before_write", backupSHA256 = "backup_sha256", target
             case testLook = "test_look", verifiedBeforeRun = "verified_before_run", result, checks
             case restartProbeSHA256 = "restart_probe_sha256", coverage, notCovered = "not_covered", privateMaterial = "private_material", next
