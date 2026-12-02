@@ -54,24 +54,38 @@ public enum CameraCompatibility {
 
     // MARK: Desktop USB slot writes
 
-    /// Firmware with verified USB slot writes, per model: the verified profiles in modules/camera/profiles.ts, each
-    /// backed by its own supervised fixture in tests/fixtures/camera/. tests/modules/camera-swift-sync.test.ts keeps
-    /// the two lists equal. Adding a firmware here is a reviewed change after `fuji qualify-usb`, never automatic.
+    /// Firmware with verified USB slot writes, per model key (`modelKey`). Adding a firmware here is a reviewed change
+    /// after a native `fuji qualify-usb` record (docs/COMPATIBILITY.md), never automatic.
     public static let usbVerifiedFirmware: [String: Set<String>] = ["X100VI": ["1.10"]]
+
+    /// Bodies `fuji qualify-usb` may run on: the X100VI and the other X-Processor 5 bodies, which share its look
+    /// settings. This opens the qualification bar only (backup, test look into C7, readback, exact restore); every
+    /// other slot write stays refused until the body's firmware is in `usbVerifiedFirmware`. A body with fewer than
+    /// seven slots stops at the backup, before anything is written.
+    public static let qualifiableModels: [String] = [
+        "X100VI", "X-T5", "X-H2", "X-H2S", "X-S20", "X-T50", "X-E5", "X-M5", "X-T30 III", "GFX100 II", "GFX100S II", "GFX100RF",
+    ]
+
+    public static func canQualify(model: String?) -> Bool {
+        let key = modelKey(model)
+        return qualifiableModels.contains { modelKey($0) == key }
+    }
 
     public enum USBWriteStatus: String, Sendable, Equatable {
         /// A verified writer for this exact model and firmware.
         case verified
-        /// A known body on other firmware (1.31, 1.32, …): reads and backups only, until it is qualified.
+        /// A body the qualification bar runs on, on firmware without verified writes (X100VI 1.31, X-T5 4.32, …):
+        /// reads and backups only, until it is qualified.
         case readOnly = "read_only"
-        /// No recipe model for this body.
+        /// A body the qualification bar doesn't run on yet: reads and backups only.
         case unsupported
     }
 
     public static func usbWriteStatus(model: String?, firmware: String?) -> USBWriteStatus {
-        guard let verified = usbVerifiedFirmware[modelKey(model)] else { return .unsupported }
-        guard let firmware = BLESlotWriter.normalizeFirmware(firmware), verified.contains(firmware) else { return .readOnly }
-        return .verified
+        if let firmware = BLESlotWriter.normalizeFirmware(firmware), usbVerifiedFirmware[modelKey(model)]?.contains(firmware) == true {
+            return .verified
+        }
+        return canQualify(model: model) ? .readOnly : .unsupported
     }
 
     /// "firmware 1.31 is not verified for writes; read-only": the same words as `camera usb info`.
@@ -80,19 +94,27 @@ public enum CameraCompatibility {
         return "firmware \(shown) is not verified for writes; read-only"
     }
 
-    /// The gate for every fuji USB slot write. Verified firmware writes as before. Other firmware of a known
-    /// body is refused unless the caller is the qualification bar (`USBQualification`), which the user starts
-    /// explicitly with --qualify-unverified-firmware and which always backs up, writes only C7, reads back, restores
-    /// C7 from the backup and compares all seven slots.
+    /// The gate for every fuji USB slot write. Verified firmware writes as before. Other firmware, and the other
+    /// bodies in `qualifiableModels`, are refused unless the caller is the qualification bar (`USBQualification`),
+    /// which the user starts explicitly with --qualify-unverified-firmware and which always backs up, writes only C7,
+    /// reads back, restores C7 from the backup and compares all seven slots. Any other body is refused outright.
     @discardableResult
     public static func requireUSBWrite(model: String, firmware: String?, qualifying: Bool = false) throws -> USBWriteStatus {
-        try requireRecipeModel(model)
         let status = usbWriteStatus(model: model, firmware: firmware)
-        if status == .readOnly && !qualifying {
-            let verified = usbVerifiedFirmware[modelKey(model)]?.sorted().joined(separator: ", ") ?? "none"
-            throw CameraError.invalid("\(model.trimmingCharacters(in: .whitespacesAndNewlines)) \(readOnlyNotice(firmware: firmware)) (writes verified on \(verified)). "
-                + "Nothing was written. To qualify this firmware: fuji qualify-usb \(USBQualification.flag) (docs/COMPATIBILITY.md).")
+        let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch status {
+        case .verified:
+            return status
+        case .unsupported:
+            throw CameraError.invalid("FujiKit has no verified slot writes for \(name.isEmpty ? "this camera" : name), and qualify-usb doesn't run on it yet. "
+                + "Nothing was written. Reads and backups work: send a read-only report with fuji info --json (docs/COMPATIBILITY.md).")
+        case .readOnly:
+            guard qualifying else {
+                let verified = usbVerifiedFirmware[modelKey(model)]?.sorted().joined(separator: ", ") ?? "none"
+                throw CameraError.invalid("\(name) \(readOnlyNotice(firmware: firmware)) (writes verified on \(verified)). "
+                    + "Nothing was written. To qualify this firmware: fuji qualify-usb \(USBQualification.flag) (docs/COMPATIBILITY.md).")
+            }
+            return status
         }
-        return status
     }
 }

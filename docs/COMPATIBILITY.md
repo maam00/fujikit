@@ -8,7 +8,9 @@ FujiKit refuses to guess wire encodings on untested camera bodies or firmware. R
 | --- | --- | --- | --- | --- | --- | --- |
 | **X100VI** | `1.10` | Verified | **Verified** | Verified (basic profile) | Verified (full-size JPEG `--last`) | Lab-only (`--lab-single-slot-trial`) |
 | **X100VI** | `1.30+` | Read-only | Qualify via `fuji qualify-usb` | Secure pairing implemented (needs HW check) | Hidden-SSID WPA2 implemented (needs HW check) | Blocked |
-| **Other X-Trans V / IV / GFX bodies** | Any | Read-only (`fuji info`, `fuji settings-probe`) | Community qualification needed | Untested | Untested | Blocked |
+| **X-T5** | `4.32` | Read-only | Qualify via `fuji qualify-usb`. Community-reported: the same test passed in a third-party port (see below) | Untested | Untested | Blocked |
+| **X-H2, X-H2S, X-S20, X-T50, X-E5, X-M5, X-T30 III, GFX100 II, GFX100S II, GFX100RF** | Any | Read-only | Qualify via `fuji qualify-usb` | Untested | Untested | Blocked |
+| **Older bodies (X-Trans IV and earlier)** | Any | Read-only (`fuji info`, `fuji settings-probe`) | Blocked | Untested | Untested | Blocked |
 
 ### Verified USB Value Coverage (X100VI 1.10)
 
@@ -16,11 +18,19 @@ FujiKit refuses to guess wire encodings on untested camera bodies or firmware. R
 - **White balance:** Auto, Daylight, and Kelvin verified on hardware; remaining presets use cited PTP codes and strict readback.
 - **Tones & effects:** DR100/200/400, Highlight/Shadow (including half-steps), Color, Sharpness, Clarity, Grain (with `1 → 6/7` readback equivalence), Color Chrome, Color Chrome FX Blue, and High ISO NR `-4` verified on hardware.
 
+### Community reports (not verified by FujiKit)
+
+| Model | Firmware | Report | What it covers | What it doesn't |
+| --- | --- | --- | --- | --- |
+| **X-T5** | `4.32` | [#6](https://github.com/maam00/fujikit/issues/6), 2026-12-02 | The `C7` test look: write, readback, exact restore and restart persistence all passed. Run with a TypeScript port of `qualify-usb` in a FilmKit fork, over WebUSB on Linux. We compared that port with FujiKit against the same simulated camera in nine scenarios: it sends the same commands in the same order. | FujiKit's own code on a real X-T5, the macOS connection FujiKit uses, any value other than the test look. X-T5 slot writes stay blocked until a native `fuji qualify-usb` record. |
+
 ---
 
 ## How to Qualify New Firmware or a New Body
 
-> `fuji qualify-usb` runs on the X100VI only today. On any other body it refuses before writing anything; send a read-only `fuji info --json` report in an Add Camera issue instead.
+> `fuji qualify-usb` runs on the X100VI and the other X-Processor 5 bodies in the table above. Passing it doesn't switch on other slot writes: it produces the record we review before adding a firmware to the verified list. On any other body it refuses before reading or writing anything; send a read-only `fuji info --json` report in an Add Camera issue instead.
+>
+> A body with fewer than seven custom slots stops at the backup, before anything is written. Tell us in an Add Camera issue if yours does.
 
 Qualification tests **only slot `C7`**, takes a full backup of `C1`–`C7` first, writes a harmless test look, verifies every property on readback, checks that `C1`–`C6` did not move, restores your original `C7`, and verifies restart persistence across a power cycle.
 
@@ -50,4 +60,5 @@ fuji qualify-usb --restart-check \
 ### Step 3: Submit a Camera Profile PR / Issue
 
 - **Never** upload raw `.dat` backup files or serial numbers (`.dat` files contain body identifiers and paired Wi-Fi credentials).
-- Open an **[Add Camera](https://github.com/maam00/fujikit/issues/new?template=add_camera.yml)** issue with your `qualify-record.json` (which redacts serials) or open a PR updating `CameraCompatibility.usbVerifiedFirmware` plus a test fixture.
+- Open an **[Add Camera](https://github.com/maam00/fujikit/issues/new?template=add_camera.yml)** issue with your `qualify-record.json` (which holds no serial). A maintainer reviews it and adds the firmware to `CameraCompatibility.usbVerifiedFirmware`.
+- A record from another tool (a port, a fork) is welcome too: say which tool and host you used. It is listed under "Community reports" rather than as verified.

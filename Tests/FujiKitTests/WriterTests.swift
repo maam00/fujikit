@@ -133,10 +133,25 @@ struct WriterTests {
         props.removeAll { $0.id == FujiProp.dRangePriority || $0.id == FujiProp.liveImageSize }
         props.append(RawProp(id: FujiProp.dRangePriority, bytes: PTPPack.u16(2)))
         let snap = SlotSnapshot(slot: 4, name: "Kept DRP", rawProps: props)
-        try await cam.restore([snap])
+        let reports = try await cam.restore([snap])
         let drp = await fake.writes.filter { $0.propID == FujiProp.dRangePriority }.map(\.bytes)
         #expect(drp == [PTPPack.u16(0), PTPPack.u16(2)], "forced off for the tones, then the slot's own value back")
         #expect(await fake.slots[4]?[FujiProp.dRangePriority] == PTPPack.u16(2))
+        let notes = reports.flatMap { $0.rejected + $0.mismatched }
+        #expect(notes.isEmpty, "the temporary Off is not what the read-back checks")
+    }
+
+    @Test("restore says so when the camera refuses to take D-Range Priority back")
+    func restoreReportsRefusedDrPriority() async throws {
+        let fake = FakePTPCamera()
+        let cam = try await connected(fake)
+        var props = SlotEncoder.presetProps(PresetValues(recipe: .testLook())).map { RawProp(id: $0.propID, bytes: $0.bytes) }
+        props.removeAll { $0.id == FujiProp.dRangePriority || $0.id == FujiProp.liveImageSize }
+        props.append(RawProp(id: FujiProp.dRangePriority, bytes: PTPPack.u16(2)))
+        await fake.configure { $0.ignoreWrites = [FujiProp.dRangePriority] } // answers OK, keeps its own value
+        let reports = try await cam.restore([SlotSnapshot(slot: 4, name: "Kept DRP", rawProps: props)])
+        let notes = reports.flatMap { $0.rejected + $0.mismatched }
+        #expect(!notes.isEmpty)
     }
 
     @Test("Slot writes are spaced: 100 ms after selecting, ≥20 ms between props (camera timing)")
