@@ -189,12 +189,13 @@ Every fact in the spec is tagged with its exact evidence level (`VERIFIED-HW`, `
 | Body | Firmware | USB Read / Diff / Backup | USB Slot Writes (`C1`-`C7`) | BLE Backup / Wi-Fi Import | BLE Modified Writes |
 | --- | --- | --- | --- | --- | --- |
 | **X100VI** | `1.10` | Verified | **Verified** (write, readback, exact restore, restart) | Verified (basic BLE + Wi-Fi JPEG pull) | Experimental lab only |
-| **X100VI** | `1.30+` | Supported | Ready to qualify (`fuji qualify-usb`) | Secure BLE + hidden-SSID Wi-Fi implemented (untested on HW) | Blocked |
+| **X100VI** | `1.31` | Verified | **Verified** (write, readback, exact restore, restart) | Secure BLE + hidden-SSID Wi-Fi implemented (untested on HW) | Blocked |
+| **X100VI** | `1.30`, `1.32+` | Supported | Ready to qualify (`fuji qualify-usb`) | Secure BLE + hidden-SSID Wi-Fi implemented (untested on HW) | Blocked |
 | **X-T5** | `4.32` | Supported | Ready to qualify (`fuji qualify-usb`); passed in a third-party port ([#6](https://github.com/maam00/fujikit/issues/6)) | Untested | Blocked |
 | **X-H2, X-H2S, X-S20, X-T50, X-E5, X-M5, X-T30 III, GFX100 II, GFX100S II, GFX100RF** | Any | Supported | Ready to qualify (`fuji qualify-usb`) | Untested | Blocked |
 | **Older bodies (X-E4, X-T4, X100V, …)** | Any | Read-only probe | Blocked | Untested | Blocked |
 
-### Own an X100VI on firmware 1.30 or newer, an X-T5, or another body in the "Ready to qualify" rows?
+### Own an X100VI on firmware 1.30 or 1.32, an X-T5, or another body in the "Ready to qualify" rows?
 
 Help qualify your camera in 2 minutes (tests `C7` only, backs up first, verifies readback, and restores your original slot). Passing doesn't switch on other writes; it gives us the record we need to do that:
 

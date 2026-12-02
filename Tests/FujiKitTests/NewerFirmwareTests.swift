@@ -70,9 +70,11 @@ struct NewerFirmwareTests {
     // MARK: USB write gate
 
     @Test func usbSlotWritesNeedVerifiedFirmware() throws {
-        #expect(CameraCompatibility.usbVerifiedFirmware == ["X100VI": ["1.10"]])
+        #expect(CameraCompatibility.usbVerifiedFirmware == ["X100VI": ["1.10", "1.31"]])
         #expect(CameraCompatibility.usbWriteStatus(model: "FUJIFILM X100VI", firmware: "Ver1.10") == .verified)
-        for firmware in ["1.11", "1.30", "1.31", "1.32", "Ver1.32", "1.10.1", ""] {
+        #expect(CameraCompatibility.usbWriteStatus(model: "X100VI", firmware: "Ver1.31") == .verified)
+        #expect(try CameraCompatibility.requireUSBWrite(model: "X100VI", firmware: "1.31") == .verified)
+        for firmware in ["1.11", "1.30", "1.32", "Ver1.32", "1.10.1", "1.31.1", ""] {
             #expect(CameraCompatibility.usbWriteStatus(model: "X100VI", firmware: firmware) == .readOnly, "\(firmware)")
         }
         // Other X-Processor 5 bodies: read-only until qualified, whatever the firmware. Older bodies: unsupported.
@@ -99,7 +101,8 @@ struct NewerFirmwareTests {
             CameraReadiness.capabilities(model: "X100VI", firmware: firmware, transport: transport).first { $0.feature == .savedColorLooks }?.support
         }
         #expect(looks("1.10", .usb) == .hardwareTestedPath && looks("1.10", .bluetooth) == .experimentalPath)
-        #expect(looks("1.31", .usb) == .unavailable && looks("1.32", .bluetooth) == .unavailable)
+        #expect(looks("1.31", .usb) == .hardwareTestedPath && looks("1.31", .bluetooth) == .unavailable)
+        #expect(looks("1.30", .usb) == .unavailable && looks("1.32", .usb) == .unavailable && looks("1.32", .bluetooth) == .unavailable)
     }
 
     // MARK: Qualification bar

@@ -4,7 +4,7 @@ Contributions are welcome — especially **camera & firmware qualification recor
 
 ## Ways to Help
 
-1. **Qualify your camera or firmware:** Run `fuji qualify-usb --qualify-unverified-firmware` on an X100VI 1.30+, an X-T5 or another body listed as "Ready to qualify" in [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md), and submit an [Add Camera](.github/ISSUE_TEMPLATE/add_camera.yml) issue or PR. See [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
+1. **Qualify your camera or firmware:** Run `fuji qualify-usb --qualify-unverified-firmware` on an X100VI on firmware other than 1.10 or 1.31, an X-T5 or another body listed as "Ready to qualify" in [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md), and submit an [Add Camera](.github/ISSUE_TEMPLATE/add_camera.yml) issue or PR. See [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
 2. **Improve the protocol spec:** Corrections and hardware observations for [`docs/FUJIFILM-PROTOCOL.md`](docs/FUJIFILM-PROTOCOL.md) are always welcome. Please tag every observation with its evidence level (`VERIFIED-HW <date>`, `CODE`, `CITED`, or `HYPOTHESIS`).
 3. **Fix bugs & add tests:** Run `make test` before opening a PR. Every camera-safety invariant (`ReadOnlyPTP`, `RestoreGuard`, fresh-backup-before-write) must stay covered by unit tests.
 
