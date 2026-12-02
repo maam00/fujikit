@@ -200,6 +200,9 @@ Help qualify your camera in 2 minutes (tests `C7` only, backs up first, verifies
 
 ```sh
 fuji qualify-usb --qualify-unverified-firmware --out my-camera-record.json
+
+# Have another minute? --full also checks every film simulation, white balance, grain and chrome value.
+fuji qualify-usb --qualify-unverified-firmware --full --out my-camera-record.json
 ```
 
 ### Own an older body (X-E4, X-T4, X100V, …)?
@@ -211,6 +214,10 @@ fuji info --json
 ```
 
 See **[`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)** and open an **[Add Camera](.github/ISSUE_TEMPLATE/add_camera.yml)** issue with the output. Check it for your serial number before posting.
+
+### Not on a Mac, or porting the qualification flow?
+
+`fuji` is macOS-only. [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md#not-on-a-mac) points to a WebUSB port that runs in Chrome on Linux and Windows. [`conformance/`](conformance/) publishes every command `qualify-usb` sends so any port can check itself against FujiKit, and [`records/`](records/) holds the hardware records behind the table above.
 
 ---
 

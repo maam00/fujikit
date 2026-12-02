@@ -32,7 +32,7 @@ FujiKit refuses to guess wire encodings on untested camera bodies or firmware. R
 >
 > A body with fewer than seven custom slots stops at the backup, before anything is written. Tell us in an Add Camera issue if yours does.
 
-Qualification tests **only slot `C7`**, takes a full backup of `C1`–`C7` first, writes a harmless test look, verifies every property on readback, checks that `C1`–`C6` did not move, restores your original `C7`, and verifies restart persistence across a power cycle.
+Qualification tests **only the last custom slot** (`C7` on most bodies; a body with fewer slots uses its last one). It takes a full backup of every slot first, writes a harmless test look, verifies every property on readback, checks that the other slots did not move, restores your original slot, and verifies restart persistence across a power cycle.
 
 ### Step 1: Prepare your camera
 
@@ -43,8 +43,10 @@ Qualification tests **only slot `C7`**, takes a full backup of `C1`–`C7` first
 ### Step 2: Run the qualification bar
 
 ```sh
-# 1. Run write, readback, protected-slot check, and restore on C7
-fuji qualify-usb --qualify-unverified-firmware \
+# 1. Run write, readback, protected-slot check, and restore on C7.
+#    --full also writes and reads back every film simulation, white balance,
+#    grain and chrome value in that slot (about a minute more). Leave it off for the short test.
+fuji qualify-usb --qualify-unverified-firmware --full \
   --backup c7-backup.json \
   --out qualify-record.json
 
@@ -62,3 +64,17 @@ fuji qualify-usb --restart-check \
 - **Never** upload raw `.dat` backup files or serial numbers (`.dat` files contain body identifiers and paired Wi-Fi credentials).
 - Open an **[Add Camera](https://github.com/maam00/fujikit/issues/new?template=add_camera.yml)** issue with your `qualify-record.json` (which holds no serial). A maintainer reviews it and adds the firmware to `CameraCompatibility.usbVerifiedFirmware`.
 - A record from another tool (a port, a fork) is welcome too: say which tool and host you used. It is listed under "Community reports" rather than as verified.
+- Accepted records are kept in [`records/`](../records/), and a test keeps the verified list in the code equal to them.
+
+`--full` covers Kelvin white balance only when the slot being tested is already on a Kelvin white balance. A slot's Kelvin number can't be read while the slot uses another white balance, so it couldn't be put back exactly; the record says when Kelvin was skipped.
+
+---
+
+## Not on a Mac?
+
+FujiKit's `fuji` CLI runs on macOS only. Linux, Windows and ChromeOS owners have one route today, and it is not ours:
+
+- **[FilmKit Studio (stefanovazzocell's fork of FilmKit)](https://github.com/stefanovazzocell/filmkit)** runs in Chrome over WebUSB and includes a port of `qualify-usb`. We ran that port (commit `25005b7`) against the [conformance trace](../conformance/): it sends the same commands in the same order as FujiKit in every core scenario. We have not reviewed later versions, it is a separate project by a different author, and it does not have FujiKit's model gate, so it will run on any body.
+- A record made with it is welcome in an Add Camera issue. It is listed under "Community reports". It does not make a firmware verified here, because it did not exercise FujiKit's own code or the macOS connection FujiKit uses.
+
+Writing your own port? [`conformance/`](../conformance/) has every command FujiKit sends, a description of the simulated camera, and a runner you can adapt.

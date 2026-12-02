@@ -84,6 +84,12 @@ actor FakePTPCamera: PTPTransport {
     var rejectDRAbove = 0
     /// Answer 0x201C for these props.
     var rejectProps: Set<UInt16> = []
+    /// Answer 0x201C for these exact values of a prop (a body without one film simulation).
+    var rejectValues: [UInt16: Set<Data>] = [:]
+    /// How many custom slots the body has: selecting a higher one is refused.
+    var slotCount = 7
+    /// Refuse the next N selects of any slot (a glitch, not a missing slot).
+    var refuseNextSelects = 0
     /// Hardware-observed conditional refusal: D19F cannot be written while a monochrome simulation is selected.
     var rejectColorInMonochrome = false
     var rejectReadProps: Set<UInt16> = []
@@ -149,11 +155,17 @@ actor FakePTPCamera: PTPTransport {
             let bytes = dataOut ?? Data()
             if let n = disconnectOnWrite, writes.count == n { throw CameraError.disconnected("camera unplugged") }
             if id == FujiProp.slot {
-                selected = Int(LE.u16([UInt8](bytes), 0))
+                let wanted = Int(LE.u16([UInt8](bytes), 0))
+                if refuseNextSelects > 0 {
+                    refuseNextSelects -= 1
+                    return PTPResult(code: PTP.Response.invalidDevicePropValue)
+                }
+                guard wanted <= slotCount else { return PTPResult(code: PTP.Response.invalidDevicePropValue) }
+                selected = wanted
                 eventLog?.append("select \(selected)")
                 return PTPResult(code: PTP.Response.ok)
             }
-            if rejectProps.contains(id) { return PTPResult(code: PTP.Response.invalidDevicePropValue) }
+            if rejectProps.contains(id) || rejectValues[id]?.contains(bytes) == true { return PTPResult(code: PTP.Response.invalidDevicePropValue) }
             if id == FujiProp.color, rejectColorInMonochrome,
                let sim = slots[selected]?[FujiProp.filmSimulation], sim.count >= 2,
                FujiFilmSim.monochromeCodes.contains(Int(LE.u16([UInt8](sim), 0))) {

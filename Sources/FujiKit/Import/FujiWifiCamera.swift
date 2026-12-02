@@ -267,7 +267,7 @@ public enum FujiWifiHandshake {
             let v = try await q(PTP.Op.getDevicePropValue, [UInt32(FujiWifiProp.remotePhotoViewExVersion)])
             if v.isOK, !v.data.isEmpty {
                 guard v.data.count == 4, value(v.data) <= 3 else {
-                    throw ImportError.unsupported("This camera uses a photo transfer version Dial In does not support yet.")
+                    throw ImportError.unsupported("This camera uses a photo transfer version FujiKit does not support yet.")
                 }
                 _ = try await q(PTP.Op.setDevicePropValue, [UInt32(FujiWifiProp.remotePhotoViewExVersion)], v.data)
             }

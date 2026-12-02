@@ -48,7 +48,7 @@ public enum CameraCompatibility {
     public static func requireRecipeModel(_ model: String) throws {
         guard modelKey(model) == "X100VI" else {
             let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
-            throw CameraError.invalid("Dial In hasn't validated look loading for \(name.isEmpty ? "this camera" : name) yet. Run Camera Check in Settings. Nothing was written.")
+            throw CameraError.invalid("FujiKit hasn't verified look loading for \(name.isEmpty ? "this camera" : name) yet. Nothing was written.")
         }
     }
 
@@ -65,6 +65,15 @@ public enum CameraCompatibility {
     public static let qualifiableModels: [String] = [
         "X100VI", "X-T5", "X-H2", "X-H2S", "X-S20", "X-T50", "X-E5", "X-M5", "X-T30 III", "GFX100 II", "GFX100S II", "GFX100RF",
     ]
+
+    /// Custom slots a body is known to have (hardware evidence only). For these, a camera that answers for fewer
+    /// slots is a fault, never a smaller body. Other bodies are counted as they answer (`FujiCamera.readExistingSlots`).
+    public static let knownSlotCounts: [String: Int] = ["X100VI": 7, "X-T5": 7]
+
+    public static func knownSlotCount(model: String?) -> Int? {
+        let key = modelKey(model)
+        return knownSlotCounts.first { modelKey($0.key) == key }?.value
+    }
 
     public static func canQualify(model: String?) -> Bool {
         let key = modelKey(model)

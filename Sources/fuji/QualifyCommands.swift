@@ -12,14 +12,17 @@ enum QualifyCLI {
     static let flag = USBQualification.flag
 
     static let usage = """
-        fuji qualify-usb \(flag) [--recipe look.json] [--backup new.json] [--out record.json] [--rehearse]
-            Camera: CONNECTION MODE › USB RAW CONV./BACKUP RESTORE, on the cable. Always the whole bar, C7 only:
-            1. backs up C1–C7 to a NEW private file (mode 600; default backups/qualify-<model>-<fw>-<time>.json),
+        fuji qualify-usb \(flag) [--full] [--recipe look.json] [--backup new.json] [--out record.json] [--rehearse]
+            Camera: CONNECTION MODE › USB RAW CONV./BACKUP RESTORE, on the cable. Always the whole bar, on the
+            body's last custom slot only (C7 on most bodies; "C7" below):
+            1. backs up every slot to a NEW private file (mode 600; default backups/qualify-<model>-<fw>-<time>.json),
                flushed and read back before anything is written. It holds the serial: never share it.
             2. writes the test look into C7 and reads the name and every property back from a fresh snapshot
             3. puts C7 back exactly from that backup
-            4. reads all seven slots and compares them with the backup byte for byte
+            4. reads every slot and compares them with the backup byte for byte
             5. writes an evidence record (no serial, no slot bytes; default next to the backup, *.evidence.json)
+            --full adds, between 2 and 3: each film simulation, white balance, grain and chrome value written into
+            C7 and read back the same way (about a minute more). The record lists which ones the camera accepted.
             Without \(flag), firmware without verified writes is refused before anything is read, as every
             other slot write is. On verified firmware (X100VI 1.10) the flag isn't needed: the bar runs as a re-check.
             Runs on: \(CameraCompatibility.qualifiableModels.joined(separator: ", ")).
@@ -41,7 +44,7 @@ enum QualifyCLI {
             print(usage)
             return 0
         }
-        try CLI.rejectUnknownFlags(o, allowed: [flag, "--recipe", "--backup", "--out", "--rehearse", "--restart-check", "--record"])
+        try CLI.rejectUnknownFlags(o, allowed: [flag, "--full", "--recipe", "--backup", "--out", "--rehearse", "--restart-check", "--record"])
         guard o.positional.isEmpty else {
             throw CameraError.invalid("qualify-usb takes no file argument (got \(o.positional.joined(separator: " "))); nothing was written")
         }
@@ -53,7 +56,11 @@ enum QualifyCLI {
         if let file = o.values["--recipe"] {
             look = try JSONDecoder().decode(Recipe.self, from: Data(contentsOf: URL(fileURLWithPath: file)))
         }
-        if o.flags.contains("--restart-check") { return try await restartCheck(o, look: look, qualify: qualify) }
+        let full = o.flags.contains("--full")
+        if o.flags.contains("--restart-check") {
+            guard !full else { throw CameraError.invalid("--full goes with the main run, not --restart-check; nothing was written") }
+            return try await restartCheck(o, look: look, qualify: qualify)
+        }
         guard o.values["--record"] == nil else { throw CameraError.invalid("--record goes with --restart-check; nothing was written") }
 
         let rehearse = o.flags.contains("--rehearse")
@@ -63,9 +70,9 @@ enum QualifyCLI {
         if let chosen, FileManager.default.fileExists(atPath: chosen) {
             throw CameraError.invalid("\(chosen) already exists; choose a new backup file (nothing is overwritten)")
         }
-        print("qualify-usb: test look \"\(look.slotName)\" into C\(USBQualification.slot) only; C1–C7 backed up first, C7 put back after")
+        print("qualify-usb: test look \"\(look.slotName)\" into the last custom slot only (C7 on most bodies); every slot backed up first, that slot put back after")
         var outcome = try await CLI.withCamera(o, transport: rehearse ? RehearsalSlotCamera(firmware: "1.32") : nil) { cam in
-            try await USBQualification.run(cam, look: look, qualifyUnverifiedFirmware: qualify, host: host(rehearse),
+            try await USBQualification.run(cam, look: look, full: full, qualifyUnverifiedFirmware: qualify, host: host(rehearse),
                 keepBackup: { backup, data in
                     let fw = BLESlotWriter.normalizeFirmware(backup.firmware) ?? "unknown"
                     let path = chosen ?? "\(dir)/qualify-\(fileSafe(backup.model))-\(fw)-\(stamp).json"
@@ -95,7 +102,7 @@ enum QualifyCLI {
         let record = try USBQualification.Record.decode(Data(contentsOf: URL(fileURLWithPath: recordPath)))
         let backupData = try Data(contentsOf: URL(fileURLWithPath: backupPath))
         let backup = try SlotBackup.decode(backupData)
-        print("restart check (\(record.result == .restartPending ? "second run, after the power cycle" : "first run: C\(USBQualification.slot) gets the test look for the power cycle")) on \(record.model) \(record.firmware)")
+        print("restart check (\(record.result == .restartPending ? "second run, after the power cycle" : "first run: \(record.target) gets the test look for the power cycle")) on \(record.model) \(record.firmware)")
         let outcome = try await CLI.withCamera(o) { cam in
             try await USBQualification.restartCheck(cam, record: record, backup: backup, backupData: backupData, look: look,
                                                     qualifyUnverifiedFirmware: qualify, log: { print("  \($0)") })
@@ -112,17 +119,23 @@ enum QualifyCLI {
                           ("restart_persistence", r.checks.restartPersistence)] {
             print("  \(name): \(c.result.rawValue.uppercased()) · \(c.detail)")
         }
+        if let c = r.coverage {
+            print("  coverage: \(c.result.rawValue.uppercased()) · \(c.passedCount) value(s) written and read back"
+                + (c.failed.isEmpty ? "" : "; not accepted:"))
+            for f in c.failed { print("    \(f)") }
+            for s in c.skipped { print("    skipped · \(s)") }
+        }
         print("result: \(r.result.rawValue) (\(r.model) \(r.firmware))")
         print("record: \(recordPath) (outcomes only; no serial or slot bytes)")
         print("backup: \(backupPath) (private: holds the serial)")
         switch r.result {
         case .passedCurrentSession, .restartPending:
-            if r.result == .restartPending { print("NOW: switch the camera off and on. C\(USBQualification.slot) holds the test look until the next run puts it back.") }
+            if r.result == .restartPending { print("NOW: switch the camera off and on. \(r.target) holds the test look until the next run puts it back.") }
             print("next: fuji qualify-usb --restart-check --record \(recordPath) --backup \(backupPath)\(r.verifiedBeforeRun ? "" : " \(flag)")")
         case .qualified:
             print("next: \(r.next)")
         case .notQualified:
-            print("put C\(USBQualification.slot) back if it differs: fuji restore \(backupPath) --slot \(USBQualification.slot)\(r.verifiedBeforeRun ? "" : " \(flag)")")
+            print("put \(r.target) back if it differs: fuji restore \(backupPath) --slot \(r.targetSlot)\(r.verifiedBeforeRun ? "" : " \(flag)")")
         }
     }
 

@@ -121,7 +121,7 @@ public protocol MCPToolExecutor: Sendable {
 /// Pure Swift JSON-RPC 2.0 MCP server handling initialize, ping, tools/list, and tools/call.
 public struct MCPServer: Sendable {
     public static let serverName = "fujikit"
-    public static let serverVersion = "0.2.1"
+    public static let serverVersion = "0.2.2"
     public static let supportedProtocolVersions: Set<String> = ["2024-11-05", "2025-03-26", "2025-06-18"]
     public static let defaultProtocolVersion = "2024-11-05"
 

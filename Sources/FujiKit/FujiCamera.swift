@@ -154,11 +154,45 @@ public actor FujiCamera {
         return SlotSnapshot(slot: slot, name: nameProp.stringValue ?? "", rawProps: props)
     }
 
-    /// C1–C7 in order.
-    public func readAll() async throws -> [SlotSnapshot] {
+    /// Every custom slot the body has, in order: C1–C7 on most bodies, fewer on some (`readExistingSlots`).
+    public func readAll() async throws -> [SlotSnapshot] { try await readExistingSlots() }
+
+    /// C1…Cn, where n is how many custom slots this body has (7 at most). A slot the camera won't select, or whose
+    /// name it won't give, twice in a row, doesn't exist. Every slot above the first missing one must be missing too,
+    /// and a body with a known count (`CameraCompatibility.knownSlotCounts`) must answer for all of them: anything else
+    /// is a fault, not a smaller body, and throws. Only D18C is written (the edit cursor).
+    public func readExistingSlots() async throws -> [SlotSnapshot] {
         var out: [SlotSnapshot] = []
-        for s in 1...7 { out.append(try await readSlot(s)) }
+        var missing: [Int] = []
+        for s in 1...7 {
+            var snap = try await readSlotIfPresent(s)
+            if snap == nil { snap = try await readSlotIfPresent(s) } // one refusal is not enough to call a slot missing
+            if let snap {
+                guard missing.isEmpty else {
+                    throw CameraError.invalid("C\(s) answered but C\(missing[0]) did not, so the camera's slots could not be read reliably. Nothing was written.")
+                }
+                out.append(snap)
+            } else {
+                missing.append(s)
+            }
+        }
+        guard !out.isEmpty else { throw CameraError.invalid("Could not read C1's name. Nothing was written.") }
+        if let known = CameraCompatibility.knownSlotCount(model: model), out.count != known {
+            throw CameraError.invalid("Could not read C\(out.count + 1)'s name (\(model) has \(known) custom slots). Nothing was written.")
+        }
         return out
+    }
+
+    /// One slot, or nil when the camera refuses to select it or won't give its name.
+    private func readSlotIfPresent(_ slot: Int) async throws -> SlotSnapshot? {
+        guard try await writeProp(FujiProp.slot, PTPPack.u16(slot)) else { return nil }
+        try await Task.sleep(for: timing.slotSettle)
+        guard let nameProp = try await readProp(FujiProp.name) else { return nil }
+        var props: [RawProp] = []
+        for id in FujiProp.slotBlock {
+            if let p = try await readProp(id) { props.append(p) }
+        }
+        return SlotSnapshot(slot: slot, name: nameProp.stringValue ?? "", rawProps: props)
     }
 
     /// C1–C7 as a backup file (same JSON as `npm run cam backup`).
@@ -220,8 +254,8 @@ public actor FujiCamera {
         if keepDrPriority, let drp = baseProps.first(where: { $0.id == FujiProp.dRangePriority }), drp.bytes.hexString != "0000" {
             if try await writeProp(FujiProp.dRangePriority, drp.bytes) {
                 // The slot's own value replaces the temporary Off, so the read-back below checks what the slot should hold.
-                written.removeAll { $0.propID == FujiProp.dRangePriority }
-                written.append(PropWrite(propID: FujiProp.dRangePriority, bytes: drp.bytes))
+                let own = PropWrite(propID: FujiProp.dRangePriority, bytes: drp.bytes)
+                if let i = written.firstIndex(where: { $0.propID == FujiProp.dRangePriority }) { written[i] = own } else { written.append(own) }
             } else {
                 rejected.append("\(hex16(FujiProp.dRangePriority))=\(drp.bytes.hexString) (the slot's own D-Range Priority)")
                 hints.append("D-Range Priority could not be put back")
