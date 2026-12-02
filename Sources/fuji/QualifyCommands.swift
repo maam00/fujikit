@@ -1,4 +1,5 @@
-// fuji qualify-usb: the USB write bar for X100VI firmware without verified writes (1.31, 1.32, …). The engine and
+// fuji qualify-usb: the USB write bar for firmware and bodies without verified writes (X100VI 1.31+, X-T5 and the
+// other X-Processor 5 bodies in CameraCompatibility.qualifiableModels). The engine and
 // every safety step are FujiKit USBQualification (USBQualification.swift); this file is arguments, private files
 // and printing. Run it only with the camera's owner present.
 #if os(macOS)
@@ -20,14 +21,16 @@ enum QualifyCLI {
             4. reads all seven slots and compares them with the backup byte for byte
             5. writes an evidence record (no serial, no slot bytes; default next to the backup, *.evidence.json)
             Without \(flag), firmware without verified writes is refused before anything is read, as every
-            other slot write is. On verified firmware (1.10) the flag isn't needed: the bar runs as a re-check.
+            other slot write is. On verified firmware (X100VI 1.10) the flag isn't needed: the bar runs as a re-check.
+            Runs on: \(CameraCompatibility.qualifiableModels.joined(separator: ", ")).
+            Passing the bar changes nothing by itself: other slot writes stay refused until the record is reviewed.
             --rehearse runs against a pretend X100VI on firmware 1.32 in this process (files in backups/rehearsal/).
         fuji qualify-usb --restart-check --record record.json --backup the-same-backup.json [\(flag)] [--out new.json]
             Run it twice. First: checks this is the backed-up camera on the same firmware and that it still equals the
             backup, then writes the test look into C7 again and leaves it there. Switch the camera off and on, then run
             the same command with the record it wrote: C7 must still hold the look exactly and C1–C6 the backup; C7 is
-            put back and all seven slots compared again. A record that passes everything ("qualified") is a candidate
-            tests/fixtures/camera/<MODEL>-<FW>.hardware.json for review. A record authorizes nothing.
+            put back and all seven slots compared again. A record that passes everything ("qualified") goes in an
+            Add Camera issue for review (docs/COMPATIBILITY.md). A record authorizes nothing.
         Exit: 0 passed so far (or restart check armed) · 3 not qualified (keep the backup; the record says why)
               1 refused or failed before anything was written.
         """

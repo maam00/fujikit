@@ -75,14 +75,25 @@ struct NewerFirmwareTests {
         for firmware in ["1.11", "1.30", "1.31", "1.32", "Ver1.32", "1.10.1", ""] {
             #expect(CameraCompatibility.usbWriteStatus(model: "X100VI", firmware: firmware) == .readOnly, "\(firmware)")
         }
-        #expect(CameraCompatibility.usbWriteStatus(model: "X-T5", firmware: "1.10") == .unsupported)
+        // Other X-Processor 5 bodies: read-only until qualified, whatever the firmware. Older bodies: unsupported.
+        #expect(CameraCompatibility.usbWriteStatus(model: "X-T5", firmware: "1.10") == .readOnly)
+        #expect(CameraCompatibility.usbWriteStatus(model: "FUJIFILM X-T5", firmware: "4.32") == .readOnly)
+        #expect(CameraCompatibility.usbWriteStatus(model: "GFX100S II", firmware: "1.00") == .readOnly)
+        for older in ["X-T4", "X-E4", "X100V", "GFX100S", "", "X-T55"] {
+            #expect(CameraCompatibility.usbWriteStatus(model: older, firmware: "1.10") == .unsupported, "\(older)")
+        }
         #expect(CameraCompatibility.readOnlyNotice(firmware: "Ver1.31") == "firmware 1.31 is not verified for writes; read-only")
         let refused = #expect(throws: CameraError.self) { try CameraCompatibility.requireUSBWrite(model: "X100VI", firmware: "1.32") }
         #expect(refused?.reason.contains("X100VI firmware 1.32 is not verified for writes; read-only") == true)
         #expect(refused?.reason.contains("qualify-usb --qualify-unverified-firmware") == true)
         #expect(try CameraCompatibility.requireUSBWrite(model: "X100VI", firmware: "1.32", qualifying: true) == .readOnly)
         #expect(try CameraCompatibility.requireUSBWrite(model: "X100VI", firmware: "1.10") == .verified)
-        #expect(throws: CameraError.self) { try CameraCompatibility.requireUSBWrite(model: "X-T5", firmware: "1.10", qualifying: true) }
+        // An X-T5 writes nowhere except through the qualification bar; an older body not even there.
+        let xt5 = #expect(throws: CameraError.self) { try CameraCompatibility.requireUSBWrite(model: "X-T5", firmware: "4.32") }
+        #expect(xt5?.reason.contains("X-T5 firmware 4.32 is not verified for writes; read-only (writes verified on none)") == true)
+        #expect(try CameraCompatibility.requireUSBWrite(model: "X-T5", firmware: "4.32", qualifying: true) == .readOnly)
+        let xt4 = #expect(throws: CameraError.self) { try CameraCompatibility.requireUSBWrite(model: "X-T4", firmware: "2.12", qualifying: true) }
+        #expect(xt4?.reason.contains("qualify-usb doesn't run on it yet") == true && xt4?.reason.contains("Nothing was written") == true)
         // Readiness reads the same tables: USB colour looks on 1.10 only; Bluetooth decoding on a mapped layout only.
         func looks(_ firmware: String, _ transport: CameraReadiness.Transport) -> CameraReadiness.Support? {
             CameraReadiness.capabilities(model: "X100VI", firmware: firmware, transport: transport).first { $0.feature == .savedColorLooks }?.support
@@ -201,6 +212,62 @@ struct NewerFirmwareTests {
                                            keepBackup: { _, _ in throw CocoaError(.fileWriteNoPermission) })
         }
         #expect(await fake.writes.allSatisfy { $0.propID == FujiProp.slot })
+    }
+
+    @Test func anXT5RunsTheWholeBarButNoOtherWrite() async throws {
+        let fake = FakePTPCamera()
+        await fake.configure { $0.model = "X-T5"; $0.firmware = "4.32" }
+        let original = await slots(fake)
+        let kept = Kept()
+        // Without the flag: refused before anything is read.
+        let refused = await #expect(throws: CameraError.self) {
+            try await USBQualification.run(try await connected(fake), qualifyUnverifiedFirmware: false, host: "test", keepBackup: kept.keep)
+        }
+        #expect(refused?.reason.contains("X-T5 firmware 4.32 is not verified for writes") == true)
+        let refusedWrites = await fake.writes, refusedReads = await fake.reads
+        #expect(refusedWrites.isEmpty && refusedReads.isEmpty && kept.calls.value == 0)
+        // With it: the whole bar, C7 only, every slot back as it was, through the restart check.
+        let first = try await USBQualification.run(try await connected(fake), qualifyUnverifiedFirmware: true, host: "test",
+                                                   keepBackup: kept.keep)
+        #expect(first.record.result == .passedCurrentSession && first.record.profile == "X-T5-4.32" && !first.record.verifiedBeforeRun)
+        let backup = try #require(kept.backup.value), data = try #require(kept.data.value)
+        let armed = try await USBQualification.restartCheck(try await connected(fake), record: first.record, backup: backup,
+                                                            backupData: data, qualifyUnverifiedFirmware: true)
+        let done = try await USBQualification.restartCheck(try await connected(fake), record: armed.record, backup: backup,
+                                                           backupData: data, qualifyUnverifiedFirmware: true)
+        #expect(done.record.result == .qualified && done.record.model == "X-T5" && done.record.firmware == "4.32")
+        #expect(!done.record.next.contains("tests/fixtures") && done.record.next.contains("Add Camera issue"))
+        #expect(await slots(fake) == original)
+        #expect(await writesOutside(slot: 7, fake).isEmpty)
+        // A passed bar opens nothing else.
+        #expect(CameraCompatibility.usbWriteStatus(model: "X-T5", firmware: "4.32") == .readOnly)
+    }
+
+    @Test func anOlderBodyIsRefusedBeforeAnythingIsReadEvenWithTheFlag() async throws {
+        let fake = FakePTPCamera()
+        await fake.configure { $0.model = "X-T4"; $0.firmware = "2.12" }
+        let kept = Kept()
+        let refused = await #expect(throws: CameraError.self) {
+            try await USBQualification.run(try await connected(fake), qualifyUnverifiedFirmware: true, host: "test", keepBackup: kept.keep)
+        }
+        #expect(refused?.reason.contains("qualify-usb doesn't run on it yet") == true)
+        let refusedWrites = await fake.writes, refusedReads = await fake.reads
+        #expect(refusedWrites.isEmpty && refusedReads.isEmpty && kept.calls.value == 0)
+    }
+
+    @Test func aSlotWithDRangePriorityOnIsPutBackAndPassesTheBar() async throws {
+        let fake = FakePTPCamera()
+        await fake.configure { f in
+            f.seed(slot: 7, recipe: Recipe.testLook(name: "DRP look", whiteBalance: .auto, kelvin: 0))
+            f.slots[7]?[FujiProp.dRangePriority] = PTPPack.u16(1)
+        }
+        let original = await slots(fake)
+        let kept = Kept()
+        let outcome = try await USBQualification.run(try await connected(fake), qualifyUnverifiedFirmware: true, host: "test",
+                                                     keepBackup: kept.keep)
+        #expect(outcome.record.checks.exactRestore.result == .passed, "\(outcome.record.checks.exactRestore.detail)")
+        #expect(outcome.record.result == .passedCurrentSession)
+        #expect(await slots(fake) == original)
     }
 
     @Test func theRestartCheckNeedsTheLookToSurviveAPowerCycleThenPutsC7Back() async throws {

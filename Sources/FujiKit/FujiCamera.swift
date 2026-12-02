@@ -218,7 +218,14 @@ public actor FujiCamera {
         }
 
         if keepDrPriority, let drp = baseProps.first(where: { $0.id == FujiProp.dRangePriority }), drp.bytes.hexString != "0000" {
-            try await writeProp(FujiProp.dRangePriority, drp.bytes)
+            if try await writeProp(FujiProp.dRangePriority, drp.bytes) {
+                // The slot's own value replaces the temporary Off, so the read-back below checks what the slot should hold.
+                written.removeAll { $0.propID == FujiProp.dRangePriority }
+                written.append(PropWrite(propID: FujiProp.dRangePriority, bytes: drp.bytes))
+            } else {
+                rejected.append("\(hex16(FujiProp.dRangePriority))=\(drp.bytes.hexString) (the slot's own D-Range Priority)")
+                hints.append("D-Range Priority could not be put back")
+            }
         }
 
         var mismatched: [String] = []

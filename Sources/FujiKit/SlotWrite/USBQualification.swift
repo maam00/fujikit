@@ -1,17 +1,18 @@
-// The USB write bar for firmware without verified writes (docs/ADD-YOUR-CAMERA.md, docs/COMPATIBILITY.md "Qualify
-// new firmware"). It is the only way a desktop slot write reaches such firmware (CameraCompatibility.requireUSBWrite),
+// The USB write bar for firmware and bodies without verified writes (docs/COMPATIBILITY.md "How to Qualify New
+// Firmware or a New Body"; the bodies are CameraCompatibility.qualifiableModels). It is the only way a desktop slot
+// write reaches them (CameraCompatibility.requireUSBWrite),
 // it starts only with the explicit --qualify-unverified-firmware, and every run does the whole bar:
 //   1. a fresh backup of C1–C7, durably kept by the caller before anything is written;
 //   2. the test look into C7 only, then every written property and the name read back from a fresh C7 snapshot
 //      (Grain Off: 1 written, 1/6/7 read; nothing else may differ, and C7's unwritten properties must not move);
 //   3. C7 put back exactly from that backup (FujiCamera.restore, the path fuji restore uses);
 //   4. all seven slots read again and compared with the backup byte for byte;
-//   5. an evidence record holding outcomes only (no serial, no slot bytes), shaped like tests/fixtures/camera/*.hardware.json.
+//   5. an evidence record holding outcomes only (no serial, no slot bytes), for an Add Camera issue.
 // The restart check is `restartCheck`, run twice: the first run checks the camera still equals the backup and writes
 // the test look into C7 again; the camera is switched off and on; the second run finds C7 exactly as written and
 // C1–C6 as backed up, puts C7 back and compares all seven slots again.
-// A record is evidence for review, never permission: only a reviewed profile (modules/camera/profiles.ts and
-// CameraCompatibility.usbVerifiedFirmware) makes a firmware writable.
+// A record is evidence for review, never permission: only a reviewed entry in CameraCompatibility.usbVerifiedFirmware
+// makes a firmware writable.
 import CryptoKit
 import Foundation
 
@@ -37,7 +38,7 @@ public enum USBQualification {
         }
     }
 
-    /// The four checks of the hardware bar, under the names modules/camera/profiles.ts `HARDWARE_CHECKS` uses.
+    /// The four checks of the hardware bar.
     public struct Checks: Codable, Equatable, Sendable {
         public var write: Check
         public var readback: Check
@@ -62,7 +63,7 @@ public enum USBQualification {
         case notQualified = "not_qualified"
     }
 
-    /// The evidence record. Outcomes only: tests/modules refuse serials, pairing data and raw slot bytes in a fixture.
+    /// The evidence record. Outcomes only: no serial, pairing data or raw slot bytes.
     public struct Record: Codable, Equatable, Sendable {
         public var schemaVersion = USBQualification.schema
         public var profile: String
@@ -121,8 +122,9 @@ public enum USBQualification {
         var verified: Bool
     }
 
-    /// Nothing is read or written unless: a recipe body, an exact firmware, a serial, slot editing, and, for firmware
-    /// without verified writes, the explicit flag (otherwise the same refusal as every other slot write).
+    /// Nothing is read or written unless: a body the bar runs on (CameraCompatibility.qualifiableModels), an exact
+    /// firmware, a serial, slot editing, and, without verified writes, the explicit flag (otherwise the same refusal
+    /// as every other slot write).
     static func admit(_ cam: FujiCamera, qualifyUnverifiedFirmware: Bool) async throws -> Identity {
         let info = await cam.deviceInfo
         let status = try CameraCompatibility.requireUSBWrite(model: info.model, firmware: info.deviceVersion, qualifying: qualifyUnverifiedFirmware)
@@ -340,7 +342,7 @@ public enum USBQualification {
         case .restartPending:
             "Switch the camera off and on now (C\(slot) holds the test look), set USB RAW CONV./BACKUP RESTORE again, then run fuji qualify-usb --restart-check --record <this record> --backup <backup file>."
         case .qualified:
-            "Review it, then copy it to tests/fixtures/camera/<MODEL>-<FIRMWARE>.hardware.json with \"profile\" set to the profile id it supports, and propose the profile change (docs/ADD-YOUR-CAMERA.md). This record authorizes nothing by itself."
+            "Check that it holds nothing private, then post it in an Add Camera issue at https://github.com/maam00/fujikit/issues/new?template=add_camera.yml (docs/COMPATIBILITY.md). This record authorizes nothing by itself."
         case .notQualified:
             "Not qualified. Keep the backup. If C\(slot) or any slot differs from it, put it back with fuji restore <backup file> --slot \(slot) \(flag) (omit --slot for all seven)."
         }
