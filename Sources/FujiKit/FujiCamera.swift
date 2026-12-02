@@ -333,6 +333,10 @@ public actor FujiCamera {
                 }
                 let wanted = PropWrite(propID: p.id, bytes: p.bytes)
                 if got.bytes != p.bytes, !Self.equivalentReadBack(wanted, got.bytes) {
+                    // The look writer never sends the black-and-white tint; put it back here, where a difference shows.
+                    if FujiProp.monoTint.contains(p.id), try await restoreMonoTint(wanted, slot: s, report: &report) { continue }
+                    // Nor the stored Kelvin number of a slot that is on another white balance.
+                    if p.id == FujiProp.colorTemperature, try await restoreHiddenKelvin(wanted, slot: s, report: &report) { continue }
                     report.mismatched.append("\(hex16(p.id)) was not restored to its saved value")
                     report.hints.append("\(FujiProp.label(p.id)) was not fully restored")
                 }
@@ -372,6 +376,60 @@ public actor FujiCamera {
                 _ = try await restoreRaw(PropWrite(propID: id, bytes: bytes), report: &report)
             }
         }
+    }
+
+    /// X100VI 1.10 hardware observation (2026-12-02): a slot keeps its MONOCHROMATIC COLOR values when it holds a
+    /// colour simulation, and a restore that doesn't write them leaves the old tint behind. Write the saved value
+    /// directly; if the camera won't take it under a colour simulation, select Acros for the write and return to the
+    /// saved simulation, as `restoreHiddenColor` does the other way round. True when the saved value reads back.
+    private func restoreMonoTint(_ p: PropWrite, slot: SlotSnapshot, report: inout WriteReport) async throws -> Bool {
+        report.attempted += 1
+        try await Task.sleep(for: timing.writeGap)
+        if try await writeProp(p.propID, p.bytes), try await readProp(p.propID)?.bytes == p.bytes {
+            report.written.append(p)
+            return true
+        }
+        report.attempted -= 1
+        guard !slot.values.isMonochrome,
+              let originalSim = slot.rawProps.first(where: { $0.id == FujiProp.filmSimulation })?.bytes else { return false }
+        var restored = false
+        do {
+            if try await restoreRaw(PropWrite(propID: FujiProp.filmSimulation, bytes: PTPPack.u16(FujiFilmSim.acros)), report: &report) {
+                restored = try await restoreRaw(p, report: &report)
+            }
+        } catch {
+            _ = try? await writeProp(FujiProp.filmSimulation, originalSim)
+            throw error
+        }
+        let back = try await restoreRaw(PropWrite(propID: FujiProp.filmSimulation, bytes: originalSim), report: &report)
+        return restored && back
+    }
+
+    /// X100VI 1.10 hardware observation (2026-12-02): every slot reports a Kelvin number, whatever its white balance,
+    /// and the look writer only sends it for a Kelvin white balance. Write the saved number directly; if the camera
+    /// won't take it, select the Kelvin white balance for the write and return to the saved one. A white-balance
+    /// shift is never written here, so no shift table entry moves. True when the saved number reads back.
+    private func restoreHiddenKelvin(_ p: PropWrite, slot: SlotSnapshot, report: inout WriteReport) async throws -> Bool {
+        report.attempted += 1
+        try await Task.sleep(for: timing.writeGap)
+        if try await writeProp(p.propID, p.bytes), try await readProp(p.propID)?.bytes == p.bytes {
+            report.written.append(p)
+            return true
+        }
+        report.attempted -= 1
+        guard slot.values.whiteBalance != FujiWB.colorTemp,
+              let originalWB = slot.rawProps.first(where: { $0.id == FujiProp.whiteBalance })?.bytes else { return false }
+        var restored = false
+        do {
+            if try await restoreRaw(PropWrite(propID: FujiProp.whiteBalance, bytes: PTPPack.u16(FujiWB.colorTemp)), report: &report) {
+                restored = try await restoreRaw(p, report: &report)
+            }
+        } catch {
+            _ = try? await writeProp(FujiProp.whiteBalance, originalWB)
+            throw error
+        }
+        let back = try await restoreRaw(PropWrite(propID: FujiProp.whiteBalance, bytes: originalWB), report: &report)
+        return restored && back
     }
 
     private func restoreRaw(_ p: PropWrite, report: inout WriteReport) async throws -> Bool {

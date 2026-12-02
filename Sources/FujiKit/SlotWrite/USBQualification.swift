@@ -146,10 +146,10 @@ public enum USBQualification {
         public var failed: [String] { groups.flatMap { g in g.group.failed.map { "\(g.name): \($0)" } } }
     }
 
-    static let kelvinSkipped = "white balances: Kelvin (a slot's Kelvin number can't be read while it uses another white balance, so it couldn't be put back exactly; run --full with the last slot set to a Kelvin white balance to cover it)"
+    static let kelvinSkipped = "white balances: Kelvin (this body doesn't report the slot's Kelvin number while it uses another white balance, so it couldn't be put back exactly; run --full with the last slot set to a Kelvin white balance to cover it)"
 
-    /// The `--full` variants: the test look with one value changed at a time. Kelvin only when the slot being tested
-    /// is itself on a Kelvin white balance: otherwise its stored Kelvin number is unreadable and could not be restored.
+    /// The `--full` variants: the test look with one value changed at a time. Kelvin only when the backup holds the
+    /// slot's Kelvin number (the X100VI reports it under every white balance): without it, it couldn't be restored.
     static func coverageLooks(_ base: Recipe, kelvin: Bool) -> [(group: WritableKeyPath<Coverage, Coverage.Group>, label: String, look: Recipe)] {
         var out: [(WritableKeyPath<Coverage, Coverage.Group>, String, Recipe)] = []
         for sim in FilmSimulation.allCases {
@@ -253,7 +253,7 @@ public enum USBQualification {
             record.checks.readback = written.readback
             if full, written.write.result == .passed, written.readback.result == .passed {
                 record.coverage = try await cover(cam, look: look, from: written.snapshot, slot: slot,
-                                                  kelvin: before[slot - 1].values.whiteBalance == FujiWB.colorTemp, log: log)
+                                                  kelvin: before[slot - 1].rawProps.contains { $0.id == FujiProp.colorTemperature }, log: log)
                 record.notCovered = record.notCovered.map { $0 == "values other than the test look" ? "values other than the test look and those under coverage" : $0 }
             }
             record.checks.exactRestore = try await restoreAndCompare(cam, backup: backup, log: log)

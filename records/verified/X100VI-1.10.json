@@ -1,40 +1,125 @@
 {
-  "schema_version": "dialin.camera-hardware-evidence.v1",
-  "profile": "X100VI-1.10",
-  "model": "X100VI",
-  "firmware": "1.10",
-  "transport": "usb",
-  "host": "macOS 27 (27.0.1 for the verified re-run)",
-  "date": "2026-10-15",
-  "supervised": true,
-  "operator": "the camera's owner",
-  "backup_before_write": true,
-  "checks": {
-    "write": {
-      "result": "passed",
-      "detail": "camera usb apply wrote the recipe \"Window color\" to C7 and returned verified_current_session with no issues; protected C1-C6 were checked unchanged."
+  "backup_before_write" : true,
+  "backup_sha256" : "3ae34e704ded036f216e2aadb4502c04edf7cc171c4ae331f65dfc097dd08fc5",
+  "checks" : {
+    "exact_restore" : {
+      "detail" : "C7 was put back from the session's backup; a final read of all seven slots matched that backup byte for byte (names and every property). Re-confirmed after the restart check: C7 put back again and all seven slots matched the backup byte for byte.",
+      "result" : "passed"
     },
-    "readback": {
-      "result": "passed",
-      "detail": "Every written property and the name read back independently. Only Grain Off differs (written 1, read 6 or 7), the one documented equivalence."
+    "readback" : {
+      "detail" : "Every written property and the name read back from a fresh C7 snapshot; only Grain Off may read 6 or 7 for a written 1. C7's other properties did not move.",
+      "result" : "passed"
     },
-    "exact_restore": {
-      "result": "passed",
-      "detail": "Restoring the decoded original C7 returned verified_current_session; a final read of all seven slots matched the session's first backup byte for byte."
+    "restart_persistence" : {
+      "detail" : "After the camera was switched off and on, C7 still held the test look exactly as written over USB (name and every property) and C1–C6 still matched the backup.",
+      "result" : "passed"
     },
-    "restart_persistence": {
-      "result": "passed",
-      "detail": "After the camera was switched off and on, the written slot read back as written (maintainer-supervised)."
+    "write" : {
+      "detail" : "The test look \"DialIn Test\" went into C7 over USB: the name and all 16 properties were acknowledged, none refused or stepped down.",
+      "result" : "passed"
     }
   },
-  "not_covered": [
-    "other firmware",
+  "coverage" : {
+    "color_chrome" : {
+      "failed" : [
+
+      ],
+      "passed" : [
+        "Off",
+        "Weak",
+        "Strong"
+      ]
+    },
+    "color_chrome_fx_blue" : {
+      "failed" : [
+
+      ],
+      "passed" : [
+        "Off",
+        "Weak",
+        "Strong"
+      ]
+    },
+    "film_simulations" : {
+      "failed" : [
+
+      ],
+      "passed" : [
+        "Provia",
+        "Velvia",
+        "Astia",
+        "Classic Chrome",
+        "Reala Ace",
+        "Pro Neg Hi",
+        "Pro Neg Std",
+        "Classic Neg",
+        "Nostalgic Neg",
+        "Eterna",
+        "Eterna Bleach Bypass",
+        "Acros",
+        "Acros+Ye",
+        "Acros+R",
+        "Acros+G",
+        "Monochrome",
+        "Monochrome+Ye",
+        "Monochrome+R",
+        "Monochrome+G",
+        "Sepia"
+      ]
+    },
+    "grain" : {
+      "failed" : [
+
+      ],
+      "passed" : [
+        "Off",
+        "Weak Small",
+        "Strong Small",
+        "Weak Large",
+        "Strong Large"
+      ]
+    },
+    "result" : "passed",
+    "skipped" : [
+      "white balances: Kelvin (a slot's Kelvin number can't be read while it uses another white balance, so it couldn't be put back exactly; run --full with the last slot set to a Kelvin white balance to cover it)"
+    ],
+    "white_balances" : {
+      "failed" : [
+
+      ],
+      "passed" : [
+        "Auto",
+        "Auto Ambience",
+        "Daylight",
+        "Shade",
+        "Fluorescent 1",
+        "Fluorescent 2",
+        "Fluorescent 3",
+        "Incandescent"
+      ]
+    }
+  },
+  "date" : "2026-12-02",
+  "firmware" : "1.10",
+  "host" : "macOS 27.0.1",
+  "model" : "X100VI",
+  "next" : "Check that it holds nothing private, then post it in an Add Camera issue at https://github.com/maam00/fujikit/issues/new?template=add_camera.yml (docs/COMPATIBILITY.md). This record authorizes nothing by itself.",
+  "not_covered" : [
     "other bodies",
-    "Linux and Windows hosts",
+    "values other than the test look and those under coverage",
     "photographs",
-    "Bluetooth writes"
+    "Bluetooth writes",
+    "Linux and Windows hosts"
   ],
-  "private_material": "Raw backups and camera identity stay with the owner and are not part of this fixture.",
-  "tool": "camera usb apply (the tool FujiKit's fuji CLI was ported from; this record predates fuji qualify-usb)",
-  "result": "qualified"
+  "operator" : "the camera's owner, running fuji qualify-usb with the camera attached",
+  "private_material" : "The raw backup holds the camera's serial and slot bytes; it stays with the owner and is not part of this record.",
+  "profile" : "X100VI-1.10",
+  "result" : "qualified",
+  "schema_version" : "dialin.camera-hardware-evidence.v1",
+  "supervised" : true,
+  "target" : "C7",
+  "test_look" : "DialIn Test",
+  "tool" : "fuji qualify-usb",
+  "transport" : "usb",
+  "verified_before_run" : true
 }

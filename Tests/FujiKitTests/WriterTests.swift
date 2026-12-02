@@ -141,6 +141,42 @@ struct WriterTests {
         #expect(notes.isEmpty, "the temporary Off is not what the read-back checks")
     }
 
+    @Test("restore puts the black-and-white tint back, also when the slot holds a colour simulation (X100VI 1.10, 2026-12-02)")
+    func restorePutsTheMonoTintBack() async throws {
+        // The saved slot: a colour look whose hidden tint is 0. The camera's slot now holds a tint of +2 and -1.
+        var props = SlotEncoder.presetProps(PresetValues(recipe: .testLook())).map { RawProp(id: $0.propID, bytes: $0.bytes) }
+        props.removeAll { $0.id == FujiProp.liveImageSize }
+        props.append(RawProp(id: FujiProp.monoWarmCool, bytes: PTPPack.i16(0)))
+        props.append(RawProp(id: FujiProp.monoMagentaGreen, bytes: PTPPack.i16(0)))
+        props.sort { $0.id < $1.id }
+        let snap = SlotSnapshot(slot: 7, name: "Colour look", rawProps: props)
+        for refusedUnderColour in [false, true] {
+            let fake = FakePTPCamera()
+            await fake.configure { f in
+                f.slots[7]?[FujiProp.monoWarmCool] = PTPPack.i16(20)
+                f.slots[7]?[FujiProp.monoMagentaGreen] = PTPPack.i16(-10)
+                f.rejectMonoTintInColor = refusedUnderColour
+            }
+            let reports = try await connected(fake).restore([snap])
+            let notes = reports.flatMap { $0.rejected + $0.mismatched }
+            #expect(notes.isEmpty, "refused under colour: \(refusedUnderColour)")
+            let after = await fake.slots[7] ?? [:]
+            #expect(after[FujiProp.monoWarmCool] == PTPPack.i16(0) && after[FujiProp.monoMagentaGreen] == PTPPack.i16(0))
+            #expect(after[FujiProp.filmSimulation] == PTPPack.u16(FujiFilmSim.classicChrome), "the saved simulation is back")
+            for p in props { #expect(after[p.id] == p.bytes, "\(hex16(p.id)) refused under colour: \(refusedUnderColour)") }
+        }
+        // A black-and-white look gets its own tint back too.
+        let mono = FakePTPCamera()
+        await mono.configure { $0.slots[7]?[FujiProp.monoWarmCool] = PTPPack.i16(0) } // a real body always reports the tint
+        var monoProps = SlotEncoder.presetProps(PresetValues(recipe: .testLook(filmSim: .acros))).map { RawProp(id: $0.propID, bytes: $0.bytes) }
+        monoProps.removeAll { $0.id == FujiProp.liveImageSize || FujiProp.monoTint.contains($0.id) }
+        monoProps.append(RawProp(id: FujiProp.monoWarmCool, bytes: PTPPack.i16(30)))
+        let reports = try await connected(mono).restore([SlotSnapshot(slot: 7, name: "Warm B&W", rawProps: monoProps)])
+        let monoNotes = reports.flatMap { $0.rejected + $0.mismatched }
+        #expect(monoNotes.isEmpty)
+        #expect(await mono.slots[7]?[FujiProp.monoWarmCool] == PTPPack.i16(30))
+    }
+
     @Test("restore says so when the camera refuses to take D-Range Priority back")
     func restoreReportsRefusedDrPriority() async throws {
         let fake = FakePTPCamera()

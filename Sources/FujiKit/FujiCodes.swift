@@ -53,6 +53,10 @@ public enum FujiProp {
     /// Colour-only props skipped for monochrome film sims (camera.ts MONO_SKIP).
     public static let colorOnly: Set<UInt16> = [colorChrome, colorChromeFxBlue, wbShiftR, wbShiftB, color]
 
+    /// The black-and-white tint (MONOCHROMATIC COLOR). The slot keeps both values under a colour simulation too, where
+    /// the camera doesn't use them; no recipe writes them, so only `FujiCamera.restore` puts them back.
+    public static let monoTint: Set<UInt16> = [monoWarmCool, monoMagentaGreen]
+
     /// Human label for logs.
     public static func label(_ id: UInt16) -> String {
         let names: [UInt16: String] = [
