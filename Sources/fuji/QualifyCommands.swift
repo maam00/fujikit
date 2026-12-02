@@ -1,4 +1,4 @@
-// fuji qualify-usb: the USB write bar for firmware and bodies without verified writes (X100VI 1.31+, X-T5 and the
+// fuji qualify-usb: the USB write bar for firmware and bodies without verified writes (X100VI 1.30 and 1.32+, X-T5 and the
 // other X-Processor 5 bodies in CameraCompatibility.qualifiableModels). The engine and
 // every safety step are FujiKit USBQualification (USBQualification.swift); this file is arguments, private files
 // and printing. Run it only with the camera's owner present.
@@ -24,7 +24,7 @@ enum QualifyCLI {
             --full adds, between 2 and 3: each film simulation, white balance, grain and chrome value written into
             C7 and read back the same way (about a minute more). The record lists which ones the camera accepted.
             Without \(flag), firmware without verified writes is refused before anything is read, as every
-            other slot write is. On verified firmware (X100VI 1.10) the flag isn't needed: the bar runs as a re-check.
+            other slot write is. On verified firmware (X100VI 1.10 and 1.31) the flag isn't needed: the bar runs as a re-check.
             Runs on: \(CameraCompatibility.qualifiableModels.joined(separator: ", ")).
             Passing the bar changes nothing by itself: other slot writes stay refused until the record is reviewed.
             --rehearse runs against a pretend X100VI on firmware 1.32 in this process (files in backups/rehearsal/).

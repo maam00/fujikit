@@ -56,7 +56,7 @@ public enum CameraCompatibility {
 
     /// Firmware with verified USB slot writes, per model key (`modelKey`). Adding a firmware here is a reviewed change
     /// after a native `fuji qualify-usb` record (docs/COMPATIBILITY.md), never automatic.
-    public static let usbVerifiedFirmware: [String: Set<String>] = ["X100VI": ["1.10"]]
+    public static let usbVerifiedFirmware: [String: Set<String>] = ["X100VI": ["1.10", "1.31"]]
 
     /// Bodies `fuji qualify-usb` may run on: the X100VI and the other X-Processor 5 bodies, which share its look
     /// settings. This opens the qualification bar only (backup, test look into C7, readback, exact restore); every
@@ -83,7 +83,7 @@ public enum CameraCompatibility {
     public enum USBWriteStatus: String, Sendable, Equatable {
         /// A verified writer for this exact model and firmware.
         case verified
-        /// A body the qualification bar runs on, on firmware without verified writes (X100VI 1.31, X-T5 4.32, …):
+        /// A body the qualification bar runs on, on firmware without verified writes (X100VI 1.32, X-T5 4.32, …):
         /// reads and backups only, until it is qualified.
         case readOnly = "read_only"
         /// A body the qualification bar doesn't run on yet: reads and backups only.

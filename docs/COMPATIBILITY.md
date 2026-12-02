@@ -7,7 +7,8 @@ FujiKit refuses to guess wire encodings on untested camera bodies or firmware. R
 | Model | Firmware | USB Read & Backup | USB Slot Write (`C1`–`C7`) | BLE Backup | Wi-Fi Photo Import | BLE Modified Write |
 | --- | --- | --- | --- | --- | --- | --- |
 | **X100VI** | `1.10` | Verified | **Verified** | Verified (basic profile) | Verified (full-size JPEG `--last`) | Lab-only (`--lab-single-slot-trial`) |
-| **X100VI** | `1.30+` | Read-only | Qualify via `fuji qualify-usb` | Secure pairing implemented (needs HW check) | Hidden-SSID WPA2 implemented (needs HW check) | Blocked |
+| **X100VI** | `1.31` | Verified | **Verified** (2026-12-02) | Secure pairing implemented (needs HW check) | Hidden-SSID WPA2 implemented (needs HW check) | Blocked |
+| **X100VI** | `1.30`, `1.32` and later | Read-only | Qualify via `fuji qualify-usb` | Secure pairing implemented (needs HW check) | Hidden-SSID WPA2 implemented (needs HW check) | Blocked |
 | **X-T5** | `4.32` | Read-only | Qualify via `fuji qualify-usb`. Community-reported: the same test passed in a third-party port (see below) | Untested | Untested | Blocked |
 | **X-H2, X-H2S, X-S20, X-T50, X-E5, X-M5, X-T30 III, GFX100 II, GFX100S II, GFX100RF** | Any | Read-only | Qualify via `fuji qualify-usb` | Untested | Untested | Blocked |
 | **Older bodies (X-Trans IV and earlier)** | Any | Read-only (`fuji info`, `fuji settings-probe`) | Blocked | Untested | Untested | Blocked |
@@ -17,6 +18,7 @@ FujiKit refuses to guess wire encodings on untested camera bodies or firmware. R
 - **Film simulations:** All 20 native X100VI simulations written to slots and read back clean (Provia through Reala Ace).
 - **White balance:** Auto, Daylight, and Kelvin verified on hardware; remaining presets use cited PTP codes and strict readback.
 - **Hardware session 2026-12-02 (`fuji` 0.2.2 and the fixes after it):** `qualify-usb --full` with the restart check passed; all 20 film simulations, all 9 white balances including Kelvin, 5 grain and 6 chrome values were written into `C7` and read back. A slot with D-Range Priority on Weak was restored exactly. Restore now also puts back two values a slot keeps out of sight: the black-and-white tint (`D193`/`D194`) of a slot on a colour simulation, and the Kelvin number (`D19C`) of a slot on another white balance. The camera refuses both directly, so restore selects Acros, or the Kelvin white balance, for that one write and returns to the saved setting.
+- **Firmware 1.31 (2026-12-02, same camera after the update):** the seven slots read back identical to the backup taken on 1.10. `qualify-usb --full` with the restart check passed with the same 40 values, and restore needed the same Acros and Kelvin steps for the two hidden values.
 - **Tones & effects:** DR100/200/400, Highlight/Shadow (including half-steps), Color, Sharpness, Clarity, Grain (with `1 → 6/7` readback equivalence), Color Chrome, Color Chrome FX Blue, and High ISO NR `-4` verified on hardware.
 
 ### Community reports (not verified by FujiKit)
