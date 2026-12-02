@@ -339,6 +339,22 @@ struct NewerFirmwareTests {
                                                 keepBackup: Kept().keep)
         #expect(ok.record.coverage?.result == .passed && ok.record.coverage?.failed.isEmpty == true)
         #expect(ok.record.coverage?.passedCount == FilmSimulation.allCases.count + WhiteBalance.allCases.count - 1 + Grain.allCases.count + 6)
+        // A body that reports the Kelvin number under every white balance (the X100VI): Kelvin is covered and the
+        // slot's own hidden number comes back, also when the camera only takes it under the Kelvin white balance.
+        for refusedOutsideKelvin in [false, true] {
+            let hidden = FakePTPCamera()
+            await hidden.configure { f in
+                for s in 1...7 { f.slots[s]?[FujiProp.colorTemperature] = PTPPack.u16(5200) }
+                f.rejectKelvinOutsideKelvinWB = refusedOutsideKelvin
+            }
+            let start = await slots(hidden)
+            let h = try await USBQualification.run(try await connected(hidden), full: true, qualifyUnverifiedFirmware: true, host: "test",
+                                                   keepBackup: Kept().keep)
+            #expect(h.record.result == .passedCurrentSession, "\(refusedOutsideKelvin): \(h.record.checks.exactRestore.detail)")
+            #expect(h.record.coverage?.skipped.isEmpty == true && h.record.coverage?.whiteBalances.passed.contains("Kelvin 5600") == true)
+            #expect(await slots(hidden) == start)
+            #expect(await writesOutside(slot: 7, hidden).isEmpty)
+        }
         // A last slot that is on Kelvin gets Kelvin covered too, and its own number back.
         let kelvin = FakePTPCamera()
         await kelvin.configure { $0.seed(slot: 7, recipe: Recipe.testLook(name: "Kelvin look", kelvin: 4300)) }

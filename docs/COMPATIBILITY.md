@@ -16,6 +16,7 @@ FujiKit refuses to guess wire encodings on untested camera bodies or firmware. R
 
 - **Film simulations:** All 20 native X100VI simulations written to slots and read back clean (Provia through Reala Ace).
 - **White balance:** Auto, Daylight, and Kelvin verified on hardware; remaining presets use cited PTP codes and strict readback.
+- **Hardware session 2026-12-02 (`fuji` 0.2.2 and the fixes after it):** `qualify-usb --full` with the restart check passed; all 20 film simulations, all 9 white balances including Kelvin, 5 grain and 6 chrome values were written into `C7` and read back. A slot with D-Range Priority on Weak was restored exactly. Restore now also puts back two values a slot keeps out of sight: the black-and-white tint (`D193`/`D194`) of a slot on a colour simulation, and the Kelvin number (`D19C`) of a slot on another white balance. The camera refuses both directly, so restore selects Acros, or the Kelvin white balance, for that one write and returns to the saved setting.
 - **Tones & effects:** DR100/200/400, Highlight/Shadow (including half-steps), Color, Sharpness, Clarity, Grain (with `1 → 6/7` readback equivalence), Color Chrome, Color Chrome FX Blue, and High ISO NR `-4` verified on hardware.
 
 ### Community reports (not verified by FujiKit)
@@ -66,7 +67,7 @@ fuji qualify-usb --restart-check \
 - A record from another tool (a port, a fork) is welcome too: say which tool and host you used. It is listed under "Community reports" rather than as verified.
 - Accepted records are kept in [`records/`](../records/), and a test keeps the verified list in the code equal to them.
 
-`--full` covers Kelvin white balance only when the slot being tested is already on a Kelvin white balance. A slot's Kelvin number can't be read while the slot uses another white balance, so it couldn't be put back exactly; the record says when Kelvin was skipped.
+`--full` covers Kelvin white balance when the camera reports the test slot's Kelvin number, as the X100VI does under every white balance, so the number can be put back afterwards. On a body that doesn't report it, Kelvin is covered only when the slot is already on a Kelvin white balance, and the record says when it was skipped.
 
 ---
 

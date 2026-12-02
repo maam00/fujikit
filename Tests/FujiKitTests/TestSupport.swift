@@ -86,6 +86,10 @@ actor FakePTPCamera: PTPTransport {
     var rejectProps: Set<UInt16> = []
     /// Answer 0x201C for these exact values of a prop (a body without one film simulation).
     var rejectValues: [UInt16: Set<Data>] = [:]
+    /// The mirror case: the black-and-white tint (D193/D194) cannot be written while a colour simulation is selected.
+    var rejectMonoTintInColor = false
+    /// The Kelvin number (D19C) cannot be written while the slot is on another white balance.
+    var rejectKelvinOutsideKelvinWB = false
     /// How many custom slots the body has: selecting a higher one is refused.
     var slotCount = 7
     /// Refuse the next N selects of any slot (a glitch, not a missing slot).
@@ -169,6 +173,15 @@ actor FakePTPCamera: PTPTransport {
             if id == FujiProp.color, rejectColorInMonochrome,
                let sim = slots[selected]?[FujiProp.filmSimulation], sim.count >= 2,
                FujiFilmSim.monochromeCodes.contains(Int(LE.u16([UInt8](sim), 0))) {
+                return PTPResult(code: PTP.Response.invalidDevicePropValue)
+            }
+            if FujiProp.monoTint.contains(id), rejectMonoTintInColor,
+               let sim = slots[selected]?[FujiProp.filmSimulation], sim.count >= 2,
+               !FujiFilmSim.monochromeCodes.contains(Int(LE.u16([UInt8](sim), 0))) {
+                return PTPResult(code: PTP.Response.invalidDevicePropValue)
+            }
+            if id == FujiProp.colorTemperature, rejectKelvinOutsideKelvinWB,
+               let wb = slots[selected]?[FujiProp.whiteBalance], wb.count >= 2, Int(LE.u16([UInt8](wb), 0)) != FujiWB.colorTemp {
                 return PTPResult(code: PTP.Response.invalidDevicePropValue)
             }
             if (id == FujiProp.dynamicRange || id == LiveProps.dynamicRange.code) && rejectDRAbove != 0
