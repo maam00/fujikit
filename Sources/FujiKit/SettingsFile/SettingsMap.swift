@@ -21,7 +21,8 @@ public enum SettingsMap {
         case consistent = "CONSISTENT"
         /// An X-T5 offset plus a shift (or a pattern in our captures). Legal values, nothing else.
         case hypothesis = "HYPOTHESIS"
-        /// The X-T5 offset plus the nearest pinned shift decodes to values this body cannot hold: the shift is wrong here.
+        /// The X-T5 offset plus the nearest pinned shift decodes to values this body cannot hold, or photographs whose
+        /// settings are known contradict it: the shift is wrong here.
         case implausible = "IMPLAUSIBLE"
     }
 
@@ -132,6 +133,8 @@ public enum SettingsMap {
     static let colors: [Int: String] = [0: "0", 7: "0", 8: "-1", 9: "-2", 10: "-3", 11: "-4", 6: "+1", 5: "+2", 4: "+3", 3: "+4"]
     static let strength: [Int: String] = [0: "Off", 1: "Weak", 2: "Strong"]
     static let onOff10: [Int: String] = [1: "On", 0: "Off"]
+    /// ZONE AREA SWITCHING as the file stores it (read off the shipped sets 1-5, whose values the owner's manual lists).
+    static let afcZoneCodes: [Int: String] = [0: "Center", 1: "Auto", 2: "Front"]
 
     /// helios X-T5 AUTO ISO tables. Default sensitivity: a 1/3-stop index counting down from 12800.
     static let isoThirds = [125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000, 12800]
@@ -226,9 +229,13 @@ public enum SettingsMap {
               confirm: "toggle SELF-TIMER LAMP on one slot in the menu"),
             f("pre_af", "Pre-AF", 0xA2, .codes([0: "On", 1: "Off"]), .hypothesis, xt5: "+0x8A", mid + "; Off everywhere",
               confirm: "set PRE-AF ON on one slot in the menu: 1 → 0"),
-            f("release_priority_afs", "Release/focus priority AF-S", 0xA3, .codes([0: "Release", 1: "Focus"]), .hypothesis, xt5: "+0x8B", mid,
-              confirm: "change AF-S PRIORITY SELECTION on one slot in the menu"),
-            f("release_priority_afc", "Release/focus priority AF-C", 0xA4, .codes([0: "Release", 1: "Focus"]), .hypothesis, xt5: "+0x8C", mid,
+            f("release_priority_afs", "Release/focus priority AF-S", 0xA3, .codes([0: "Release", 1: "Focus"]), .implausible, xt5: "+0x8B",
+              mid + ". Contradicted by photographs (2026-12-03): 14 frames from three slots record Release on two of them and Focus on "
+                + "the third, while this byte held the same value on all three",
+              confirm: "change AF-S PRIORITY SELECTION on one slot in the menu: expect +0x141 (else -0x3A or -0x52) to move, not this byte"),
+            f("release_priority_afc", "Release/focus priority AF-C", 0xA4, .codes([0: "Release", 1: "Focus"]), .hypothesis, xt5: "+0x8C",
+              mid + "; Release on every slot, which 14 frames from three slots also record. Its AF-S neighbour at +0xA3 is contradicted, "
+                + "so this placement is doubtful too",
               confirm: "change AF-C PRIORITY SELECTION on one slot in the menu"),
             f("interlock_spot_ae", "Interlock spot AE & focus area", 0xB7, .codes(onOff10), .hypothesis, xt5: "+0x9F", mid + "; On everywhere",
               confirm: "set INTERLOCK SPOT AE & FOCUS AREA OFF on one slot in the menu: 1 → 0"),
@@ -263,6 +270,28 @@ public enum SettingsMap {
                              xt5: i == 7 ? (name == "red" ? "+0x06" : "+0x08") : nil, evidence, confirm: viaUSB))
             }
         }
+        // AF-C CUSTOM SETTINGS: the selected set, then three tables of six (sets 1-5 as shipped, set 6 the user's own).
+        let afc = "ours: +0x128…+0x12C, +0x12F…+0x133 and +0x135…+0x139 hold, on every slot of every capture, exactly the three columns "
+            + "of the owner's manual's Set Values table for sets 1-5 (tracking 2 3 2 0 3, speed 0 0 2 1 2, zone auto centre auto front "
+            + "auto); the byte before them takes 0…5 across slots (X-T5 +0x111 at the name's shift +0x16)"
+        out.append(f("afc_custom", "AF-C custom settings, selected set", 0x127,
+                     .codes([0: "Set 1", 1: "Set 2", 2: "Set 3", 3: "Set 4", 4: "Set 5", 5: "Set 6 (custom)"]), .consistent, xt5: "+0x111",
+                     afc + ". A frame from the slot that held 5 records a parameter triple no shipped set has, equal to that slot's set-6 "
+                        + "bytes; frames from two slots holding 0 record set 1's triple (2026-12-03)",
+                     confirm: "set AF-C CUSTOM SETTINGS to SET 4 on one slot in the menu: expect → 3"))
+        let levels: [Int: String] = Dictionary(uniqueKeysWithValues: (0...4).map { ($0, "\($0)") })
+        for (name, label, at, codes) in [("tracking", "tracking sensitivity", 0x128, levels), ("speed", "speed tracking sensitivity", 0x12F, levels),
+                                         ("zone", "zone area switching", 0x135, afcZoneCodes)] {
+            for set in 1...5 {
+                out.append(f("afc_\(name)_set\(set)", "AF-C set \(set) \(label) (as shipped)", at + set - 1, .codes(codes), .consistent, afc,
+                             confirm: "none needed: a constant of the camera"))
+            }
+            // The speed entry differed on one slot and a frame from that slot records its value; the other two never varied.
+            out.append(f("afc_\(name)_custom", "AF-C set 6 (custom) \(label)", at + 5, .codes(codes), name == "speed" ? .consistent : .hypothesis,
+                         afc + (name == "speed" ? ". One slot held 1 here and a frame from it records speed tracking sensitivity 1 (2026-12-03)"
+                                    : ". The sixth entry of its table; the same on every slot"),
+                         confirm: "edit SET 6 CUSTOM on one slot in the menu and change this parameter"))
+        }
         // AUTO ISO: [default ×3][maximum ×3][minimum shutter ×3].
         let iso = mid + "; the nine bytes decode to legal values in the X-T5 shape, and the same nine values sit in the current-settings block"
         for bank in 1...3 {
@@ -286,7 +315,9 @@ public enum SettingsMap {
 
     /// Middle-block fields a slot plan may set behind the hypothesis gate, beyond the eight the patcher already had
     /// (FujiSettingsFile.slotFields takes them from here). Single bytes with a value table; nothing from a floating window.
-    public static let gatedBehaviourKeys: [String] = ["pre_af", "release_priority_afs", "release_priority_afc", "interlock_spot_ae", "flicker_reduction"]
+    /// The two release priorities left this list on 2026-12-03: photographs contradict the AF-S byte, and its AF-C
+    /// neighbour was placed by the same shift.
+    public static let gatedBehaviourKeys: [String] = ["pre_af", "interlock_spot_ae", "flicker_reduction"]
         + (1...3).flatMap { ["auto_iso\($0)_default", "auto_iso\($0)_max", "auto_iso\($0)_min_shutter"] }
 
     public static func slotField(_ key: String) -> Field? { slotFields.first { $0.key == key } }
@@ -312,8 +343,6 @@ public enum SettingsMap {
         Floating(key: "af_point_display", label: "AF point display", xt5Rel: 0x10F, xt5: "+0x10F", shifts: late, codes: onOff10, note: lateNote),
         Floating(key: "num_focus_points", label: "Number of focus points", xt5Rel: 0x110, xt5: "+0x110", shifts: late,
                  codes: [0: "117", 1: "425"], note: lateNote),
-        Floating(key: "afc_custom", label: "AF-C custom settings", xt5Rel: 0x111, xt5: "+0x111", shifts: late,
-                 codes: [0: "Set 1", 1: "Set 2", 2: "Set 3", 3: "Set 4", 4: "Set 5"], note: lateNote + "; the X100VI may not store it"),
         Floating(key: "instant_af", label: "Instant AF setting", xt5Rel: 0x12B, xt5: "+0x12B", shifts: late, codes: [0: "AF-S", 1: "AF-C"], note: lateNote),
         Floating(key: "dof_scale", label: "Depth-of-field scale", xt5Rel: 0x12D, xt5: "+0x12D", shifts: late, codes: [0: "0", 1: "1"],
                  note: lateNote + "; direction unconfirmed even on the X-T5"),
@@ -340,6 +369,95 @@ public enum SettingsMap {
     public static func floatingCandidates(atRel rel: Int) -> [Floating] {
         guard slotField(atRel: rel) == nil else { return [] }
         return floating.filter { $0.window.contains(rel) }
+    }
+
+    // MARK: Ranked candidates for bytes no field owns (docs/SETTINGS-FILE-MAP.md §8)
+
+    /// How far the offline evidence carries a candidate label. None of these is a confirmation.
+    public enum Confidence: String, Codable, Sendable, CaseIterable {
+        /// Structure that could hardly arise by chance, or a photograph that singles the byte out. About 70 % or better.
+        case high
+        /// One independent line of evidence beyond "the value is legal". About 35-60 %.
+        case medium
+        /// A legal value at a plausible place. Under about 30 %.
+        case low
+    }
+
+    /// A candidate label for one byte of a slot record that no pinned field owns. `rank` 1 is the best label for
+    /// that byte. A candidate never authorizes a write.
+    public struct Candidate: Sendable {
+        public var rel: Int
+        public var rank: Int
+        public var label: String
+        public var confidence: Confidence
+        public var codes: [Int: String]
+        public var reasoning: String
+    }
+
+    private static func c(_ rel: Int, _ rank: Int, _ label: String, _ confidence: Confidence, _ codes: [Int: String] = [:], _ reasoning: String) -> Candidate {
+        Candidate(rel: rel, rank: rank, label: label, confidence: confidence, codes: codes, reasoning: reasoning)
+    }
+
+    private static let run16 = "X-T5 neighbour of AF-C custom settings, which sits at shift +0x16 here (+0x127)"
+    private static let flags1 = "X-T5 preamble flag at shift +1, the shift of the nearest placed byte (the RAW companion at -0x4B)"
+
+    public static let candidates: [Candidate] = [
+        // Preamble flags. At shift +1 the whole X-T5 run -0x4E…-0x41 decodes to what the photographs and USB show.
+        c(-0x52, 1, "the X-T5's unidentified per-slot flag (+0x3AE)", .low, [:], "X-T5 -0x52 at shift 0; differs between slots, as helios reports for its X-T5 byte"),
+        c(-0x52, 2, "release/focus priority AF-S (1 Release, 0 Focus)", .low, [1: "Release", 0: "Focus"],
+          "two slots whose frames record Release held 1 and the slot whose frame records Focus held 0; four other bytes fit the same three slots"),
+        c(-0x4D, 1, "face/eye detection flag", .low, [:], flags1 + "; but 1 on every slot, including the one read as detection off"),
+        c(-0x4C, 1, "pre-AF flag (1 On)", .low, onOff10, flags1 + "; 0 on every slot, and 14 frames from three slots record pre-AF off"),
+        c(-0x4A, 1, "focus area mode companion (0 with Wide/Tracking)", .medium, [1: "Single point or Zone", 0: "Wide/Tracking"],
+          "0 on exactly the one slot that read Wide/Tracking, in every capture; no body byte differed on that slot alone except +0x84"),
+        c(-0x4A, 2, "AF point display flag (0 On, 1 Off)", .low, [0: "On", 1: "Off"], flags1 + "; but no body byte that could be AF point display differed on that slot"),
+        c(-0x48, 1, "the X-T5's lens modulation optimizer flag (no menu item on this body)", .low, [0: "On", 1: "Off"], flags1),
+        c(-0x48, 2, "long exposure NR (1 Off)", .low, [0: "On", 1: "Off"], "X-T5 -0x48 at shift 0"),
+        c(-0x47, 1, "long exposure NR (0 On, 1 Off)", .low, [0: "On", 1: "Off"], flags1 + "; reads On, the default, on every slot"),
+        c(-0x46, 1, "D-Range Priority flag (1 for Strong and Auto)", .low, [0: "Off or Weak", 1: "Strong or Auto"],
+          flags1 + "; 0 on every slot while +0x76 reads Off on every slot"),
+        c(-0x40, 1, "AF+MF (1 On)", .low, onOff10, flags1 + "; reads Off, the default, on every slot"),
+        c(-0x3A, 1, "release/focus priority AF-S (1 Release, 0 Focus)", .low, [1: "Release", 0: "Focus"],
+          "fits the three photographed slots (Release, Release, Focus); so do four other bytes"),
+        // Early body.
+        c(0x33, 1, "the X-T5's undecoded byte that moves with edits (+0x2A)", .low, [:], "X-T5 +0x2A at shift +9, right after image quality"),
+        c(0x35, 1, "film simulation bracket, film 1", .low, filmSims, "three bytes in a row that are all legal film codes, the same on every slot"),
+        c(0x36, 1, "film simulation bracket, film 2", .low, filmSims, "as +0x35"),
+        c(0x37, 1, "film simulation bracket, film 3", .low, filmSims, "as +0x35"),
+        // Around AUTO ISO.
+        c(0xA8, 1, "ISO AUTO SETTING: which of AUTO1-3 is in use", .low, [:],
+          "X-T5 +0x90 at shift +0x18 (helios: moves with edits, bank select or dirty flag), two bytes before the nine AUTO ISO bytes"),
+        c(0xA9, 1, "ISO AUTO SETTING: which of AUTO1-3 is in use (0-based)", .low, [0: "AUTO1", 1: "AUTO2", 2: "AUTO3"],
+          "the byte before the AUTO ISO block; 0 on every slot, and one slot's frames fit only AUTO1's minimum shutter"),
+        // Detection and the bytes before the AF-C tables.
+        c(0x11D, 1, "detection selector: 1 face/eye, 0 subject or off", .medium, [1: "face/eye", 0: "subject or off"],
+          "the only legal offset of the X-T5 selector (+0x103); 0 on one slot, 1 on six; a frame from a slot holding 1 records a detected face"),
+        c(0x121, 1, "eye detection submode (0 Auto, 1 Right, 2 Left, 3 Off)", .low, [0: "Auto", 1: "Right", 2: "Left", 3: "Off"],
+          "differed (2) on the one slot whose selector read 0; legal for the X-T5 eye submode (+0x106)"),
+        c(0x121, 2, "subject detection type (0 Animal … 5 Train)", .low, [0: "Animal", 1: "Bird", 2: "Automobile", 3: "Motorcycle", 4: "Airplane", 5: "Train"],
+          "the same value is legal for the X-T5 subject type (+0x109)"),
+        c(0x124, 1, "detection selector, second byte: 1 face/eye or off, 0 subject", .medium, [1: "face/eye or off", 0: "subject"],
+          "1 on every slot, which with +0x11D gives the X-T5 truth table face/eye on six slots and off on one; 7 bytes after the first, 9 on the X-T5"),
+        c(0x125, 1, "AF point display (1 On)", .medium, onOff10, run16 + " (X-T5 +0x10F); Off on every slot"),
+        c(0x126, 1, "number of focus points (0 117, 1 425)", .medium, [0: "117", 1: "425"], run16 + " (X-T5 +0x110); 117, the default, on every slot"),
+        c(0x12E, 1, "unexplained byte between the AF-C tracking and speed tables", .low, [:], "2 on every slot; the three tables are six bytes each and this one is left over"),
+        // After the AF-C tables.
+        c(0x141, 1, "instant AF setting (0 AF-S, 1 AF-C)", .medium, [0: "AF-S", 1: "AF-C"],
+          "X-T5 +0x12B at shift +0x16, the shift of AF-C custom settings before it and of the name after it; differed on one slot"),
+        c(0x141, 2, "release/focus priority AF-S (0 Release, 1 Focus)", .medium, [0: "Release", 1: "Focus"],
+          "1 on the one slot whose frame records Focus and 0 on the two whose frames record Release; the X-T5 byte (+0xA3) is contradicted"),
+        c(0x143, 1, "depth-of-field scale", .low, [:], "X-T5 +0x12D at shift +0x16; 0 on every slot"),
+        c(0x144, 1, "shutter type, with codes of this body (0 and 3 seen)", .medium, [:],
+          "X-T5 +0x12E at shift +0x16 like its neighbours, but two slots hold 0 and five hold 3, and 3 is a front-curtain mode on the X-T5"),
+        c(0x145, 1, "shutter type (0 Mechanical, 1 Electronic, 2 Mechanical+Electronic)", .medium,
+          [0: "Mechanical", 1: "Electronic", 2: "Mechanical+Electronic"],
+          "the only offset where every slot holds a value this body's menu has (2), but at shift +0x17, which nothing else uses"),
+    ]
+
+    /// The candidates for the byte at `rel`, best first; nothing when a pinned field owns it.
+    public static func candidates(atRel rel: Int) -> [Candidate] {
+        guard slotField(atRel: rel) == nil else { return [] }
+        return candidates.filter { $0.rel == rel }.sorted { $0.rank < $1.rank }
     }
 
     // MARK: Outside the slot records
@@ -386,9 +504,23 @@ public enum SettingsMap {
                     kind: .setting, status: .hypothesis, xt5: nil,
                     evidence: "ours: went 2 → 0 across a power cycle with no setting changed and an identical file uploaded; a physical "
                         + "control position (focus mode selector?) is one explanation"),
-        GlobalField(key: "custom_slot_index", label: "selected or last-edited custom slot, 0-based (guess)", range: 0x8D9..<0x8DA, kind: .setting,
-                    status: .hypothesis, xt5: nil,
-                    evidence: "ours: only ever held 0…6 and moved when slots were edited in the camera menu (2026-10-13, 2026-12-03)"),
+        GlobalField(key: "quick_menu_layouts", label: "quick-menu layouts: stills with 16, 12, 8 and 4 items, then movie the same", range: 0x5B0..<0x600,
+                    kind: .setting, status: .hypothesis, xt5: nil,
+                    evidence: "ours: 80 function codes that split into lists of 16, 12, 8 and 4 twice over; each shorter list repeats items of "
+                        + "the longer one, and both halves open with the same code. The codes themselves are not named"),
+        GlobalField(key: "shooting_state_81e", label: "state that moved while shooting (focus-area state is one explanation)", range: 0x81E..<0x81F,
+                    kind: .setting, status: .hypothesis, xt5: nil,
+                    evidence: "ours: changed across an outing of 14 frames with no menu edit (2026-12-03); sits in a run that repeats slot +0x118…+0x11C"),
+        GlobalField(key: "shooting_state_82d", label: "state that moved while shooting (focus-area state is one explanation)", range: 0x82D..<0x833,
+                    kind: .setting, status: .hypothesis, xt5: nil,
+                    evidence: "ours: three bytes of this span changed across an outing of 14 frames with no menu edit (2026-12-03)"),
+        GlobalField(key: "shooting_state_85a", label: "state that moved while shooting (zone size is one explanation)", range: 0x85A..<0x85B,
+                    kind: .setting, status: .hypothesis, xt5: nil,
+                    evidence: "ours: changed across an outing of 14 frames during which the zone size was changed (the frames record three sizes)"),
+        GlobalField(key: "custom_slot_index", label: "selected custom setting, 0-based", range: 0x8D9..<0x8DA, kind: .setting,
+                    status: .consistent, xt5: nil,
+                    evidence: "ours: only ever held 0…6. A download taken minutes after an outing read 1, and the last eight frames of that "
+                        + "outing carry C2's look (2026-12-03); it also moved when slots were edited in the menu (2026-10-13)"),
         GlobalField(key: "file_name_prefixes", label: "file-name prefixes (EDIT FILE NAME)", range: 0xC3D..<0xC45, kind: .setting, status: .hypothesis,
                     xt5: nil, evidence: "ours: ASCII, the default sRGB and Adobe RGB prefixes back to back"),
         GlobalField(key: "folder_suffix", label: "folder-name suffix", range: 0x15BE..<0x15C3, kind: .setting, status: .hypothesis, xt5: nil,

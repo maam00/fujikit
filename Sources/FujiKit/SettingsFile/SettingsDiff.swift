@@ -158,7 +158,7 @@ public struct SettingsDiff: Codable, Sendable, Equatable {
                     if f.isIllegal(new) { e.hints.append("the new value has no name in the \(f.label) table") }
                 }
             } else {
-                e.hints = floatingHints(rels: p.rel..<p.rel + r.count, new: Array(new))
+                e.hints = candidateHints(rels: p.rel..<p.rel + r.count, new: Array(new)) + floatingHints(rels: p.rel..<p.rel + r.count, new: Array(new))
             }
             return e
         }
@@ -181,6 +181,19 @@ public struct SettingsDiff: Codable, Sendable, Equatable {
             e.label = region.name
         }
         return e
+    }
+
+    /// "candidate 1 for +0x141 (medium): instant AF setting (0 AF-S, 1 AF-C): AF-C"
+    private static func candidateHints(rels: Range<Int>, new: [UInt8]) -> [String] {
+        var hints: [String] = []
+        for (i, rel) in rels.enumerated() {
+            for c in SettingsMap.candidates(atRel: rel) {
+                var text = "candidate \(c.rank) for \(relText(rel)) (\(c.confidence.rawValue)): \(c.label)"
+                if let name = c.codes[Int(new[i])] { text += ": \(name)" }
+                hints.append(text)
+            }
+        }
+        return hints
     }
 
     /// "could be shutter type (X-T5 +0x12E, shift +0x17): Mechanical+Electronic"
@@ -306,10 +319,21 @@ extension SettingsMap {
         public var explainedNonZero: Int
     }
 
+    /// One ranked candidate with what C1…C7 hold at its byte.
+    public struct CandidateRow: Codable, Sendable, Equatable {
+        public var rel: Int
+        public var rank: Int
+        public var label: String
+        public var confidence: String
+        public var raw: [String]
+        public var reasoning: String
+    }
+
     public struct Report: Codable, Sendable, Equatable {
         public var layout: String
         public var rows: [Row]
         public var floating: [FloatingRow]
+        public var candidates: [CandidateRow]
         public var coverage: [Coverage]
     }
 
@@ -356,7 +380,11 @@ extension SettingsMap {
             let nonZero = r.filter { b[$0] != 0 }
             coverage.append(Coverage(region: "C\(i + 1) record", bytes: r.count, nonZero: nonZero.count, explainedNonZero: nonZero.filter(explained.contains).count))
         }
-        return Report(layout: file.layout.key, rows: rows, floating: floatingRows, coverage: coverage)
+        let candidateRows = candidates.sorted { ($0.rel, $0.rank) < ($1.rel, $1.rank) }.map { c in
+            CandidateRow(rel: c.rel, rank: c.rank, label: c.label, confidence: c.confidence.rawValue,
+                         raw: file.anchors.map { String(format: "%02x", b[$0 + c.rel]) }, reasoning: c.reasoning)
+        }
+        return Report(layout: file.layout.key, rows: rows, floating: floatingRows, candidates: candidateRows, coverage: coverage)
     }
 }
 
@@ -384,6 +412,10 @@ extension SettingsMap.Report {
         var seen = Set<Int>()
         for r in floating.sorted(by: { $0.rel < $1.rel }) where seen.insert(r.rel).inserted && r.raw.contains(where: { $0 != "00" }) {
             lines.append("  " + pad(SettingsDiff.relText(r.rel), 8) + r.raw.joined(separator: " ") + (r.taken.map { "   \($0)" } ?? ""))
+        }
+        lines += ["", "Ranked candidates for bytes no field owns (none is a confirmation; docs/SETTINGS-FILE-MAP.md section 8)"]
+        for c in candidates {
+            lines.append("  " + pad(SettingsDiff.relText(c.rel), 8) + c.raw.joined(separator: " ") + "   \(c.rank). \(c.label)  [\(c.confidence)]")
         }
         lines += ["", "Non-zero bytes the map accounts for"]
         for c in coverage {

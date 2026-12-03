@@ -25,6 +25,8 @@
 //   fuji settings-probe <file.dat> [more.dat …] [--json]   OFFLINE, read-only: structure of any settings file
 //   fuji settings-diff <before.dat> <after.dat> [--json]   OFFLINE, read-only: every changed byte, named from the candidate map
 //   fuji settings-map <file.dat> [--json]                  OFFLINE, read-only: C1–C7 decoded through the candidate map
+//   fuji settings-check-photos <folder> --settings <file.dat> [--json]   OFFLINE, read-only: what the photos say about the slots
+//   fuji settings-session [--round N] [<before.dat> <after.dat>]         OFFLINE: the confirmation session, and its check
 //   fuji qualify-usb --qualify-unverified-firmware          the full USB write bar on C7 for new firmware (QualifyCommands.swift)
 //   fuji look-counts <folder> [--kept <folder-or-list>] [--json]   OFFLINE, read-only: frames shot (and kept) per film simulation
 // Slot writes (write-test, load, set, restore, rename, map-codes) need firmware with verified USB writes
@@ -49,7 +51,7 @@ enum CLI {
             var first = true
             let valued: Set<String> = [
                 "--slot", "--seconds", "--name", "--timeout", "--backups", "--recipe", "--catalog", "--profile", "--only", "--out",
-                "--record", "--backup", "--kept",
+                "--record", "--backup", "--kept", "--settings", "--round",
             ]
             while let a = it.next() {
                 if valued.contains(a) {
@@ -185,6 +187,12 @@ enum CLI {
                                      record or absolute offset, with the candidate label (settings-diff --help)
           settings-map <file.dat> [--json] [--include-slot-names]
                                      OFFLINE, read-only: C1-C7 decoded through the whole candidate map
+          settings-check-photos <folder> --settings <file.dat> [--json]
+                                     OFFLINE, read-only: what the photos in a folder record against what the settings
+                                     file says each slot holds (settings-check-photos --help)
+          settings-session [--round N] [<before.dat> <after.dat>] [--json]
+                                     OFFLINE: the confirmation session, seven menu changes per download, and the check
+                                     of a round's two downloads
           look-counts <folder> [--kept <folder-or-list>] [--json]
                                      OFFLINE, read-only: frames shot per film simulation in a folder of camera files,
                                      overall and per day, and kept/shot with --kept (look-counts --help)
