@@ -31,6 +31,10 @@ enum LiveCLI {
         fuji settings-patch <in.dat> --out <out.dat> [--slot N --name "NEW NAME"] [--set N:key=value …] [--allow-hypothesis]
             OFFLINE. Edit a settings backup (FUJIFILMX-BACKUP, X100VI fw 1.10), fix the checksum incrementally, write
             it, read it back and check that only the edited bytes and the checksum changed. Refuses to overwrite.
+        fuji settings-patch <in.dat> --out <out.dat> --plan <slot-plan.json> [--allow-inferred] [--allow-hypothesis]
+            OFFLINE. The same, from a whole-slot plan: per slot a look and/or "behaviour" fields (self_timer,
+            image_quality, af_mode, auto_iso1_max …; docs/SETTINGS-FILE-MAP.md §5). A look value never seen on a real
+            file needs --allow-inferred; a behaviour field that is still a hypothesis needs --allow-hypothesis.
         --rehearse (props, look-live, look-restore): run against a built-in pretend X100VI that enforces the live
                    gates; nothing leaves this Mac. Each run starts from the same pretend live look.
         options: --verbose  --timeout <s>  --catalog <s>  --backups <dir>
@@ -46,7 +50,7 @@ enum LiveCLI {
         var jsonToStdout = false
 
         static let valued: Set<String> = [
-            "--codes", "--snapshot", "--only", "--out", "--slot", "--name", "--timeout", "--catalog", "--backups",
+            "--codes", "--snapshot", "--only", "--out", "--slot", "--name", "--timeout", "--catalog", "--backups", "--plan",
         ]
 
         init(_ argv: [String]) {
@@ -209,6 +213,19 @@ enum LiveCLI {
         guard let input = a.positional.first, let out = a.values["--out"], !out.isEmpty else {
             throw CameraError.invalid("settings-patch <in.dat> --out <out.dat> [--slot N --name \"NAME\"] [--set N:key=value …]")
         }
+        if let planPath = a.values["--plan"] {
+            guard a.values["--name"] == nil, a.sets.isEmpty else { throw CameraError.invalid("--plan can't be combined with --name or --set") }
+            guard !FileManager.default.fileExists(atPath: out) else { throw CameraError.invalid("\(out) exists; refusing to overwrite") }
+            let plan = try JSONDecoder().decode(SlotPlan.self, from: Data(contentsOf: URL(fileURLWithPath: planPath)))
+            let original = try FujiSettingsFile(Data(contentsOf: URL(fileURLWithPath: input)))
+            let r = try original.applyingSlotPlan(plan, allowInferred: a.flags.contains("--allow-inferred"),
+                                                  allowHypothesis: a.flags.contains("--allow-hypothesis"))
+            r.lines.forEach { print("  " + $0) }
+            try writeChecked(r, original: original, to: out)
+            print(String(format: "round trip OK: only the planned bytes and the checksum differ; K 0x%04X unchanged. Wrote %@", r.file.checksumConstant, out))
+            print("next: fuji settings-diff \(input) \(out)   (read what the plan changed before any restore)")
+            return
+        }
         var edits: [FujiSettingsFile.Edit] = []
         if let name = a.values["--name"] {
             guard let slot = a.values["--slot"].flatMap(Int.init) else { throw CameraError.invalid("--name needs --slot 1–7") }
@@ -225,7 +242,14 @@ enum LiveCLI {
         let r = try original.patched(edits, allowHypothesis: a.flags.contains("--allow-hypothesis"))
         r.lines.forEach { print("  " + $0) }
 
-        // Write beside the target, read it back from disk, check, then move into place.
+        try writeChecked(r, original: original, to: out)
+        print("names after:  " + r.file.names.enumerated().map { "C\($0.offset + 1) \"\($0.element)\"" }.joined(separator: " · "))
+        print(String(format: "round trip OK: only the edited bytes and the checksum differ; K 0x%04X unchanged. Wrote %@", r.file.checksumConstant, out))
+        print("next: fuji settings-put \(out) --dry-run   (then the real restore as the FIRST command after a power-cycle)")
+    }
+
+    /// Write beside the target, read it back from disk, check, then move into place.
+    static func writeChecked(_ r: FujiSettingsFile.PatchResult, original: FujiSettingsFile, to out: String) throws {
         let partial = out + ".partial"
         try CLI.makeParent(out)
         try r.file.data.write(to: URL(fileURLWithPath: partial))
@@ -235,9 +259,6 @@ enum LiveCLI {
             throw CameraError.invalid("round-trip check failed, nothing written: " + problems.joined(separator: "; "))
         }
         try FileManager.default.moveItem(atPath: partial, toPath: out)
-        print("names after:  " + r.file.names.enumerated().map { "C\($0.offset + 1) \"\($0.element)\"" }.joined(separator: " · "))
-        print(String(format: "round trip OK: only the edited bytes and the checksum differ; K 0x%04X unchanged. Wrote %@", r.file.checksumConstant, out))
-        print("next: fuji settings-put \(out) --dry-run   (then the real restore as the FIRST command after a power-cycle)")
     }
 }
 #endif

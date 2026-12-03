@@ -198,7 +198,17 @@ public struct FujiSettingsFile: Sendable, Equatable {
         SlotField(key: "raw_recording", rel: 0x101, codes: [0: "Uncompressed", 1: "Lossless compressed", 2: "Compressed"],
                   status: .hypothesis, evidence: "\(xt5) +0xE9 +0x18"),
         SlotField(key: "heif", rel: 0x103, codes: [0: "JPEG", 1: "HEIF"], status: .hypothesis, evidence: "\(xt5) +0xEB +0x18"),
-    ]
+    ] + SettingsMap.gatedBehaviourKeys.compactMap { key in
+        // Pre-AF, the release priorities, interlock spot AE, flicker reduction and the nine AUTO ISO bytes: all hypotheses.
+        SettingsMap.slotField(key).flatMap { f -> SlotField? in
+            guard case .codes(let codes) = f.encoding, f.length == 1 else { return nil }
+            return SlotField(key: f.key, rel: f.rel, codes: codes, status: .hypothesis, evidence: f.evidence)
+        }
+    }
+
+    /// Image quality's RAW family, as the X-T5 stores it beside the menu index (helios): JPEG only, RAW+JPEG, RAW only.
+    /// A change of family also needs the companion byte, whose X100VI offset is only a candidate (SettingsMap, −0x4B).
+    static func rawFamily(imageQuality raw: Int) -> Int? { [0: 0, 1: 0, 2: 2, 3: 2, 4: 1][raw] }
 
     public static func slotField(_ key: String) -> SlotField? { slotFields.first { $0.key == key } }
 
@@ -263,6 +273,12 @@ public struct FujiSettingsFile: Sendable, Equatable {
                 }
                 guard (0...255).contains(raw) else { throw SettingsFileError.invalid("\(key): raw \(raw) doesn't fit a byte") }
                 let at = a + f.rel
+                if key == "image_quality", raw != Int(out[at]),
+                   Self.rawFamily(imageQuality: raw) == nil || Self.rawFamily(imageQuality: raw) != Self.rawFamily(imageQuality: Int(out[at])) {
+                    throw SettingsFileError.invalid("image_quality \(f.codes[Int(out[at])] ?? "raw \(out[at])") → \(f.codes[raw] ?? "raw \(raw)") "
+                        + "switches between RAW+JPEG, JPEG-only and RAW-only. On the X-T5 that also moves a companion byte; its X100VI "
+                        + "offset is only a candidate (-0x4B), so this edit is refused until that byte is confirmed")
+                }
                 lines.append("C\(s) \(key) \(f.codes[Int(out[at])] ?? "raw \(out[at])") → \(f.codes[raw] ?? "raw \(raw)")"
                     + (f.status == .hypothesis ? "  [HYPOTHESIS]" : ""))
                 out[at] = UInt8(raw)

@@ -23,6 +23,8 @@
 //   fuji look-restore <snapshot.json> [--dry-run]                         undo look-live
 //   fuji settings-patch <in.dat> --out <out.dat> --slot N --name "X"      OFFLINE settings-file edit + checksum
 //   fuji settings-probe <file.dat> [more.dat …] [--json]   OFFLINE, read-only: structure of any settings file
+//   fuji settings-diff <before.dat> <after.dat> [--json]   OFFLINE, read-only: every changed byte, named from the candidate map
+//   fuji settings-map <file.dat> [--json]                  OFFLINE, read-only: C1–C7 decoded through the candidate map
 //   fuji qualify-usb --qualify-unverified-firmware          the full USB write bar on C7 for new firmware (QualifyCommands.swift)
 //   fuji look-counts <folder> [--kept <folder-or-list>] [--json]   OFFLINE, read-only: frames shot (and kept) per film simulation
 // Slot writes (write-test, load, set, restore, rename, map-codes) need firmware with verified USB writes
@@ -115,6 +117,7 @@ enum CLI {
             case _ where BLETrialCLI.commands.contains(o.command): return try await BLETrialCLI.run(args) // BLETrialCommands.swift
             case _ where QualifyCLI.commands.contains(o.command): return try await QualifyCLI.run(args)   // QualifyCommands.swift
             case _ where LookCountsCLI.commands.contains(o.command): return try LookCountsCLI.run(args)   // LookCountsCommands.swift
+            case _ where SettingsMapCLI.commands.contains(o.command): return try SettingsMapCLI.run(args) // SettingsMapCommands.swift
             case "help", "-h", "--help":
                 print(usage)
             default:
@@ -172,9 +175,16 @@ enum CLI {
                                      undo look-live from its snapshot
           settings-patch <in.dat> --out <out.dat> [--slot N --name "X"] [--set N:key=value] [--allow-hypothesis]
                                      OFFLINE: edit a settings backup, fix its checksum, check the round trip
+          settings-patch <in.dat> --out <out.dat> --plan <slot-plan.json> [--allow-inferred] [--allow-hypothesis]
+                                     OFFLINE: the same from a whole-slot plan (looks + behaviour fields)
           settings-probe <file.dat> [more.dat …] [--json] [--include-slot-names]
                                      OFFLINE, read-only: size, header, payload, checksum K, and whether seven records
                                      from the end have names at +0x1E5. For files FujiKit hasn't mapped; never patches
+          settings-diff <before.dat> <after.dat> [--json] [--include-slot-names]
+                                     OFFLINE, read-only: every byte that differs between two settings files, by slot
+                                     record or absolute offset, with the candidate label (settings-diff --help)
+          settings-map <file.dat> [--json] [--include-slot-names]
+                                     OFFLINE, read-only: C1-C7 decoded through the whole candidate map
           look-counts <folder> [--kept <folder-or-list>] [--json]
                                      OFFLINE, read-only: frames shot per film simulation in a folder of camera files,
                                      overall and per day, and kept/shot with --kept (look-counts --help)
