@@ -35,7 +35,8 @@ make install
 Plug in your camera over USB with **MENU -> NETWORK/USB SETTING -> CONNECTION MODE -> USB RAW CONV./BACKUP RESTORE**:
 
 ```sh
-# Inspect connected body, firmware, and all C1-C7 slots (read-only, supports --json)
+# Inspect connected body, firmware, and all C1-C7 slots (read-only, supports --json).
+# show also prints the image quality each slot stores (RAW+FINE, RAW+NORMAL) and says so when the slots differ
 fuji info
 fuji show
 fuji show --json
@@ -50,6 +51,11 @@ fuji backup
 
 # Load recipes into C1-C7 (backs up first, writes, reads back every property)
 fuji load examples/recipes/classic-chrome-day.json
+
+# Change one setting of one slot and leave the rest of it alone (backs up C1-C7 first, writes through the same
+# writer as load, reads back, prints before -> after and the undo command). Keys are the recipe JSON's.
+fuji set --slot 1 white_balance=Auto --dry-run
+fuji set --slot 1 white_balance=Auto
 
 # EXPERIMENTAL: try one look on the live shooting state (live codes, not the C1-C7 slot codes).
 # On the X100VI only the film simulation write has been run on real hardware, and whether the
@@ -67,6 +73,12 @@ fuji rawconv DSCF0001.RAF --recipe examples/recipes/street-chrome.json
 
 # Inspect a FUJIFILMX-BACKUP .dat file offline (read-only)
 fuji settings-probe backup.dat
+
+# Count the frames in a folder of camera files per film simulation, overall and per shooting day (offline,
+# read-only; a RAF+JPG pair is one frame). With --kept (a folder of chosen files, or a list of names) every
+# count is printed as kept/shot. Counts, not a verdict on a look: the report says what they do not show.
+fuji look-counts ~/Pictures/shoot
+fuji look-counts ~/Pictures/shoot --kept ~/Pictures/shoot-picks --json
 ```
 
 Run `fuji --help` for all subcommands.
@@ -160,6 +172,7 @@ In Xcode Previews, simulators, and unit tests, swap `CameraLink.usb()` for `Mock
 | **Bluetooth LE** | `FujiBluetoothLink`, `FujiBLEFlows`, basic & 1.30+ secure pairing, settings backup & Wi-Fi wake |
 | **Settings File (`.dat`)** | `FujiSettingsFile`, `SettingsLookPatch`, `RestoreGuard`: parse, probe, and narrow-patch `FUJIFILMX-BACKUP` files with incremental checksum updates |
 | **Wi-Fi & USB Import** | `PhotoImporter`, `FujiPTPIPTransport`, `FujiWifiWake`, `ReadOnlyPTP`, `ExifReader` |
+| **Photo metadata** | `ExifReader`, `ShotLook`, `LookCounts`: the film simulation a frame was shot with, and frames shot (and kept) per simulation |
 | **In-Camera RAW Conv** | `FujiRawConverter`, `D185Profile`: drive Fujifilm's hardware X-Processor over USB |
 | **Safety & Qualification** | `CameraCompatibility`, `USBQualification`, `SlotBackup`, `CameraCheck` |
 
@@ -229,7 +242,7 @@ See **[`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)** and open an **[Add Came
 Writing to camera settings carries real risk if done carelessly. FujiKit enforces four non-negotiable invariants in code (not just docs). See **[`docs/SAFETY.md`](docs/SAFETY.md)**:
 
 1. **Photos can never be modified or deleted:** All import transports are wrapped in `ReadOnlyPTP`, which throws before transmitting any destructive opcode (`DeleteObject`, `FormatStore`, `SendObject`, etc.).
-2. **Fresh backup before every write:** `load` and `qualify-usb` always snapshot all seven slots first and refuse to proceed if any slot fails to read.
+2. **Fresh backup before every write:** `load`, `set` and `qualify-usb` always snapshot all seven slots first and refuse to proceed if any slot fails to read.
 3. **Byte-level `RestoreGuard`:** Any settings-file restore verifies that *only* the chosen slot bytes and 16-bit checksum changed relative to a fresh backup from the same serial number.
 4. **Strict readback verification:** A `0x2001 OK` response from the camera is never trusted alone. Every written property is read back and verified (accounting for documented hardware quirks like Grain Off returning `6`/`7`).
 

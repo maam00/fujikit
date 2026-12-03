@@ -2,10 +2,11 @@
 // USB goes through ImageCaptureCore (ptpcamerad), so there is no `killall ptpcamerad` dance like the libusb tools.
 //
 //   fuji info                      model, firmware, USB mode, whether slot editing is available
-//   fuji show                      print what's in C1–C7
+//   fuji show                      print what's in C1–C7, with each slot's stored image quality
 //   fuji backup [file]             save C1–C7 (same JSON as `npm run cam backup`) — do this before any write
 //   fuji write-test [--slot 7] [--recipe look.json]
 //                                        back up C1–C7, then write one harmless test look into C7 and read it back
+//   fuji set --slot N key=value …  back up C1–C7, change only those settings of one slot, read back (SetCommands.swift)
 //   fuji restore <file> [--slot N] put a slot backup back (all slots in the file, or just N)
 //   fuji settings-get [file]       download the whole-camera settings file (FUJIFILMX-BACKUP, ~33 KB)
 //   fuji settings-put <file> --i-understand-this-overwrites-every-setting   (--dry-run: show what it would send)
@@ -23,7 +24,8 @@
 //   fuji settings-patch <in.dat> --out <out.dat> --slot N --name "X"      OFFLINE settings-file edit + checksum
 //   fuji settings-probe <file.dat> [more.dat …] [--json]   OFFLINE, read-only: structure of any settings file
 //   fuji qualify-usb --qualify-unverified-firmware          the full USB write bar on C7 for new firmware (QualifyCommands.swift)
-// Slot writes (write-test, load, restore, rename, map-codes) need firmware with verified USB writes
+//   fuji look-counts <folder> [--kept <folder-or-list>] [--json]   OFFLINE, read-only: frames shot (and kept) per film simulation
+// Slot writes (write-test, load, set, restore, rename, map-codes) need firmware with verified USB writes
 // (CameraCompatibility.usbVerifiedFirmware); other firmware of a known body is read-only until qualified.
 // Options: --verbose (log every PTP transaction / BLE step), --timeout <s> (wait for the camera, default 30),
 //          --catalog <s> (wait for ImageCaptureCore's catalog, default 15), --backups <dir> (default ./backups)
@@ -45,7 +47,7 @@ enum CLI {
             var first = true
             let valued: Set<String> = [
                 "--slot", "--seconds", "--name", "--timeout", "--backups", "--recipe", "--catalog", "--profile", "--only", "--out",
-                "--record", "--backup",
+                "--record", "--backup", "--kept",
             ]
             while let a = it.next() {
                 if valued.contains(a) {
@@ -101,6 +103,7 @@ enum CLI {
             case "settings-put": try await settingsPut(o)
             case "settings-probe": return try settingsProbe(o)
             case "rename": try await rename(o)
+            case _ where SetCLI.commands.contains(o.command): return try await SetCLI.run(args)          // SetCommands.swift
             case "check": return try await check(o) ? 0 : 3
             case "map-codes": try await MapCodesCLI.run(args)                                   // MapCodesCommands.swift
             case "ble-scan": try await bleScan(o)
@@ -111,6 +114,7 @@ enum CLI {
             case _ where LiveCLI.commands.contains(o.command): try await LiveCLI.run(args)       // LiveCommands.swift
             case _ where BLETrialCLI.commands.contains(o.command): return try await BLETrialCLI.run(args) // BLETrialCommands.swift
             case _ where QualifyCLI.commands.contains(o.command): return try await QualifyCLI.run(args)   // QualifyCommands.swift
+            case _ where LookCountsCLI.commands.contains(o.command): return try LookCountsCLI.run(args)   // LookCountsCommands.swift
             case "help", "-h", "--help":
                 print(usage)
             default:
@@ -131,7 +135,7 @@ enum CLI {
     static let usage = """
         fuji <command> [options]
           info [--json]              model, firmware, USB mode, slot editing yes/no
-          show [--json]              print C1-C7
+          show [--json]              print C1-C7, each with the image quality it stores (says so when slots differ)
           diff [fileA] [fileB] [--json]
                                      diff C1-C7 across banks, live camera vs. JSON, or two JSON files offline
           backup [file]              save C1-C7 as JSON (default backups/slots-<stamp>.json)
@@ -139,6 +143,9 @@ enum CLI {
           write-test [--slot 7] [--recipe look.json]
                                      back up C1–C7, write a test look into C7, read it back
           load <plan.json>           back up C1–C7, then write the plan's looks into C1… in one session
+          set --slot N key=value [key=value …] [--dry-run] [--rehearse]
+                                     back up C1–C7, change only these settings of C<N> (recipe keys, e.g.
+                                     white_balance=Auto), read back, print before → after and the undo (set --help)
           restore <file> [--slot N]  put a slot backup back
           settings-get [file]        download the whole-camera settings file (FUJIFILMX-BACKUP)
           settings-put <file> --i-understand-this-overwrites-every-setting   [--dry-run: show, send nothing]
@@ -168,6 +175,9 @@ enum CLI {
           settings-probe <file.dat> [more.dat …] [--json] [--include-slot-names]
                                      OFFLINE, read-only: size, header, payload, checksum K, and whether seven records
                                      from the end have names at +0x1E5. For files FujiKit hasn't mapped; never patches
+          look-counts <folder> [--kept <folder-or-list>] [--json]
+                                     OFFLINE, read-only: frames shot per film simulation in a folder of camera files,
+                                     overall and per day, and kept/shot with --kept (look-counts --help)
           qualify-usb \(USBQualification.flag) [--recipe look.json] [--backup f.json] [--out record.json]
           qualify-usb --restart-check --record record.json --backup f.json [\(USBQualification.flag)]
                                      the full USB write bar on C7 for firmware without verified writes (qualify-usb --help)
@@ -290,15 +300,12 @@ enum CLI {
             return b
         }
         if asJSON {
-            printJSON(CameraShowPayload(
-                model: backup.model,
-                firmware: backup.firmware,
-                at: backup.at,
-                slots: backup.slots.map(SlotFields.init(snapshot:))
-            ))
+            printJSON(CameraShowPayload(backup))
             return
         }
-        for s in backup.slots { print(s.line) }
+        for s in backup.slots { print(s.showLine) }
+        // Image quality and size are stored per slot and never written by fuji: say so when the slots disagree.
+        SlotImageQuality.notes(backup.slots).forEach { print($0) }
         if o.command == "backup" {
             let path = try save(backup, to: o.positional.first, o)
             print("saved \(path)")

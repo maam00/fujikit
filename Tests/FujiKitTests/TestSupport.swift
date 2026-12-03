@@ -112,6 +112,8 @@ actor FakePTPCamera: PTPTransport {
     var eventLog: EventLog?
     /// After an accepted write to the key, also store these (e.g. a film-sim change resetting another live value).
     var writeSideEffects: [UInt16: [UInt16: Data]] = [:]
+    /// After an accepted write to the key, also store these into ANOTHER slot (a fault: a write must never do this).
+    var otherSlotSideEffects: [UInt16: [Int: [UInt16: Data]]] = [:]
 
     init() {
         for slot in 1...7 {
@@ -197,6 +199,9 @@ actor FakePTPCamera: PTPTransport {
             }
             store(id, bytes)
             for (k, v) in writeSideEffects[id] ?? [:] { store(k, v) }
+            for (slot, props) in otherSlotSideEffects[id] ?? [:] {
+                for (k, v) in props { slots[slot, default: [:]][k] = v }
+            }
             return PTPResult(code: PTP.Response.ok)
         case PTP.Op.getObjectInfo:
             return params.first == 0 && !settingsFile.isEmpty

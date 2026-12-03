@@ -25,6 +25,7 @@ For supported user routes, see [Camera Compatibility](COMPATIBILITY.md) and [Saf
 - [7. What is not known](#7-what-is-not-known)
 - [8. Sources](#8-sources)
 - [Appendix A. Response codes seen or relied on](#appendix-a-response-codes-seen-or-relied-on)
+- [Appendix B. Film simulation in a photo's metadata](#appendix-b-film-simulation-in-a-photos-metadata)
 
 ## Provenance
 
@@ -142,8 +143,8 @@ Seven looks written into C1–C7 this way and read back clean: `VERIFIED-HW 2026
 |---|---|---|---|---|---|
 | `D18C` | Edit cursor (slot select) | u16 | 1–7 | Written first, 100 ms settle, then read back; must equal the target before anything else is written | Select and read-back `VERIFIED-HW 2026-10-15`; settle time `CODE`, 100 ms as in `CITED FilmKit (MIT)` |
 | `D18D` | Slot name | PTP string | u8 character count (including the terminating NUL), then UTF-16LE characters | Written right after the select; we cap names at 14 printable ASCII characters | Read back exact `VERIFIED-HW 2026-10-15`; 25-character names on fw 1.32 `CITED ctl0v0/omarchy-fujifilm-recipes (MIT)` |
-| `D18E` | Image size | u16 | `7` = L 3:2 | Never written | Reads `7` on all seven slots `VERIFIED-HW 2026-10-09`; value table `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` |
-| `D18F` | Image quality | u16 | `4` RAW+FINE, `5` RAW+NORMAL | Never written | Both values `VERIFIED-HW 2026-10-13`; other values `HYPOTHESIS` |
+| `D18E` | Image size | u16 | `7` = L 3:2 | Never written; read and shown | Reads `7` on all seven slots `VERIFIED-HW 2026-10-09`; value table `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` |
+| `D18F` | Image quality | u16 | `4` RAW+FINE, `5` RAW+NORMAL | Never written; read and shown | Both values `VERIFIED-HW 2026-10-13`; other values `HYPOTHESIS` |
 | `D190` | Dynamic range | u16 | `100`, `200`, `400` | Written only after `D191` = 0 | `VERIFIED-HW 2026-10-09`. DR Auto reads `0xFFFF` on fw 1.32 `CITED ctl0v0 (MIT)`; writing Auto: unknown |
 | `D191` | D-Range Priority | u16 | `0` Off, `1` Weak, `2` Strong, `0x8000` Auto | **Always written 0** | `0` `VERIFIED-HW 2026-10-15`; other values `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` |
 | `D192` | Film simulation | u16 | 1–20 (section 2.4) | First look property written | All 20 codes written and read back: 7 on `VERIFIED-HW 2026-10-09` (C1–C7), the other 13 on `VERIFIED-HW 2026-10-13` (each to C7, with Reala Ace and Acros+R as controls) |
@@ -166,6 +167,13 @@ Seven looks written into C1–C7 this way and read back clean: `VERIFIED-HW 2026
 | `D1A3` | Lens Modulation Optimizer | u16 | `1` On observed elsewhere | Never written | `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` |
 | `D1A4` | Colour space | u16 | `1` sRGB | Never written | `CITED FilmKit (MIT)` |
 | `D1A5` | **Not slot data.** The live (current) image size | u16 | composite | Never touched as part of a slot | `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` |
+
+**Image quality and size are per slot.** `D18E` and `D18F` belong to the slot block, so one slot can hold
+RAW+NORMAL while the others hold RAW+FINE. Our writer never sends either, so loading a look leaves them as they
+were. `fuji show` prints each slot's image quality and adds one line when the
+slots do not all store the same quality or size (`show --json`: `image_quality`, `image_quality_code`, `image_size`,
+`image_size_code`, and `notes`). Only the codes read on hardware get a name (`4`, `5`; size `7`); any other code is
+printed as its number (`CODE`).
 
 **Cursor behavior.**
 
@@ -224,6 +232,14 @@ What our USB writer sends for one slot (`CODE`, `modules/camera/usb.ts`). This s
 6. Read back every written property and the name. Compare byte for byte, except Grain Off (section 2.7).
 7. Re-read the target slot's full block: properties outside the written set must not have changed.
 8. Re-read every protected slot and compare it with the backup.
+
+**Changing one setting of one slot** (`fuji set`; `CODE`, not yet run on hardware). There is no shorter wire
+sequence for it. The slot is read, the change is applied to the look it holds, and the sequence above is sent again
+with the slot's own name and, for every other property, the value the slot already holds. Before anything is sent the
+planned values are compared with the slot's current bytes: if a property that was not asked for would change
+(D-Range Priority or Smooth Skin on, which the writer forces Off; a value the look schema cannot express), the edit is
+refused. Afterwards every slot is read again: the target must hold the planned values and every other slot must
+equal the backup.
 
 Other working orders exist and are reported to work on their bodies:
 
@@ -1016,6 +1032,7 @@ Open-source projects (license as stated by each project):
 | fuji-cam-wifi-tool | hkr/fuji-cam-wifi-tool | Unlicense | Older Wi-Fi remote protocol |
 | grawji | p5k369/grawji | GPL-3.0 | Camera lock-out while connected |
 | fuji-ptp-notes | Junsudo/fuji-ptp-notes | No license stated | Sticky edit cursor, ImageCaptureCore restrictions |
+| exiftool | exiftool/exiftool (tag documentation only) | Perl license (Artistic or GPL) | Fujifilm maker note layout; FilmMode and Saturation value tables (Appendix B) |
 
 FUJIFILM public documentation: X100VI owner's manual (connection modes, pairing menus), owner's manuals of other
 bodies (slot counts), firmware release notes and download pages (secure-profile changes), software compatibility
@@ -1035,3 +1052,36 @@ charts.
 | `0x201C` | InvalidDevicePropValue | Property exists but the value or a prerequisite is wrong (gating, section 2.6) |
 | `0x201E` | SessionAlreadyOpen | Stale session, typically after the macOS daemon |
 | `0xe00002c5` | IOKit exclusive access (not PTP) | macOS claim refused while `ptpcamerad` holds the camera (`VERIFIED-HW 2026-10-15`) |
+
+## Appendix B. Film simulation in a photo's metadata
+
+Not a camera protocol: what a JPEG or RAF written by the camera records about the film simulation it was shot with.
+`fuji look-counts` reads it to count frames per film simulation (`CODE`: `ExifReader`, `ShotLook`, `LookCounts`;
+exercised against synthetic files only).
+
+| Fact | Detail | Evidence |
+|---|---|---|
+| Where | The Fujifilm maker note: EXIF tag `0x927C` in the Exif IFD of a JPEG, and of the JPEG embedded in a RAF (offset and length as big-endian u32 at 84 and 88 of the RAF header) | `CITED exiftool (Perl license)` |
+| Maker note layout | ASCII `FUJIFILM`, a little-endian u32 offset to its IFD (12), then a little-endian IFD. Offsets inside it count from the start of the note, whatever the byte order of the surrounding TIFF | `CITED exiftool (Perl license)` |
+| FilmMode | Tag `0x1401`, one SHORT: the colour film simulation (table below) | `CITED exiftool (Perl license)` |
+| Saturation | Tag `0x1003`, one SHORT. For a black-and-white simulation it holds the simulation's code (table below); for a colour simulation it holds the colour setting and says nothing about the simulation | `CITED exiftool (Perl license)` |
+| Which tag decides | A black-and-white Saturation code decides. Otherwise FilmMode. Neither present: "not recorded" | `CODE` |
+| Unknown codes | A code in neither table is counted under its number ("film mode code 0xC00"), never mapped to a name | `CODE` |
+| Slot and recipe | Our reader takes no custom slot number and no recipe name from the file; we know of no tag that holds either | `HYPOTHESIS` |
+| How much is read | The first 192 KiB of each file: a RAF header plus the embedded JPEG's EXIF segment (64 KiB at most). Files are opened read-only | `CODE` |
+
+| FilmMode | Simulation | FilmMode | Simulation | Saturation | Simulation | Saturation | Simulation |
+|---|---|---|---|---|---|---|---|
+| `0x000` | Provia | `0x600` | Classic Chrome | `0x300` | Monochrome | `0x500` | Acros |
+| `0x120` | Astia | `0x700` | Eterna | `0x301` | Monochrome+R | `0x501` | Acros+R |
+| `0x200`, `0x400` | Velvia | `0x800` | Classic Neg | `0x302` | Monochrome+Ye | `0x502` | Acros+Ye |
+| `0x500` | Pro Neg Std | `0x900` | Eterna Bleach Bypass | `0x303` | Monochrome+G | `0x503` | Acros+G |
+| `0x501` | Pro Neg Hi | `0xA00` | Nostalgic Neg | `0x310` | Sepia | | |
+| | | `0xB00` | Reala Ace | | | | |
+
+All values `CITED exiftool (Perl license)`. The other FilmMode values in that source (`0x100`, `0x110`, `0x130`,
+`0x300`, and newer ones) have no counterpart in our film simulation list and are counted under their number.
+
+What the counts are not: a frame's film simulation says which look was on the camera, not whether the look suits a
+subject. `fuji look-counts` therefore prints frames shot, and kept/shot when given a kept set, and never a
+percentage; its report carries one line saying so.

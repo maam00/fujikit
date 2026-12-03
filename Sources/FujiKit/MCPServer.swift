@@ -148,7 +148,7 @@ public struct MCPServer: Sendable {
         ),
         MCPToolDefinition(
             name: "fuji_show",
-            description: "Read-only: read all custom slots (C1-C7) from the connected Fujifilm camera and return decoded film simulation, WB, tone, grain, and clarity values as JSON.",
+            description: "Read-only: read all custom slots (C1-C7) from the connected Fujifilm camera and return decoded film simulation, WB, tone, grain, and clarity values as JSON, plus the image quality each slot stores (image_quality, image_quality_code; never written) and a notes line when the slots do not all store the same one.",
             readOnly: true,
             inputSchema: .object([
                 "type": .string("object"),

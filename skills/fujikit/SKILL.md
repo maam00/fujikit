@@ -1,16 +1,16 @@
 ---
 name: fujikit
-description: Inspect, back up, diff, plan, and safely load Fujifilm C1-C7 film-simulation recipes, import photos wirelessly via ReadOnlyPTP, or run in-camera RAW conversion using the `fuji` CLI or `fuji mcp` server.
+description: Inspect, back up, diff, plan, and safely load Fujifilm C1-C7 film-simulation recipes, import photos wirelessly via ReadOnlyPTP, run in-camera RAW conversion, or count frames shot per film simulation in a photo folder, using the `fuji` CLI or `fuji mcp` server.
 ---
 
 # FujiKit Camera Workflow
 
-Use `fuji` (or the `fuji mcp` MCP tools) whenever the user wants to inspect a Fujifilm camera, spot setting drift across `C1`-`C7`, plan film-simulation recipes for a shoot, load recipes into `C1`-`C7`, try a live look, pull photos over Wi-Fi without XApp, or render `.RAF` files on the camera's X-Processor.
+Use `fuji` (or the `fuji mcp` MCP tools) whenever the user wants to inspect a Fujifilm camera, spot setting drift across `C1`-`C7`, plan film-simulation recipes for a shoot, load recipes into `C1`-`C7`, change one setting of one slot, try a live look, pull photos over Wi-Fi without XApp, render `.RAF` files on the camera's X-Processor, or count how many frames in a photo folder were shot with each film simulation.
 
 ## Safety Rules (Always Follow)
 
 1. **Inspect before changing anything:** Run `fuji info --json`, `fuji show --json`, or `fuji diff --json` (or MCP `fuji_info` / `fuji_show` / `fuji_diff`) first so you know what the user already has in `C1`-`C7` and whether their firmware is verified for writes.
-2. **Preview diffs and ask before overwriting slots:** Run `fuji diff plan.json` (or `fuji load plan.json --dry-run`) and confirm which slots the user wants to replace before writing. Never overwrite favorite or protected slots.
+2. **Preview diffs and ask before overwriting slots:** Run `fuji diff plan.json` (or `fuji load plan.json --dry-run`) and confirm which slots the user wants to replace before writing. Never overwrite favorite or protected slots. The same goes for `fuji set`: confirm the slot and the change with the user first.
 3. **Never commit raw `.dat` backups:** Keep backups in `./backups/` (gitignored) or outside repositories because `.dat` files contain camera serial numbers and network credentials.
 4. **Never use experimental Bluetooth restore flags** (`--i-understand-this-is-experimental`) unless the user explicitly asks for an experimental lab test.
 
@@ -58,7 +58,9 @@ Save recipes to a JSON file before running `fuji diff <file.json>` or `fuji load
 ## Common Commands
 
 ```sh
-# Inspect body, firmware, and current C1-C7 banks as JSON
+# Inspect body, firmware, and current C1-C7 banks as JSON. Each slot also carries the image quality it stores
+# (image_quality, image_quality_code); a top-level "notes" line appears when the slots do not all store the same
+# one. fuji never writes image quality or size.
 fuji info --json
 fuji show --json
 
@@ -74,6 +76,14 @@ fuji backup
 fuji load plan.json --dry-run
 fuji load plan.json
 
+# Change one or a few settings of ONE slot and keep the rest of it (same keys and values as the recipe JSON).
+# Backs up C1-C7 first, writes through the same writer as load, reads back, prints before -> after and the
+# undo command. Refuses, with nothing written, if the edit would change anything that wasn't asked for.
+# --dry-run only checks the keys and values (no camera). Quote values with spaces.
+fuji set --slot 1 white_balance=Auto --dry-run
+fuji set --slot 1 white_balance=Auto
+fuji set --slot 3 film_sim="Classic Chrome" wb_shift_r=2 wb_shift_b=-3
+
 # EXPERIMENTAL: try a single look on the live shooting state. look.json must hold ONE recipe object,
 # not an array. Only the film simulation write is hardware-verified on the X100VI; whether live changes
 # get saved into the selected C slot is unknown. Tell the user this and run --dry-run first.
@@ -88,7 +98,17 @@ fuji import-wifi --last 10
 
 # Render a RAF using the camera's real X-Processor (look.json holds ONE recipe object)
 fuji rawconv DSCF0001.RAF --recipe look.json
+
+# Offline, read-only: frames shot per film simulation in a folder of camera files, overall and per shooting day
+# (a RAF+JPG pair is one frame). --kept takes a folder of chosen files or a text/JSON list of file names and
+# prints kept/shot. No camera needed.
+fuji look-counts ~/Pictures/shoot --json
+fuji look-counts ~/Pictures/shoot --kept ~/Pictures/shoot-picks --json
 ```
+
+### Reading look counts honestly
+
+`fuji look-counts` gives counts, not a ranking. Which film simulation was on the camera depends on the subject, the place and the day, so kept/shot for one simulation is not a "hit rate" for that look, and a look used on one day or one trip says little. When you report these numbers: always give kept together with shot (never a percentage alone), repeat the report's `note`, and do not call one look better than another on these numbers.
 
 ## MCP Server Mode
 
