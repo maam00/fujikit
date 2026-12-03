@@ -58,7 +58,9 @@ Save recipes to a JSON file before running `fuji diff <file.json>` or `fuji load
 ## Common Commands
 
 ```sh
-# Inspect body, firmware, and current C1-C7 banks as JSON
+# Inspect body, firmware, and current C1-C7 banks as JSON. Each slot also carries the image quality it stores
+# (image_quality, image_quality_code); a top-level "notes" line appears when the slots do not all store the same
+# one. fuji never writes image quality or size.
 fuji info --json
 fuji show --json
 

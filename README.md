@@ -35,7 +35,8 @@ make install
 Plug in your camera over USB with **MENU -> NETWORK/USB SETTING -> CONNECTION MODE -> USB RAW CONV./BACKUP RESTORE**:
 
 ```sh
-# Inspect connected body, firmware, and all C1-C7 slots (read-only, supports --json)
+# Inspect connected body, firmware, and all C1-C7 slots (read-only, supports --json).
+# show also prints the image quality each slot stores (RAW+FINE, RAW+NORMAL) and says so when the slots differ
 fuji info
 fuji show
 fuji show --json

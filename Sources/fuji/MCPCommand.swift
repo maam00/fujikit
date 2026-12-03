@@ -55,6 +55,17 @@ struct CameraShowPayload: Codable, Sendable {
     let firmware: String?
     let at: String
     let slots: [SlotFields]
+    /// Plain lines about the slots as a set (image quality or size not the same in every slot). Left out when empty.
+    let notes: [String]?
+
+    init(_ backup: SlotBackup) {
+        model = backup.model
+        firmware = backup.firmware
+        at = backup.at
+        slots = backup.slots.map(SlotFields.init(snapshot:))
+        let found = SlotImageQuality.notes(backup.slots)
+        notes = found.isEmpty ? nil : found
+    }
 }
 
 struct LiveMCPExecutor: MCPToolExecutor {
@@ -68,13 +79,7 @@ struct LiveMCPExecutor: MCPToolExecutor {
         case "fuji_show":
             let timeout = Duration.seconds(arguments["timeout_seconds"]?.intValue ?? 15)
             let backup = try await fetchBackup(timeout: timeout)
-            let payload = CameraShowPayload(
-                model: backup.model,
-                firmware: backup.firmware,
-                at: backup.at,
-                slots: backup.slots.map(SlotFields.init(snapshot:))
-            )
-            return try MCPToolResult.json(payload)
+            return try MCPToolResult.json(CameraShowPayload(backup))
 
         case "fuji_diff":
             let fileA = arguments["file_a"]?.stringValue

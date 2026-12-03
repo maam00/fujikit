@@ -22,9 +22,22 @@ public struct SlotFields: Codable, Equatable, Sendable {
     public let sharpness: Double
     public let noiseReduction: Int
     public let clarity: Double
+    /// What the slot stores for image quality (D18F): "RAW+FINE", "RAW+NORMAL", or "code:N" for a code without a
+    /// hardware-verified name. Read-only: never written, never part of a recipe (nil there), not part of a diff.
+    public let imageQuality: String?
+    /// D18F as the camera reports it.
+    public let imageQualityCode: Int?
+    /// What the slot stores for image size (D18E): "L 3:2" or "code:N". Read-only, as above.
+    public let imageSize: String?
+    /// D18E as the camera reports it.
+    public let imageSizeCode: Int?
 
     enum CodingKeys: String, CodingKey {
         case slot, name, grain, kelvin, highlight, shadow, color, sharpness, clarity
+        case imageQuality = "image_quality"
+        case imageQualityCode = "image_quality_code"
+        case imageSize = "image_size"
+        case imageSizeCode = "image_size_code"
         case filmSim = "film_sim"
         case isMonochrome = "is_monochrome"
         case dynamicRange = "dynamic_range"
@@ -64,6 +77,10 @@ public struct SlotFields: Codable, Equatable, Sendable {
         self.sharpness = v.sharpness
         self.noiseReduction = v.noiseReduction
         self.clarity = v.clarity
+        self.imageQualityCode = snapshot.imageQualityCode
+        self.imageQuality = snapshot.imageQualityCode.map(FujiImageQuality.label)
+        self.imageSizeCode = snapshot.imageSizeCode
+        self.imageSize = snapshot.imageSizeCode.map(FujiImageSize.label)
     }
 
     public init(slot: Int, recipe: Recipe) {
@@ -86,6 +103,10 @@ public struct SlotFields: Codable, Equatable, Sendable {
         self.sharpness = Double(recipe.sharpness)
         self.noiseReduction = recipe.noiseReduction
         self.clarity = Double(recipe.clarity)
+        self.imageQuality = nil
+        self.imageQualityCode = nil
+        self.imageSize = nil
+        self.imageSizeCode = nil
     }
 
     /// Ordered key/value pairs for comparison and display.

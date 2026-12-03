@@ -2,7 +2,7 @@
 // USB goes through ImageCaptureCore (ptpcamerad), so there is no `killall ptpcamerad` dance like the libusb tools.
 //
 //   fuji info                      model, firmware, USB mode, whether slot editing is available
-//   fuji show                      print what's in C1–C7
+//   fuji show                      print what's in C1–C7, with each slot's stored image quality
 //   fuji backup [file]             save C1–C7 (same JSON as `npm run cam backup`) — do this before any write
 //   fuji write-test [--slot 7] [--recipe look.json]
 //                                        back up C1–C7, then write one harmless test look into C7 and read it back
@@ -131,7 +131,7 @@ enum CLI {
     static let usage = """
         fuji <command> [options]
           info [--json]              model, firmware, USB mode, slot editing yes/no
-          show [--json]              print C1-C7
+          show [--json]              print C1-C7, each with the image quality it stores (says so when slots differ)
           diff [fileA] [fileB] [--json]
                                      diff C1-C7 across banks, live camera vs. JSON, or two JSON files offline
           backup [file]              save C1-C7 as JSON (default backups/slots-<stamp>.json)
@@ -290,15 +290,12 @@ enum CLI {
             return b
         }
         if asJSON {
-            printJSON(CameraShowPayload(
-                model: backup.model,
-                firmware: backup.firmware,
-                at: backup.at,
-                slots: backup.slots.map(SlotFields.init(snapshot:))
-            ))
+            printJSON(CameraShowPayload(backup))
             return
         }
-        for s in backup.slots { print(s.line) }
+        for s in backup.slots { print(s.showLine) }
+        // Image quality and size are stored per slot and never written by fuji: say so when the slots disagree.
+        SlotImageQuality.notes(backup.slots).forEach { print($0) }
         if o.command == "backup" {
             let path = try save(backup, to: o.positional.first, o)
             print("saved \(path)")

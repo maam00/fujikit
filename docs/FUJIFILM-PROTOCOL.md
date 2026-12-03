@@ -142,8 +142,8 @@ Seven looks written into C1–C7 this way and read back clean: `VERIFIED-HW 2026
 |---|---|---|---|---|---|
 | `D18C` | Edit cursor (slot select) | u16 | 1–7 | Written first, 100 ms settle, then read back; must equal the target before anything else is written | Select and read-back `VERIFIED-HW 2026-10-15`; settle time `CODE`, 100 ms as in `CITED FilmKit (MIT)` |
 | `D18D` | Slot name | PTP string | u8 character count (including the terminating NUL), then UTF-16LE characters | Written right after the select; we cap names at 14 printable ASCII characters | Read back exact `VERIFIED-HW 2026-10-15`; 25-character names on fw 1.32 `CITED ctl0v0/omarchy-fujifilm-recipes (MIT)` |
-| `D18E` | Image size | u16 | `7` = L 3:2 | Never written | Reads `7` on all seven slots `VERIFIED-HW 2026-10-09`; value table `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` |
-| `D18F` | Image quality | u16 | `4` RAW+FINE, `5` RAW+NORMAL | Never written | Both values `VERIFIED-HW 2026-10-13`; other values `HYPOTHESIS` |
+| `D18E` | Image size | u16 | `7` = L 3:2 | Never written; read and shown | Reads `7` on all seven slots `VERIFIED-HW 2026-10-09`; value table `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` |
+| `D18F` | Image quality | u16 | `4` RAW+FINE, `5` RAW+NORMAL | Never written; read and shown | Both values `VERIFIED-HW 2026-10-13`; other values `HYPOTHESIS` |
 | `D190` | Dynamic range | u16 | `100`, `200`, `400` | Written only after `D191` = 0 | `VERIFIED-HW 2026-10-09`. DR Auto reads `0xFFFF` on fw 1.32 `CITED ctl0v0 (MIT)`; writing Auto: unknown |
 | `D191` | D-Range Priority | u16 | `0` Off, `1` Weak, `2` Strong, `0x8000` Auto | **Always written 0** | `0` `VERIFIED-HW 2026-10-15`; other values `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` |
 | `D192` | Film simulation | u16 | 1–20 (section 2.4) | First look property written | All 20 codes written and read back: 7 on `VERIFIED-HW 2026-10-09` (C1–C7), the other 13 on `VERIFIED-HW 2026-10-13` (each to C7, with Reala Ace and Acros+R as controls) |
@@ -166,6 +166,13 @@ Seven looks written into C1–C7 this way and read back clean: `VERIFIED-HW 2026
 | `D1A3` | Lens Modulation Optimizer | u16 | `1` On observed elsewhere | Never written | `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` |
 | `D1A4` | Colour space | u16 | `1` sRGB | Never written | `CITED FilmKit (MIT)` |
 | `D1A5` | **Not slot data.** The live (current) image size | u16 | composite | Never touched as part of a slot | `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` |
+
+**Image quality and size are per slot.** `D18E` and `D18F` belong to the slot block, so one slot can hold
+RAW+NORMAL while the others hold RAW+FINE. Our writer never sends either, so loading a look leaves them as they
+were. `fuji show` prints each slot's image quality and adds one line when the
+slots do not all store the same quality or size (`show --json`: `image_quality`, `image_quality_code`, `image_size`,
+`image_size_code`, and `notes`). Only the codes read on hardware get a name (`4`, `5`; size `7`); any other code is
+printed as its number (`CODE`).
 
 **Cursor behavior.**
 
