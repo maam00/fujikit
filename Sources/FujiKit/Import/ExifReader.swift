@@ -252,7 +252,13 @@ public enum SyntheticJPEG {
         p16(0x0201); p16(4); p32(1); p32(thumbAt)
         p16(0x0202); p16(4); p32(1); p32(thumb.count)
         p32(0)
-        t += makeB + modelB + dtoB + (offB ?? []) + thumb + (note ?? [])
+        // One append per part: a single chained `+` over optionals is slow for the type checker.
+        t += makeB
+        t += modelB
+        t += dtoB
+        if let offB { t += offB }
+        t += thumb
+        if let note { t += note }
         // --- JPEG ---
         var j: [UInt8] = [0xFF, 0xD8, 0xFF, 0xE1]
         let app1Len = 2 + 6 + t.count

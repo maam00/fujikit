@@ -143,7 +143,7 @@ enum CLI {
           write-test [--slot 7] [--recipe look.json]
                                      back up C1–C7, write a test look into C7, read it back
           load <plan.json>           back up C1–C7, then write the plan's looks into C1… in one session
-          set --slot N key=value [key=value …] [--dry-run]
+          set --slot N key=value [key=value …] [--dry-run] [--rehearse]
                                      back up C1–C7, change only these settings of C<N> (recipe keys, e.g.
                                      white_balance=Auto), read back, print before → after and the undo (set --help)
           restore <file> [--slot N]  put a slot backup back
