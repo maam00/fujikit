@@ -232,6 +232,14 @@ What our USB writer sends for one slot (`CODE`, `modules/camera/usb.ts`). This s
 7. Re-read the target slot's full block: properties outside the written set must not have changed.
 8. Re-read every protected slot and compare it with the backup.
 
+**Changing one setting of one slot** (`fuji set`; `CODE`, not yet run on hardware). There is no shorter wire
+sequence for it. The slot is read, the change is applied to the look it holds, and the sequence above is sent again
+with the slot's own name and, for every other property, the value the slot already holds. Before anything is sent the
+planned values are compared with the slot's current bytes: if a property that was not asked for would change
+(D-Range Priority or Smooth Skin on, which the writer forces Off; a value the look schema cannot express), the edit is
+refused. Afterwards every slot is read again: the target must hold the planned values and every other slot must
+equal the backup.
+
 Other working orders exist and are reported to work on their bodies:
 
 - name last (`CITED fujifilm-ptp-recipes (CC BY 4.0 docs)`, X-H2);

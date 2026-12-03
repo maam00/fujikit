@@ -10,7 +10,7 @@ Use `fuji` (or the `fuji mcp` MCP tools) whenever the user wants to inspect a Fu
 ## Safety Rules (Always Follow)
 
 1. **Inspect before changing anything:** Run `fuji info --json`, `fuji show --json`, or `fuji diff --json` (or MCP `fuji_info` / `fuji_show` / `fuji_diff`) first so you know what the user already has in `C1`-`C7` and whether their firmware is verified for writes.
-2. **Preview diffs and ask before overwriting slots:** Run `fuji diff plan.json` (or `fuji load plan.json --dry-run`) and confirm which slots the user wants to replace before writing. Never overwrite favorite or protected slots.
+2. **Preview diffs and ask before overwriting slots:** Run `fuji diff plan.json` (or `fuji load plan.json --dry-run`) and confirm which slots the user wants to replace before writing. Never overwrite favorite or protected slots. The same goes for `fuji set`: confirm the slot and the change with the user first.
 3. **Never commit raw `.dat` backups:** Keep backups in `./backups/` (gitignored) or outside repositories because `.dat` files contain camera serial numbers and network credentials.
 4. **Never use experimental Bluetooth restore flags** (`--i-understand-this-is-experimental`) unless the user explicitly asks for an experimental lab test.
 
@@ -75,6 +75,14 @@ fuji backup
 # Preview and load recipes into C1-CN (backs up first, verifies readback)
 fuji load plan.json --dry-run
 fuji load plan.json
+
+# Change one or a few settings of ONE slot and keep the rest of it (same keys and values as the recipe JSON).
+# Backs up C1-C7 first, writes through the same writer as load, reads back, prints before -> after and the
+# undo command. Refuses, with nothing written, if the edit would change anything that wasn't asked for.
+# --dry-run only checks the keys and values (no camera). Quote values with spaces.
+fuji set --slot 1 white_balance=Auto --dry-run
+fuji set --slot 1 white_balance=Auto
+fuji set --slot 3 film_sim="Classic Chrome" wb_shift_r=2 wb_shift_b=-3
 
 # EXPERIMENTAL: try a single look on the live shooting state. look.json must hold ONE recipe object,
 # not an array. Only the film simulation write is hardware-verified on the X100VI; whether live changes

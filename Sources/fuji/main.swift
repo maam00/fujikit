@@ -6,6 +6,7 @@
 //   fuji backup [file]             save C1–C7 (same JSON as `npm run cam backup`) — do this before any write
 //   fuji write-test [--slot 7] [--recipe look.json]
 //                                        back up C1–C7, then write one harmless test look into C7 and read it back
+//   fuji set --slot N key=value …  back up C1–C7, change only those settings of one slot, read back (SetCommands.swift)
 //   fuji restore <file> [--slot N] put a slot backup back (all slots in the file, or just N)
 //   fuji settings-get [file]       download the whole-camera settings file (FUJIFILMX-BACKUP, ~33 KB)
 //   fuji settings-put <file> --i-understand-this-overwrites-every-setting   (--dry-run: show what it would send)
@@ -23,7 +24,7 @@
 //   fuji settings-patch <in.dat> --out <out.dat> --slot N --name "X"      OFFLINE settings-file edit + checksum
 //   fuji settings-probe <file.dat> [more.dat …] [--json]   OFFLINE, read-only: structure of any settings file
 //   fuji qualify-usb --qualify-unverified-firmware          the full USB write bar on C7 for new firmware (QualifyCommands.swift)
-// Slot writes (write-test, load, restore, rename, map-codes) need firmware with verified USB writes
+// Slot writes (write-test, load, set, restore, rename, map-codes) need firmware with verified USB writes
 // (CameraCompatibility.usbVerifiedFirmware); other firmware of a known body is read-only until qualified.
 // Options: --verbose (log every PTP transaction / BLE step), --timeout <s> (wait for the camera, default 30),
 //          --catalog <s> (wait for ImageCaptureCore's catalog, default 15), --backups <dir> (default ./backups)
@@ -101,6 +102,7 @@ enum CLI {
             case "settings-put": try await settingsPut(o)
             case "settings-probe": return try settingsProbe(o)
             case "rename": try await rename(o)
+            case _ where SetCLI.commands.contains(o.command): return try await SetCLI.run(args)          // SetCommands.swift
             case "check": return try await check(o) ? 0 : 3
             case "map-codes": try await MapCodesCLI.run(args)                                   // MapCodesCommands.swift
             case "ble-scan": try await bleScan(o)
@@ -139,6 +141,9 @@ enum CLI {
           write-test [--slot 7] [--recipe look.json]
                                      back up C1–C7, write a test look into C7, read it back
           load <plan.json>           back up C1–C7, then write the plan's looks into C1… in one session
+          set --slot N key=value [key=value …] [--dry-run]
+                                     back up C1–C7, change only these settings of C<N> (recipe keys, e.g.
+                                     white_balance=Auto), read back, print before → after and the undo (set --help)
           restore <file> [--slot N]  put a slot backup back
           settings-get [file]        download the whole-camera settings file (FUJIFILMX-BACKUP)
           settings-put <file> --i-understand-this-overwrites-every-setting   [--dry-run: show, send nothing]
