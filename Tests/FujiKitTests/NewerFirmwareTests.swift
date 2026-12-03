@@ -70,8 +70,22 @@ struct NewerFirmwareTests {
     // MARK: USB write gate
 
     @Test func usbSlotWritesNeedVerifiedFirmware() throws {
-        #expect(CameraCompatibility.usbVerifiedFirmware == ["X100VI": ["1.10", "1.31"]])
+        #expect(CameraCompatibility.usbVerifiedFirmware == ["X100VI": ["1.10", "1.31"], "X-E5": ["1.12"]])
         #expect(CameraCompatibility.usbWriteStatus(model: "FUJIFILM X100VI", firmware: "Ver1.10") == .verified)
+        // X-E5: 1.12 only (#14, a native qualify-usb --full record with the restart check). Other X-E5 firmware stays read-only.
+        // Every spelling the camera, a record or a user might use reaches the same entry (the key has a hyphen).
+        for spelling in ["X-E5", "FUJIFILM X-E5", "XE5", "x-e5"] {
+            #expect(CameraCompatibility.usbWriteStatus(model: spelling, firmware: "Ver1.12") == .verified, "\(spelling)")
+        }
+        #expect(CameraCompatibility.verifiedFirmware(model: "FUJIFILM X100VI") == ["1.10", "1.31"])
+        #expect(try CameraCompatibility.requireUSBWrite(model: "X-E5", firmware: "1.12") == .verified)
+        for firmware in ["1.11", "1.13", "2.00", "1.12.1", ""] {
+            #expect(CameraCompatibility.usbWriteStatus(model: "X-E5", firmware: firmware) == .readOnly, "X-E5 \(firmware)")
+        }
+        let xe5 = #expect(throws: CameraError.self) { try CameraCompatibility.requireUSBWrite(model: "X-E5", firmware: "1.13") }
+        #expect(xe5?.reason.contains("(writes verified on 1.12)") == true)
+        // An X-E5 record must not leak to its predecessor: the X-E4 is still not even qualifiable.
+        #expect(CameraCompatibility.usbWriteStatus(model: "X-E4", firmware: "1.12") == .unsupported)
         #expect(CameraCompatibility.usbWriteStatus(model: "X100VI", firmware: "Ver1.31") == .verified)
         #expect(try CameraCompatibility.requireUSBWrite(model: "X100VI", firmware: "1.31") == .verified)
         for firmware in ["1.11", "1.30", "1.32", "Ver1.32", "1.10.1", "1.31.1", ""] {

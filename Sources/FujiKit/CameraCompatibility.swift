@@ -56,7 +56,14 @@ public enum CameraCompatibility {
 
     /// Firmware with verified USB slot writes, per model key (`modelKey`). Adding a firmware here is a reviewed change
     /// after a native `fuji qualify-usb` record (docs/COMPATIBILITY.md), never automatic.
-    public static let usbVerifiedFirmware: [String: Set<String>] = ["X100VI": ["1.10", "1.31"]]
+    public static let usbVerifiedFirmware: [String: Set<String>] = ["X100VI": ["1.10", "1.31"], "X-E5": ["1.12"]]
+
+    /// The verified firmware for a model, matched through `modelKey` on both sides: "X-E5" is keyed as written but
+    /// arrives as "FUJIFILM X-E5" or "XE5", so a direct lookup with `modelKey(model)` would never find it.
+    public static func verifiedFirmware(model: String?) -> Set<String> {
+        let key = modelKey(model)
+        return usbVerifiedFirmware.first { modelKey($0.key) == key }?.value ?? []
+    }
 
     /// Bodies `fuji qualify-usb` may run on: the X100VI and the other X-Processor 5 bodies, which share its look
     /// settings. This opens the qualification bar only (backup, test look into C7, readback, exact restore); every
@@ -91,7 +98,7 @@ public enum CameraCompatibility {
     }
 
     public static func usbWriteStatus(model: String?, firmware: String?) -> USBWriteStatus {
-        if let firmware = BLESlotWriter.normalizeFirmware(firmware), usbVerifiedFirmware[modelKey(model)]?.contains(firmware) == true {
+        if let firmware = BLESlotWriter.normalizeFirmware(firmware), verifiedFirmware(model: model).contains(firmware) {
             return .verified
         }
         return canQualify(model: model) ? .readOnly : .unsupported
@@ -119,7 +126,8 @@ public enum CameraCompatibility {
                 + "Nothing was written. Reads and backups work: send a read-only report with fuji info --json (docs/COMPATIBILITY.md).")
         case .readOnly:
             guard qualifying else {
-                let verified = usbVerifiedFirmware[modelKey(model)]?.sorted().joined(separator: ", ") ?? "none"
+                let list = verifiedFirmware(model: model).sorted()
+                let verified = list.isEmpty ? "none" : list.joined(separator: ", ")
                 throw CameraError.invalid("\(name) \(readOnlyNotice(firmware: firmware)) (writes verified on \(verified)). "
                     + "Nothing was written. To qualify this firmware: fuji qualify-usb \(USBQualification.flag) (docs/COMPATIBILITY.md).")
             }

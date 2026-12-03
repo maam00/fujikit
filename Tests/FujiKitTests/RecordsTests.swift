@@ -40,6 +40,8 @@ struct RecordsTests {
             #expect(r["schema_version"] as? String == USBQualification.schema && r["transport"] as? String == "usb", "\(name)")
             #expect(r["supervised"] as? Bool == true && r["backup_before_write"] as? Bool == true, "\(name)")
             #expect(Self.checksPassed(r), "\(name): all four checks must have passed")
+            // Through the real gate, spelled as the record spells it: a table entry the gate can't reach is no verification.
+            #expect(CameraCompatibility.usbWriteStatus(model: model, firmware: firmware) == .verified, "\(name)")
             fromRecords[CameraCompatibility.modelKey(model), default: []].insert(firmware)
         }
         var fromCode: [String: Set<String>] = [:]
