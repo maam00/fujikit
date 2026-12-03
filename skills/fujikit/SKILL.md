@@ -1,11 +1,11 @@
 ---
 name: fujikit
-description: Inspect, back up, diff, plan, and safely load Fujifilm C1-C7 film-simulation recipes, import photos wirelessly via ReadOnlyPTP, or run in-camera RAW conversion using the `fuji` CLI or `fuji mcp` server.
+description: Inspect, back up, diff, plan, and safely load Fujifilm C1-C7 film-simulation recipes, import photos wirelessly via ReadOnlyPTP, run in-camera RAW conversion, or count frames shot per film simulation in a photo folder, using the `fuji` CLI or `fuji mcp` server.
 ---
 
 # FujiKit Camera Workflow
 
-Use `fuji` (or the `fuji mcp` MCP tools) whenever the user wants to inspect a Fujifilm camera, spot setting drift across `C1`-`C7`, plan film-simulation recipes for a shoot, load recipes into `C1`-`C7`, try a live look, pull photos over Wi-Fi without XApp, or render `.RAF` files on the camera's X-Processor.
+Use `fuji` (or the `fuji mcp` MCP tools) whenever the user wants to inspect a Fujifilm camera, spot setting drift across `C1`-`C7`, plan film-simulation recipes for a shoot, load recipes into `C1`-`C7`, change one setting of one slot, try a live look, pull photos over Wi-Fi without XApp, render `.RAF` files on the camera's X-Processor, or count how many frames in a photo folder were shot with each film simulation.
 
 ## Safety Rules (Always Follow)
 
@@ -98,7 +98,17 @@ fuji import-wifi --last 10
 
 # Render a RAF using the camera's real X-Processor (look.json holds ONE recipe object)
 fuji rawconv DSCF0001.RAF --recipe look.json
+
+# Offline, read-only: frames shot per film simulation in a folder of camera files, overall and per shooting day
+# (a RAF+JPG pair is one frame). --kept takes a folder of chosen files or a text/JSON list of file names and
+# prints kept/shot. No camera needed.
+fuji look-counts ~/Pictures/shoot --json
+fuji look-counts ~/Pictures/shoot --kept ~/Pictures/shoot-picks --json
 ```
+
+### Reading look counts honestly
+
+`fuji look-counts` gives counts, not a ranking. Which film simulation was on the camera depends on the subject, the place and the day, so kept/shot for one simulation is not a "hit rate" for that look, and a look used on one day or one trip says little. When you report these numbers: always give kept together with shot (never a percentage alone), repeat the report's `note`, and do not call one look better than another on these numbers.
 
 ## MCP Server Mode
 

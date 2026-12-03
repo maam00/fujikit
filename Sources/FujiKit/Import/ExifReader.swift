@@ -1,11 +1,15 @@
-// Just enough EXIF to date and identify a Fujifilm file: Make, Model, DateTimeOriginal (+ offset), and the
-// embedded thumbnail. Works on a truncated head (the first 64 KB of a JPEG), on a whole JPEG, and on a RAF
+// Just enough EXIF to date and identify a Fujifilm file: Make, Model, DateTimeOriginal (+ offset), the
+// embedded thumbnail, and the film simulation the frame was shot with (two values from the Fujifilm maker note).
+// Works on a truncated head (the first 64 KB of a JPEG), on a whole JPEG, and on a RAF
 // (whose header points at an embedded JPEG). Pure Swift, bounds-checked, no ImageIO, so it runs anywhere.
 //
 // Layouts: JPEG markers and the "Exif\0\0" APP1 (EXIF 2.32 §4.5.4 / §4.6), TIFF IFDs (TIFF 6.0 §2). The JPEG walk is
 // the same shape as fuji-bridge's `Exif.orientation` (FujiBridge/Bytes.swift, MIT, Copyright (c) 2026 Thomas
 // Marchand). RAF header: "FUJIFILMCCD-RAW " magic, embedded JPEG offset/length as big-endian u32 at 84/88 (the layout
 // dcraw, LibRaw and exiftool document for Fujifilm RAF).
+// Fujifilm maker note (EXIF tag 0x927C): "FUJIFILM", a little-endian u32 offset to its IFD, then a little-endian IFD
+// whose offsets count from the start of the note, whatever the byte order of the surrounding TIFF (the layout
+// exiftool's FujiFilm tag documentation and LibRaw describe). Only FilmMode (0x1401) and Saturation (0x1003) are read.
 import Foundation
 
 public struct ExifInfo: Sendable, Equatable {
@@ -19,6 +23,11 @@ public struct ExifInfo: Sendable, Equatable {
     public var dateTime: String?
     /// IFD1 JPEG thumbnail (0x0201/0x0202), when the bytes are inside the data we were given.
     public var thumbnail: Data?
+    /// Fujifilm maker note FilmMode (0x1401): the colour film simulation's code. Nil when the note or the tag is absent
+    /// (black-and-white simulations are recorded in `fujiSaturation` instead).
+    public var fujiFilmMode: Int?
+    /// Fujifilm maker note Saturation (0x1003): the colour setting, or the black-and-white simulation's code.
+    public var fujiSaturation: Int?
 
     public var captured: CaptureTime? {
         if let d = dateTimeOriginal, let t = CaptureTime.parseEXIF(d, offset: offsetTimeOriginal) { return t }
@@ -144,6 +153,13 @@ public enum ExifReader {
                 case 0x9003: info.dateTimeOriginal = string(e)
                 case 0x9004: digitized = string(e)
                 case 0x9011: info.offsetTimeOriginal = string(e)
+                case 0x927C:
+                    // MakerNote: UNDEFINED bytes at an offset from the TIFF header.
+                    if e.count >= 12, let off = u32(e.valueAt) {
+                        let note = fujifilmMakerNote(b, at: base + off, end: min(end, base + off + e.count))
+                        info.fujiFilmMode = note.filmMode
+                        info.fujiSaturation = note.saturation
+                    }
                 default: break
                 }
             }
@@ -163,6 +179,27 @@ public enum ExifReader {
         return empty ? nil : info
     }
 
+    /// FilmMode (0x1401) and Saturation (0x1003) from a Fujifilm maker note that starts at `at`. Both are single
+    /// SHORT values held in the entry itself. Anything that isn't a well-formed Fujifilm note gives (nil, nil).
+    static func fujifilmMakerNote(_ b: [UInt8], at: Int, end: Int) -> (filmMode: Int?, saturation: Int?) {
+        guard at >= 0, end <= b.count, at + 12 <= end, b[at..<(at + 8)].elementsEqual(Array("FUJIFILM".utf8)) else { return (nil, nil) }
+        func le16(_ o: Int) -> Int? { o >= at && o + 2 <= end ? Int(b[o]) | Int(b[o + 1]) << 8 : nil }
+        func le32(_ o: Int) -> Int? {
+            guard let lo = le16(o), let hi = le16(o + 2) else { return nil }
+            return lo | hi << 16
+        }
+        guard let ifdOffset = le32(at + 8), ifdOffset >= 12, let n = le16(at + ifdOffset), n < 1000 else { return (nil, nil) }
+        var filmMode: Int?, saturation: Int?
+        for k in 0..<n {
+            let e = at + ifdOffset + 2 + k * 12
+            guard let tag = le16(e), let type = le16(e + 2), let count = le32(e + 4) else { break }
+            guard type == 3, count == 1, let value = le16(e + 8) else { continue }
+            if tag == 0x1401 { filmMode = value }
+            if tag == 0x1003 { saturation = value }
+        }
+        return (filmMode, saturation)
+    }
+
     static func be32(_ b: [UInt8], _ o: Int) -> UInt32 {
         UInt32(b[o]) << 24 | UInt32(b[o + 1]) << 16 | UInt32(b[o + 2]) << 8 | UInt32(b[o + 3])
     }
@@ -173,8 +210,10 @@ public enum ExifReader {
 /// serves these and the tests parse them; the byte layout follows EXIF 2.32 §4.6 (big-endian "MM" TIFF here, the
 /// byte order Fujifilm bodies write).
 public enum SyntheticJPEG {
+    /// `filmMode` / `saturation` add a Fujifilm maker note holding those two values (see `ExifReader`).
     public static func make(make: String = "FUJIFILM", model: String = "X100VI", dateTimeOriginal: String,
-                            offset: String? = nil, payloadBytes: Int = 4096, seed: UInt8 = 0) -> Data {
+                            offset: String? = nil, payloadBytes: Int = 4096, seed: UInt8 = 0,
+                            filmMode: Int? = nil, saturation: Int? = nil) -> Data {
         // --- TIFF (big-endian) ---
         var t = [UInt8]()
         func p16(_ v: Int) { t += [UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF)] }
@@ -186,7 +225,8 @@ public enum SyntheticJPEG {
         let ifd0At = 8
         let ifd0Size = 2 + 3 * 12 + 4
         let exifAt = ifd0At + ifd0Size
-        let exifCount = offB == nil ? 1 : 2
+        let note = makerNote(filmMode: filmMode, saturation: saturation)
+        let exifCount = (offB == nil ? 1 : 2) + (note == nil ? 0 : 1)
         let exifSize = 2 + exifCount * 12 + 4
         let ifd1At = exifAt + exifSize
         let ifd1Size = 2 + 2 * 12 + 4
@@ -195,7 +235,8 @@ public enum SyntheticJPEG {
         let modelAt = dataAt; dataAt += modelB.count
         let dtoAt = dataAt; dataAt += dtoB.count
         let offAt = dataAt; dataAt += offB?.count ?? 0
-        let thumbAt = dataAt
+        let thumbAt = dataAt; dataAt += thumb.count
+        let noteAt = dataAt
         t += [0x4D, 0x4D]; p16(42); p32(ifd0At)
         p16(3)
         p16(0x010F); p16(2); p32(makeB.count); p32(makeAt)
@@ -205,12 +246,13 @@ public enum SyntheticJPEG {
         p16(exifCount)
         p16(0x9003); p16(2); p32(dtoB.count); p32(dtoAt)
         if let offB { p16(0x9011); p16(2); p32(offB.count); p32(offAt) }
+        if let note { p16(0x927C); p16(7); p32(note.count); p32(noteAt) }
         p32(0)
         p16(2)
         p16(0x0201); p16(4); p32(1); p32(thumbAt)
         p16(0x0202); p16(4); p32(1); p32(thumb.count)
         p32(0)
-        t += makeB + modelB + dtoB + (offB ?? []) + thumb
+        t += makeB + modelB + dtoB + (offB ?? []) + thumb + (note ?? [])
         // --- JPEG ---
         var j: [UInt8] = [0xFF, 0xD8, 0xFF, 0xE1]
         let app1Len = 2 + 6 + t.count
@@ -224,6 +266,17 @@ public enum SyntheticJPEG {
         }
         j += [0xFF, 0xD9]
         return Data(j)
+    }
+
+    /// A Fujifilm maker note with FilmMode and/or Saturation: "FUJIFILM", IFD offset 12, a little-endian IFD.
+    /// Nil when neither value is given.
+    static func makerNote(filmMode: Int?, saturation: Int?) -> [UInt8]? {
+        let entries = [(0x1003, saturation), (0x1401, filmMode)].compactMap { tag, v in v.map { (tag, $0) } }
+        guard !entries.isEmpty else { return nil }
+        func l16(_ v: Int) -> [UInt8] { [UInt8(v & 0xFF), UInt8(v >> 8 & 0xFF)] }
+        var m = Array("FUJIFILM".utf8) + [12, 0, 0, 0] + l16(entries.count)
+        for (tag, value) in entries { m += l16(tag) + l16(3) + [1, 0, 0, 0] + l16(value) + [0, 0] }
+        return m + [0, 0, 0, 0]
     }
 
     /// A minimal RAF: header with the embedded-JPEG pointer at 84/88, then `jpeg`, then filler "CFA" bytes.

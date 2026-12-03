@@ -73,6 +73,12 @@ fuji rawconv DSCF0001.RAF --recipe examples/recipes/street-chrome.json
 
 # Inspect a FUJIFILMX-BACKUP .dat file offline (read-only)
 fuji settings-probe backup.dat
+
+# Count the frames in a folder of camera files per film simulation, overall and per shooting day (offline,
+# read-only; a RAF+JPG pair is one frame). With --kept (a folder of chosen files, or a list of names) every
+# count is printed as kept/shot. Counts, not a verdict on a look: the report says what they do not show.
+fuji look-counts ~/Pictures/shoot
+fuji look-counts ~/Pictures/shoot --kept ~/Pictures/shoot-picks --json
 ```
 
 Run `fuji --help` for all subcommands.
@@ -166,6 +172,7 @@ In Xcode Previews, simulators, and unit tests, swap `CameraLink.usb()` for `Mock
 | **Bluetooth LE** | `FujiBluetoothLink`, `FujiBLEFlows`, basic & 1.30+ secure pairing, settings backup & Wi-Fi wake |
 | **Settings File (`.dat`)** | `FujiSettingsFile`, `SettingsLookPatch`, `RestoreGuard`: parse, probe, and narrow-patch `FUJIFILMX-BACKUP` files with incremental checksum updates |
 | **Wi-Fi & USB Import** | `PhotoImporter`, `FujiPTPIPTransport`, `FujiWifiWake`, `ReadOnlyPTP`, `ExifReader` |
+| **Photo metadata** | `ExifReader`, `ShotLook`, `LookCounts`: the film simulation a frame was shot with, and frames shot (and kept) per simulation |
 | **In-Camera RAW Conv** | `FujiRawConverter`, `D185Profile`: drive Fujifilm's hardware X-Processor over USB |
 | **Safety & Qualification** | `CameraCompatibility`, `USBQualification`, `SlotBackup`, `CameraCheck` |
 

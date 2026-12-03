@@ -24,6 +24,7 @@
 //   fuji settings-patch <in.dat> --out <out.dat> --slot N --name "X"      OFFLINE settings-file edit + checksum
 //   fuji settings-probe <file.dat> [more.dat …] [--json]   OFFLINE, read-only: structure of any settings file
 //   fuji qualify-usb --qualify-unverified-firmware          the full USB write bar on C7 for new firmware (QualifyCommands.swift)
+//   fuji look-counts <folder> [--kept <folder-or-list>] [--json]   OFFLINE, read-only: frames shot (and kept) per film simulation
 // Slot writes (write-test, load, set, restore, rename, map-codes) need firmware with verified USB writes
 // (CameraCompatibility.usbVerifiedFirmware); other firmware of a known body is read-only until qualified.
 // Options: --verbose (log every PTP transaction / BLE step), --timeout <s> (wait for the camera, default 30),
@@ -46,7 +47,7 @@ enum CLI {
             var first = true
             let valued: Set<String> = [
                 "--slot", "--seconds", "--name", "--timeout", "--backups", "--recipe", "--catalog", "--profile", "--only", "--out",
-                "--record", "--backup",
+                "--record", "--backup", "--kept",
             ]
             while let a = it.next() {
                 if valued.contains(a) {
@@ -113,6 +114,7 @@ enum CLI {
             case _ where LiveCLI.commands.contains(o.command): try await LiveCLI.run(args)       // LiveCommands.swift
             case _ where BLETrialCLI.commands.contains(o.command): return try await BLETrialCLI.run(args) // BLETrialCommands.swift
             case _ where QualifyCLI.commands.contains(o.command): return try await QualifyCLI.run(args)   // QualifyCommands.swift
+            case _ where LookCountsCLI.commands.contains(o.command): return try LookCountsCLI.run(args)   // LookCountsCommands.swift
             case "help", "-h", "--help":
                 print(usage)
             default:
@@ -173,6 +175,9 @@ enum CLI {
           settings-probe <file.dat> [more.dat …] [--json] [--include-slot-names]
                                      OFFLINE, read-only: size, header, payload, checksum K, and whether seven records
                                      from the end have names at +0x1E5. For files FujiKit hasn't mapped; never patches
+          look-counts <folder> [--kept <folder-or-list>] [--json]
+                                     OFFLINE, read-only: frames shot per film simulation in a folder of camera files,
+                                     overall and per day, and kept/shot with --kept (look-counts --help)
           qualify-usb \(USBQualification.flag) [--recipe look.json] [--backup f.json] [--out record.json]
           qualify-usb --restart-check --record record.json --backup f.json [\(USBQualification.flag)]
                                      the full USB write bar on C7 for firmware without verified writes (qualify-usb --help)
