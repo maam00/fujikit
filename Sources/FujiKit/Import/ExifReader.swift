@@ -486,7 +486,13 @@ public enum SyntheticJPEG {
                 data += bytes
             }
         }
-        return Array("FUJIFILM".utf8) + [12, 0, 0, 0] + l16(tags.count) + entries + [0, 0, 0, 0] + data
+        var out = Array("FUJIFILM".utf8)
+        out += [12, 0, 0, 0]
+        out += l16(tags.count)
+        out += entries
+        out += [0, 0, 0, 0]
+        out += data
+        return out
     }
 
     /// A minimal RAF: header with the embedded-JPEG pointer at 84/88, then `jpeg`, then filler "CFA" bytes.
