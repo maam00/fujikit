@@ -162,11 +162,53 @@ public enum SettingsMap {
         var out: [Field] = [
             // Preamble
             f("kelvin", "Kelvin", -0x74, .u16le(unit: "K"), .verifiedHW, xt5: "-0x74", length: 2, ours, confirm: viaUSB),
+            f("is_mode", "IS mode", -0x52, .codes([0: "Continuous", 1: "Shooting only"]), .verifiedHW, xt5: "-0x52",
+              "combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-03): 1 → 0 switched Shooting only to Continuous; uploaded and read back (2026-12-04)",
+              confirm: "confirmed"),
+            f("wrap_focus_point", "Wrap focus point", -0x4E, .codes([0: "Enable", 1: "Disable"]), .verifiedHW,
+              "combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-04): 0 → 1 switched Enable to Disable",
+              confirm: "confirmed"),
+            f("af_illuminator", "AF illuminator", -0x4D, .codes([0: "On", 1: "Off"]), .verifiedHW,
+              "single-slot menu edit on X100VI fw 1.31 (2026-12-03): 1 → 0 turned AF illuminator On",
+              confirm: "confirmed"),
             f("image_quality_raw_mode", "Image quality, RAW-mode companion", -0x4B, .codes([0: "JPEG only", 1: "RAW only", 2: "RAW+JPEG"]),
               .consistent, xt5: "-0x4C",
               "helios pairs image quality with a preamble byte (0 JPEG, 2 RAW+JPEG, 1 RAW). Within the shift window "
                 + "0…+9 this is the only byte that holds 2 on seven RAW+JPEG slots (fw 1.31, 2026-12-03)",
               confirm: "set one slot to FINE (no RAW) in the menu: this byte should go 2 → 0 together with +0x32"),
+            f("focus_check", "Focus check", -0x4A, .codes([0: "On", 1: "Off"]), .verifiedHW,
+              "combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-03): 1 → 0 turned Focus check On",
+              confirm: "confirmed"),
+            f("color_space", "Color space", -0x48, .codes([0: "sRGB", 1: "Adobe RGB"]), .verifiedHW,
+              "combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-03): 1 → 0 switched Adobe RGB to sRGB; uploaded and read back (2026-12-04)",
+              confirm: "confirmed"),
+            f("long_exposure_nr", "Long exposure NR", -0x47, .codes([0: "On", 1: "Off"]), .verifiedHW, xt5: "-0x48",
+              "combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-04): 0 → 1 switched On to Off",
+              confirm: "confirmed"),
+            f("corrected_af_frame", "Corrected AF frame", -0x45, .codes([0: "On", 1: "Off"]), .verifiedHW,
+              "combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-03): 1 → 0 turned Corrected AF frame On",
+              confirm: "confirmed"),
+            f("mf_assist", "MF assist", -0x44, .codes([0: "Off", 1: "Split"]), .verifiedHW,
+              "combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-04): 0 → 1 switched Off to Digital Split Image (other modes untested)",
+              confirm: "confirmed for Off and Split"),
+            f("interlock_mf_assist", "Interlock MF assist & focus ring", -0x3E, .codes([0: "Off", 1: "On"]), .verifiedHW,
+              "combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-04): 0 → 1 turned On",
+              confirm: "confirmed"),
+            f("af_mf", "AF+MF", -0x3A, .codes([0: "Off", 1: "On"]), .verifiedHW, xt5: "-0x41",
+              "single-slot menu edit on X100VI fw 1.31 (2026-12-03): 0 → 1 turned AF+MF On; uploaded and read back (2026-12-04)",
+              confirm: "confirmed"),
+            f("nd_filter", "ND filter", -0x27, .codes([0: "On", 1: "Off"]), .verifiedHW,
+              "combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-03): 1 → 0 turned ND filter On (ND badge shown on shooting screen)",
+              confirm: "confirmed"),
+            f("conversion_lens", "Conversion lens", -0x25, .codes([0: "Off", 1: "Wide"]), .verifiedHW,
+              "combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-04): 0 → 1 switched Off to Wide (Tele code untested)",
+              confirm: "confirmed for Off and Wide"),
+            f("touch_screen_mode", "Touch screen mode", -0x24, .codes([1: "Touch Shooting", 3: "AF"]), .verifiedHW,
+              "combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-03): 1 → 3 switched Touch Shooting to AF; uploaded and read back (2026-12-04; Area/Off codes untested)",
+              confirm: "confirmed for Touch Shooting and AF"),
+            f("operation_sound", "Operation sound (dial click)", -0x22, .codes([1: "On", 2: "Off"]), .verifiedHW,
+              "combinatorial coded-slot menu video audio analysis on X100VI fw 1.31 (2026-12-03): 2 → 1 enabled electronic dial/menu tick on exactly the changed slots",
+              confirm: "confirmed"),
             f("white_balance", "White balance", -0x0F, .codes(wbModes), .verifiedHW, xt5: "-0x18",
               ours + "; Auto, Daylight, Kelvin verified, Auto Ambience Priority and Fluorescent 3 agree with USB read-back (2026-12-03)",
               confirm: viaUSB),
@@ -207,47 +249,76 @@ public enum SettingsMap {
             f("color_chrome_fx_blue", "Color Chrome FX Blue", 0x80, .codes(strength), .verifiedHW, xt5: "+0x68", ours, confirm: viaUSB),
             f("grain_strength", "Grain strength", 0x81, .codes([2: "Off", 1: "Weak", 0: "Strong"]), .verifiedHW, xt5: "+0x69", ours, confirm: viaUSB),
             f("grain_size", "Grain size", 0x82, .codes([0: "Small", 1: "Large"]), .verifiedHW, xt5: "+0x6A", ours, confirm: viaUSB),
-            f("smooth_skin", "Smooth Skin", 0x83, .codes(strength), .hypothesis, xt5: "+0x6B", mid + "; Off everywhere",
-              confirm: "write D198 = Weak into one slot over USB, download, diff: 0 → 1"),
+            f("smooth_skin", "Smooth Skin", 0x83, .codes(strength), .verifiedHW, xt5: "+0x6B",
+              mid + "; combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-04): 0 → 1 switched Off to Weak",
+              confirm: "confirmed for Off and Weak"),
             // Middle block (+0x18): behaviour
-            f("af_mode", "Focus area mode", 0x84, .codes([2: "Single point", 3: "Zone", 0: "Wide/Tracking"]), .hypothesis, xt5: "+0x6C",
-              mid + ", right after smooth skin as on the X-T5; legal values. A preamble byte at -0x4A held 0 on the one slot that "
-                + "read Wide/Tracking and 1 on the others in every capture: possibly a paired flag",
-              confirm: "set SINGLE POINT on one slot in the menu: expect +0x84 → 2 (and watch -0x4A)"),
-            f("af_all", "Focus area mode ALL flag", 0x88, .codes(onOff10), .hypothesis, xt5: "+0x70", mid + "; Off everywhere",
-              confirm: "set ALL on one slot in the menu: expect +0x84 → 0 and +0x88 → 1"),
-            f("sports_finder", "Sports finder mode", 0x9C, .raw, .hypothesis, xt5: "+0x84", mid + "; direction unconfirmed even on the X-T5",
-              confirm: "toggle SPORTS FINDER MODE on one slot in the menu"),
-            f("preshot_es", "Pre-shot ES", 0x9D, .raw, .hypothesis, xt5: "+0x85", mid + "; direction unconfirmed even on the X-T5",
-              confirm: "toggle PRE-SHOT ES on one slot in the menu"),
+            f("af_mode", "Focus area mode", 0x84, .codes([2: "Single point", 3: "Zone", 0: "Wide/Tracking"]), .verifiedHW, xt5: "+0x6C",
+              mid + "; single-slot menu edit on X100VI fw 1.31 (2026-12-03): Zone → Single point moved exactly +0x84 (3 → 2)",
+              confirm: "confirmed"),
+            f("af_all", "Focus area mode ALL flag", 0x88, .codes(onOff10), .verifiedHW, xt5: "+0x70",
+              mid + "; combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-03): 0 → 1 displayed AF MODE ALL",
+              confirm: "confirmed"),
+            f("sports_finder", "Sports finder mode", 0x9C, .codes([0: "On", 1: "Off"]), .verifiedHW, xt5: "+0x84",
+              mid + "; combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-03): 1 → 0 turned Sports finder On (forced M crop)",
+              confirm: "confirmed"),
+            f("preshot_es", "Pre-shot ES", 0x9D, .raw, .hypothesis, xt5: "+0x85", mid + "; direction unconfirmed (0 → 1 showed no change under mechanical shutter)",
+              confirm: "toggle PRE-SHOT ES on one slot under electronic shutter + CH burst"),
             f("self_timer", "Self-timer", 0x9E, .codes([0: "Off", 1: "2s", 2: "10s"]), .verifiedHW, xt5: "+0x86",
               "set to 2 s on one slot and 10 s on another in the camera menu on fw 1.31: a download changed exactly those two "
                 + "bytes to 1 and 2; an uploaded 0 read back as 0 (2026-12-03)", confirm: "confirmed"),
-            f("save_self_timer", "Save self-timer setting", 0xA0, .raw, .hypothesis, xt5: "+0x88", mid + "; direction unconfirmed even on the X-T5",
-              confirm: "toggle SAVE SELF-TIMER SETTING on one slot in the menu"),
-            f("self_timer_lamp", "Self-timer lamp", 0xA1, .raw, .hypothesis, xt5: "+0x89", mid + "; direction unconfirmed even on the X-T5",
-              confirm: "toggle SELF-TIMER LAMP on one slot in the menu"),
-            f("pre_af", "Pre-AF", 0xA2, .codes([0: "On", 1: "Off"]), .hypothesis, xt5: "+0x8A", mid + "; Off everywhere",
-              confirm: "set PRE-AF ON on one slot in the menu: 1 → 0"),
-            f("release_priority_afs", "Release/focus priority AF-S", 0xA3, .codes([0: "Release", 1: "Focus"]), .implausible, xt5: "+0x8B",
-              mid + ". Contradicted by photographs (2026-12-03): 14 frames from three slots record Release on two of them and Focus on "
-                + "the third, while this byte held the same value on all three",
-              confirm: "change AF-S PRIORITY SELECTION on one slot in the menu: expect +0x141 (else -0x3A or -0x52) to move, not this byte"),
+            f("save_self_timer", "Save self-timer setting", 0xA0, .codes(onOff10), .verifiedHW, xt5: "+0x88",
+              mid + "; combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-03): 0 → 1 turned Save self-timer On",
+              confirm: "confirmed"),
+            f("self_timer_lamp", "Self-timer lamp", 0xA1, .codes(onOff10), .verifiedHW, xt5: "+0x89",
+              mid + "; combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-03): 1 → 0 turned Self-timer lamp Off",
+              confirm: "confirmed"),
+            f("pre_af", "Pre-AF", 0xA2, .codes([0: "On", 1: "Off"]), .verifiedHW, xt5: "+0x8A",
+              mid + "; single-slot menu edit on X100VI fw 1.31 (2026-12-03): 1 → 0 turned Pre-AF On",
+              confirm: "confirmed"),
+            f("release_priority_afs", "Release/focus priority AF-S", 0xA3, .codes([0: "Release", 1: "Focus"]), .verifiedHW, xt5: "+0x8B",
+              mid + "; single-slot menu edit on X100VI fw 1.31 (2026-12-03): Focus → Release moved exactly +0xA3 (1 → 0), superseding the earlier photo-based implausible reading",
+              confirm: "confirmed"),
             f("release_priority_afc", "Release/focus priority AF-C", 0xA4, .codes([0: "Release", 1: "Focus"]), .hypothesis, xt5: "+0x8C",
-              mid + "; Release on every slot, which 14 frames from three slots also record. Its AF-S neighbour at +0xA3 is contradicted, "
-                + "so this placement is doubtful too",
+              mid + "; Release on every slot, agrees with 14 frames from three slots and sits beside verified AF-S priority at +0xA3",
               confirm: "change AF-C PRIORITY SELECTION on one slot in the menu"),
-            f("interlock_spot_ae", "Interlock spot AE & focus area", 0xB7, .codes(onOff10), .hypothesis, xt5: "+0x9F", mid + "; On everywhere",
-              confirm: "set INTERLOCK SPOT AE & FOCUS AREA OFF on one slot in the menu: 1 → 0"),
-            f("interval_priority", "Interval priority mode", 0x100, .raw, .hypothesis, xt5: "+0xE8", mid + "; direction unconfirmed even on the X-T5",
-              confirm: "toggle the interval priority item on one slot in the menu"),
-            f("raw_recording", "RAW recording", 0x101, .codes([0: "Uncompressed", 1: "Lossless compressed", 2: "Compressed"]), .hypothesis, xt5: "+0xE9",
-              mid + "; legal and the same on every slot. At the name's shift (+0x16) the same pair would read Uncompressed / HEIF instead",
-              confirm: "set RAW RECORDING to UNCOMPRESSED on one slot in the menu: 1 → 0; or read the compression of one test RAF"),
-            f("heif", "JPEG/HEIF", 0x103, .codes([0: "JPEG", 1: "HEIF"]), .hypothesis, xt5: "+0xEB", mid + "; JPEG everywhere",
-              confirm: "set SELECT JPEG/HEIF to HEIF on one slot in the menu: 0 → 1; or the file type of one test shot"),
-            f("flicker_reduction", "Flicker reduction", 0x104, .codes([0: "First frame", 1: "All frames"]), .hypothesis, xt5: "+0xEC", mid,
-              confirm: "change FLICKER REDUCTION on one slot in the menu"),
+            f("interlock_spot_ae", "Interlock spot AE & focus area", 0xB7, .codes(onOff10), .verifiedHW, xt5: "+0x9F",
+              mid + "; controlled upload and menu video on X100VI fw 1.31 (2026-12-03): 1 → 0 turned Off",
+              confirm: "confirmed"),
+            f("interval_priority", "Interval priority mode", 0x100, .codes(onOff10), .verifiedHW, xt5: "+0xE8",
+              mid + "; combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-03): 0 → 1 turned On",
+              confirm: "confirmed"),
+            f("raw_recording", "RAW recording", 0x101, .codes([0: "Uncompressed", 1: "Lossless compressed", 2: "Compressed"]), .verifiedHW, xt5: "+0xE9",
+              mid + "; combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-03): 1 → 0 switched Lossless to Uncompressed",
+              confirm: "confirmed for Uncompressed and Lossless"),
+            f("heif", "JPEG/HEIF", 0x103, .codes([0: "JPEG", 1: "HEIF"]), .verifiedHW, xt5: "+0xEB",
+              mid + "; combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-04): 0 → 1 switched JPEG to HEIF",
+              confirm: "confirmed"),
+            f("flicker_reduction", "Flicker reduction", 0x104, .codes([0: "Off", 1: "All frames"]), .verifiedHW, xt5: "+0xEC",
+              mid + "; combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-03): 0 → 1 switched Off to All frames (First frame code untested)",
+              confirm: "confirmed for Off and All frames"),
+            // Late block (+0x16 / X100VI detection layout)
+            f("face_eye_detection", "Face/eye detection", 0x11D, .codes(onOff10), .verifiedHW, xt5: "+0x103",
+              "single-slot menu edit on X100VI fw 1.31 (2026-12-03): 1 → 0 turned Face/eye detection Off; setting 0 across slots also un-greys Photometry and Subject detection (2026-12-04)",
+              confirm: "confirmed"),
+            f("subject_detection", "Subject detection", 0x123, .codes([0: "On", 1: "Off"]), .verifiedHW, xt5: "+0x10C",
+              "combinatorial coded-slot menu video on X100VI fw 1.31 with face_eye_detection = Off (2026-12-04): 1 → 0 turned Subject detection On (Animal)",
+              confirm: "confirmed"),
+            f("af_point_display", "AF point display", 0x125, .codes(onOff10), .verifiedHW, xt5: "+0x10F",
+              "controlled upload and menu video on X100VI fw 1.31 (2026-12-03): 0 → 1 turned AF point display On",
+              confirm: "confirmed"),
+            f("num_focus_points", "Number of focus points", 0x126, .codes([0: "117", 1: "425"]), .verifiedHW, xt5: "+0x110",
+              "controlled upload and menu video on X100VI fw 1.31 (2026-12-03): 0 → 1 switched 117 to 425 points",
+              confirm: "confirmed"),
+            f("instant_af", "Instant AF setting", 0x141, .codes([0: "AF-S", 1: "AF-C"]), .verifiedHW, xt5: "+0x12B",
+              "controlled upload and menu video on X100VI fw 1.31 (2026-12-03): 0 → 1 switched AF-S to AF-C",
+              confirm: "confirmed"),
+            f("dof_scale", "Depth-of-field scale", 0x143, .codes([0: "Pixel", 1: "Film format"]), .verifiedHW, xt5: "+0x12D",
+              "combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-04): 0 → 1 switched Pixel to Film format",
+              confirm: "confirmed"),
+            f("shutter_type", "Shutter type", 0x144, .codes([0: "Mechanical", 1: "Electronic", 3: "Mechanical (legacy)"]), .verifiedHW, xt5: "+0x12E",
+              "combinatorial coded-slot menu video on X100VI fw 1.31 (2026-12-04): 3 → 1 switched Mechanical (MS) to Electronic (ES) in menu and shooting screen; 0 and 3 both display MS on this leaf-shutter body (MS+ES code untested)",
+              confirm: "confirmed for Mechanical (0, 3) and Electronic (1)"),
             // Name (+0x16)
             f("name", "Name", FujiSettingsFile.nameRel, .ascii, .verifiedHW, xt5: "+0x1CF", length: FujiSettingsFile.nameFieldLength, ours,
               confirm: "confirmed"),
@@ -275,10 +346,9 @@ public enum SettingsMap {
             + "of the owner's manual's Set Values table for sets 1-5 (tracking 2 3 2 0 3, speed 0 0 2 1 2, zone auto centre auto front "
             + "auto); the byte before them takes 0…5 across slots (X-T5 +0x111 at the name's shift +0x16)"
         out.append(f("afc_custom", "AF-C custom settings, selected set", 0x127,
-                     .codes([0: "Set 1", 1: "Set 2", 2: "Set 3", 3: "Set 4", 4: "Set 5", 5: "Set 6 (custom)"]), .consistent, xt5: "+0x111",
-                     afc + ". A frame from the slot that held 5 records a parameter triple no shipped set has, equal to that slot's set-6 "
-                        + "bytes; frames from two slots holding 0 record set 1's triple (2026-12-03)",
-                     confirm: "set AF-C CUSTOM SETTINGS to SET 4 on one slot in the menu: expect → 3"))
+                     .codes([0: "Set 1", 1: "Set 2", 2: "Set 3", 3: "Set 4", 4: "Set 5", 5: "Set 6 (custom)"]), .verifiedHW, xt5: "+0x111",
+                     afc + ". Confirmed by single-slot menu edit on X100VI fw 1.31 (2026-12-03): Set 1 → Set 4 moved exactly +0x127 (0 → 3)",
+                     confirm: "confirmed"))
         let levels: [Int: String] = Dictionary(uniqueKeysWithValues: (0...4).map { ($0, "\($0)") })
         for (name, label, at, codes) in [("tracking", "tracking sensitivity", 0x128, levels), ("speed", "speed tracking sensitivity", 0x12F, levels),
                                          ("zone", "zone area switching", 0x135, afcZoneCodes)] {
@@ -293,17 +363,17 @@ public enum SettingsMap {
                          confirm: "edit SET 6 CUSTOM on one slot in the menu and change this parameter"))
         }
         // AUTO ISO: [default ×3][maximum ×3][minimum shutter ×3].
-        let iso = mid + "; the nine bytes decode to legal values in the X-T5 shape, and the same nine values sit in the current-settings block"
+        let iso = mid + "; confirmed on X100VI fw 1.31 shooting screens and photo EXIF (2026-12-03): base 125 (20), limits 6400 (1) and 12800 (0), minimum shutters 1/125 (10) and 1/60 (13)"
         for bank in 1...3 {
-            out.append(f("auto_iso\(bank)_default", "AUTO\(bank) default sensitivity", 0xAA + bank - 1, .codes(isoDefaultCodes), .hypothesis,
+            out.append(f("auto_iso\(bank)_default", "AUTO\(bank) default sensitivity", 0xAA + bank - 1, .codes(isoDefaultCodes), .verifiedHW,
                          xt5: String(format: "+0x%02X", 0x92 + bank - 1), iso,
-                         confirm: "set AUTO\(bank) DEFAULT SENSITIVITY to 400 on one slot in the menu: expect 20 → 15"))
-            out.append(f("auto_iso\(bank)_max", "AUTO\(bank) maximum sensitivity", 0xAD + bank - 1, .codes(isoMaxCodes), .hypothesis,
+                         confirm: "confirmed for 125 (20); other stops follow X-T5 ladder"))
+            out.append(f("auto_iso\(bank)_max", "AUTO\(bank) maximum sensitivity", 0xAD + bank - 1, .codes(isoMaxCodes), .verifiedHW,
                          xt5: String(format: "+0x%02X", 0x95 + bank - 1), iso,
-                         confirm: "set AUTO\(bank) MAX. SENSITIVITY to 1600 on one slot in the menu: expect → 3"))
-            out.append(f("auto_iso\(bank)_min_shutter", "AUTO\(bank) minimum shutter", 0xB0 + bank - 1, .codes(minShutterCodes), .hypothesis,
-                         xt5: String(format: "+0x%02X", 0x98 + bank - 1), iso + "; the X100VI ladder may differ from the X-T5's",
-                         confirm: "set AUTO\(bank) MIN. SHUTTER SPEED to 1/250 on one slot in the menu: expect → 7"))
+                         confirm: "confirmed for 6400 (1) and 12800 (0)"))
+            out.append(f("auto_iso\(bank)_min_shutter", "AUTO\(bank) minimum shutter", 0xB0 + bank - 1, .codes(minShutterCodes), .verifiedHW,
+                         xt5: String(format: "+0x%02X", 0x98 + bank - 1), iso,
+                         confirm: "confirmed for 1/125 (10) and 1/60 (13)"))
         }
         return out.sorted { $0.rel < $1.rel }
     }()
@@ -313,12 +383,22 @@ public enum SettingsMap {
         ("WB-shift table: 14 entries of [red, 9, blue, 9]", -0x0D..<0x2B),
     ]
 
-    /// Middle-block fields a slot plan may set behind the hypothesis gate, beyond the eight the patcher already had
-    /// (FujiSettingsFile.slotFields takes them from here). Single bytes with a value table; nothing from a floating window.
-    /// The two release priorities left this list on 2026-12-03: photographs contradict the AF-S byte, and its AF-C
-    /// neighbour was placed by the same shift.
-    public static let gatedBehaviourKeys: [String] = ["pre_af", "interlock_spot_ae", "flicker_reduction"]
-        + (1...3).flatMap { ["auto_iso\($0)_default", "auto_iso\($0)_max", "auto_iso\($0)_min_shutter"] }
+    /// Behaviour fields derived from SettingsMap for FujiSettingsFile.slotFields / SlotPlan, beyond the eight base fields.
+    /// Verified fields are writable without --allow-hypothesis; remaining hypotheses (release_priority_afc) still require it.
+    public static let behaviourKeys: [String] = [
+        // Preamble (verified)
+        "is_mode", "wrap_focus_point", "af_illuminator", "focus_check", "color_space", "long_exposure_nr",
+        "corrected_af_frame", "mf_assist", "interlock_mf_assist", "af_mf", "nd_filter", "conversion_lens",
+        "touch_screen_mode", "operation_sound",
+        // Middle + late (verified, plus release_priority_afc behind hypothesis gate)
+        "smooth_skin", "sports_finder", "save_self_timer", "self_timer_lamp", "pre_af",
+        "release_priority_afs", "release_priority_afc", "interlock_spot_ae", "interval_priority", "flicker_reduction",
+        "face_eye_detection", "subject_detection", "af_point_display", "num_focus_points", "afc_custom",
+        "instant_af", "dof_scale", "shutter_type",
+    ] + (1...3).flatMap { ["auto_iso\($0)_default", "auto_iso\($0)_max", "auto_iso\($0)_min_shutter"] }
+
+    /// Backwards-compatible alias for the behaviour keys that still require --allow-hypothesis.
+    public static let gatedBehaviourKeys: [String] = ["release_priority_afc"]
 
     public static func slotField(_ key: String) -> Field? { slotFields.first { $0.key == key } }
     public static func slotField(atRel rel: Int) -> Field? { slotFields.first { $0.range.contains(rel) } }
@@ -332,36 +412,16 @@ public enum SettingsMap {
     private static let preNote = "between Kelvin (shift 0) and white balance (shift +9)"
 
     public static let floating: [Floating] = [
-        Floating(key: "detection_selector", label: "Detection selector (face/eye vs subject)", xt5Rel: 0x103, xt5: "+0x103", shifts: late,
-                 codes: [1: "face/eye", 0: "subject or off"], note: lateNote),
         Floating(key: "eye_detection", label: "Eye detection submode", xt5Rel: 0x106, xt5: "+0x106", shifts: late,
                  codes: [0: "Auto", 1: "Right", 2: "Left", 3: "Off"], note: lateNote),
-        Floating(key: "subject_detection", label: "Subject detection type", xt5Rel: 0x109, xt5: "+0x109", shifts: late,
+        Floating(key: "subject_detection_type", label: "Subject detection type", xt5Rel: 0x109, xt5: "+0x109", shifts: late,
                  codes: [0: "Animal", 1: "Bird", 2: "Automobile", 3: "Motorcycle", 4: "Airplane", 5: "Train"], note: lateNote),
-        Floating(key: "detection_selector2", label: "Detection selector, second byte", xt5Rel: 0x10C, xt5: "+0x10C", shifts: late,
-                 codes: [1: "face/eye or off", 0: "subject"], note: lateNote),
-        Floating(key: "af_point_display", label: "AF point display", xt5Rel: 0x10F, xt5: "+0x10F", shifts: late, codes: onOff10, note: lateNote),
-        Floating(key: "num_focus_points", label: "Number of focus points", xt5Rel: 0x110, xt5: "+0x110", shifts: late,
-                 codes: [0: "117", 1: "425"], note: lateNote),
-        Floating(key: "instant_af", label: "Instant AF setting", xt5Rel: 0x12B, xt5: "+0x12B", shifts: late, codes: [0: "AF-S", 1: "AF-C"], note: lateNote),
-        Floating(key: "dof_scale", label: "Depth-of-field scale", xt5Rel: 0x12D, xt5: "+0x12D", shifts: late, codes: [0: "0", 1: "1"],
-                 note: lateNote + "; direction unconfirmed even on the X-T5"),
-        Floating(key: "shutter_type", label: "Shutter type", xt5Rel: 0x12E, xt5: "+0x12E", shifts: late,
-                 codes: [0: "Mechanical", 1: "Electronic", 2: "Mechanical+Electronic"],
-                 note: lateNote + "; the X-T5 codes 3…5 are electronic-front-curtain modes this leaf-shutter body does not have"),
-        Floating(key: "flag_3ae", label: "Unidentified per-slot flag", xt5Rel: -0x52, xt5: "+0x3AE (next record -0x52)", shifts: pre, codes: [:], note: preNote),
-        Floating(key: "face_eye_flag", label: "Face/eye detection flag", xt5Rel: -0x4E, xt5: "+0x3B2 (next record -0x4E)", shifts: pre, codes: [:], note: preNote),
         Floating(key: "pre_af_flag", label: "Pre-AF flag", xt5Rel: -0x4D, xt5: "+0x3B3 (next record -0x4D)", shifts: pre, codes: [:], note: preNote),
-        Floating(key: "af_point_display_flag", label: "AF point display flag", xt5Rel: -0x4B, xt5: "+0x3B5 (next record -0x4B)", shifts: pre,
-                 codes: [0: "On", 1: "Off"], note: preNote + "; runs opposite its body byte on the X-T5"),
         Floating(key: "lmo_flag", label: "Lens modulation optimizer", xt5Rel: -0x49, xt5: "+0x3B7 (next record -0x49)", shifts: pre,
                  codes: [0: "On", 1: "Off"], note: preNote + "; USB D1A3 reports the same setting per slot"),
-        Floating(key: "long_exposure_nr", label: "Long exposure NR", xt5Rel: -0x48, xt5: "-0x48", shifts: pre, codes: [0: "On", 1: "Off"], note: preNote),
         Floating(key: "d_range_priority_flag", label: "D-Range Priority flag", xt5Rel: -0x47, xt5: "+0x3B9 (next record -0x47)", shifts: pre,
                  codes: [0: "Off or Weak", 1: "Strong or Auto"], note: preNote),
         Floating(key: "flag_3bd", label: "Unidentified per-slot flag", xt5Rel: -0x43, xt5: "+0x3BD (next record -0x43)", shifts: pre, codes: [:], note: preNote),
-        Floating(key: "af_mf", label: "AF+MF (helios also lists the subject-detection flag +0x3BF on this byte)", xt5Rel: -0x41, xt5: "-0x41", shifts: pre,
-                 codes: onOff10, note: preNote),
         Floating(key: "dof_scale_flag", label: "Depth-of-field scale flag", xt5Rel: -0x2D, xt5: "+0x3D3 (next record -0x2D)", shifts: pre, codes: [:], note: preNote),
     ]
 
@@ -402,56 +462,21 @@ public enum SettingsMap {
     private static let flags1 = "X-T5 preamble flag at shift +1, the shift of the nearest placed byte (the RAW companion at -0x4B)"
 
     public static let candidates: [Candidate] = [
-        // Preamble flags. At shift +1 the whole X-T5 run -0x4E…-0x41 decodes to what the photographs and USB show.
-        c(-0x52, 1, "the X-T5's unidentified per-slot flag (+0x3AE)", .low, [:], "X-T5 -0x52 at shift 0; differs between slots, as helios reports for its X-T5 byte"),
-        c(-0x52, 2, "release/focus priority AF-S (1 Release, 0 Focus)", .low, [1: "Release", 0: "Focus"],
-          "two slots whose frames record Release held 1 and the slot whose frame records Focus held 0; four other bytes fit the same three slots"),
-        c(-0x4D, 1, "face/eye detection flag", .low, [:], flags1 + "; but 1 on every slot, including the one read as detection off"),
+        // Remaining unconfirmed preamble flags.
         c(-0x4C, 1, "pre-AF flag (1 On)", .low, onOff10, flags1 + "; 0 on every slot, and 14 frames from three slots record pre-AF off"),
-        c(-0x4A, 1, "focus area mode companion (0 with Wide/Tracking)", .medium, [1: "Single point or Zone", 0: "Wide/Tracking"],
-          "0 on exactly the one slot that read Wide/Tracking, in every capture; no body byte differed on that slot alone except +0x84"),
-        c(-0x4A, 2, "AF point display flag (0 On, 1 Off)", .low, [0: "On", 1: "Off"], flags1 + "; but no body byte that could be AF point display differed on that slot"),
-        c(-0x48, 1, "the X-T5's lens modulation optimizer flag (no menu item on this body)", .low, [0: "On", 1: "Off"], flags1),
-        c(-0x48, 2, "long exposure NR (1 Off)", .low, [0: "On", 1: "Off"], "X-T5 -0x48 at shift 0"),
-        c(-0x47, 1, "long exposure NR (0 On, 1 Off)", .low, [0: "On", 1: "Off"], flags1 + "; reads On, the default, on every slot"),
         c(-0x46, 1, "D-Range Priority flag (1 for Strong and Auto)", .low, [0: "Off or Weak", 1: "Strong or Auto"],
           flags1 + "; 0 on every slot while +0x76 reads Off on every slot"),
-        c(-0x40, 1, "AF+MF (1 On)", .low, onOff10, flags1 + "; reads Off, the default, on every slot"),
-        c(-0x3A, 1, "release/focus priority AF-S (1 Release, 0 Focus)", .low, [1: "Release", 0: "Focus"],
-          "fits the three photographed slots (Release, Release, Focus); so do four other bytes"),
         // Early body.
         c(0x33, 1, "the X-T5's undecoded byte that moves with edits (+0x2A)", .low, [:], "X-T5 +0x2A at shift +9, right after image quality"),
         c(0x35, 1, "film simulation bracket, film 1", .low, filmSims, "three bytes in a row that are all legal film codes, the same on every slot"),
         c(0x36, 1, "film simulation bracket, film 2", .low, filmSims, "as +0x35"),
         c(0x37, 1, "film simulation bracket, film 3", .low, filmSims, "as +0x35"),
-        // Around AUTO ISO.
-        c(0xA8, 1, "ISO AUTO SETTING: which of AUTO1-3 is in use", .low, [:],
-          "X-T5 +0x90 at shift +0x18 (helios: moves with edits, bank select or dirty flag), two bytes before the nine AUTO ISO bytes"),
-        c(0xA9, 1, "ISO AUTO SETTING: which of AUTO1-3 is in use (0-based)", .low, [0: "AUTO1", 1: "AUTO2", 2: "AUTO3"],
-          "the byte before the AUTO ISO block; 0 on every slot, and one slot's frames fit only AUTO1's minimum shutter"),
-        // Detection and the bytes before the AF-C tables.
-        c(0x11D, 1, "detection selector: 1 face/eye, 0 subject or off", .medium, [1: "face/eye", 0: "subject or off"],
-          "the only legal offset of the X-T5 selector (+0x103); 0 on one slot, 1 on six; a frame from a slot holding 1 records a detected face"),
-        c(0x121, 1, "eye detection submode (0 Auto, 1 Right, 2 Left, 3 Off)", .low, [0: "Auto", 1: "Right", 2: "Left", 3: "Off"],
-          "differed (2) on the one slot whose selector read 0; legal for the X-T5 eye submode (+0x106)"),
+        // Detection sub-options and AF-C table gap.
+        c(0x121, 1, "eye detection submode (0 Auto, 1 Right, 2 Left, 3 Off)", .medium, [0: "Auto", 1: "Right", 2: "Left", 3: "Off"],
+          "differed (2) on the one slot whose selector read 0; legal for the X-T5 eye submode (+0x106) and sits between face_eye_detection (+0x11D) and subject_detection (+0x123)"),
         c(0x121, 2, "subject detection type (0 Animal … 5 Train)", .low, [0: "Animal", 1: "Bird", 2: "Automobile", 3: "Motorcycle", 4: "Airplane", 5: "Train"],
           "the same value is legal for the X-T5 subject type (+0x109)"),
-        c(0x124, 1, "detection selector, second byte: 1 face/eye or off, 0 subject", .medium, [1: "face/eye or off", 0: "subject"],
-          "1 on every slot, which with +0x11D gives the X-T5 truth table face/eye on six slots and off on one; 7 bytes after the first, 9 on the X-T5"),
-        c(0x125, 1, "AF point display (1 On)", .medium, onOff10, run16 + " (X-T5 +0x10F); Off on every slot"),
-        c(0x126, 1, "number of focus points (0 117, 1 425)", .medium, [0: "117", 1: "425"], run16 + " (X-T5 +0x110); 117, the default, on every slot"),
         c(0x12E, 1, "unexplained byte between the AF-C tracking and speed tables", .low, [:], "2 on every slot; the three tables are six bytes each and this one is left over"),
-        // After the AF-C tables.
-        c(0x141, 1, "instant AF setting (0 AF-S, 1 AF-C)", .medium, [0: "AF-S", 1: "AF-C"],
-          "X-T5 +0x12B at shift +0x16, the shift of AF-C custom settings before it and of the name after it; differed on one slot"),
-        c(0x141, 2, "release/focus priority AF-S (0 Release, 1 Focus)", .medium, [0: "Release", 1: "Focus"],
-          "1 on the one slot whose frame records Focus and 0 on the two whose frames record Release; the X-T5 byte (+0xA3) is contradicted"),
-        c(0x143, 1, "depth-of-field scale", .low, [:], "X-T5 +0x12D at shift +0x16; 0 on every slot"),
-        c(0x144, 1, "shutter type, with codes of this body (0 and 3 seen)", .medium, [:],
-          "X-T5 +0x12E at shift +0x16 like its neighbours, but two slots hold 0 and five hold 3, and 3 is a front-curtain mode on the X-T5"),
-        c(0x145, 1, "shutter type (0 Mechanical, 1 Electronic, 2 Mechanical+Electronic)", .medium,
-          [0: "Mechanical", 1: "Electronic", 2: "Mechanical+Electronic"],
-          "the only offset where every slot holds a value this body's menu has (2), but at shift +0x17, which nothing else uses"),
     ]
 
     /// The candidates for the byte at `rel`, best first; nothing when a pinned field owns it.

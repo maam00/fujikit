@@ -104,7 +104,7 @@ extension FujiSettingsFile {
             let raw = Int(bytes[anchor + field.rel]), label = field.codes[raw]
             // The current evidence records one value for each of these fields, not their whole native range.
             let observed: [String: Int] = ["image_size": 0, "aspect_ratio": 1, "image_quality": 2]
-            let correlated = field.status == .consistent && observed[mapKey] == raw && label != nil
+            let correlated = field.status != .hypothesis && observed[mapKey] == raw && label != nil
             file(key, rel: field.rel, evidence: correlated ? .correlated : .inferred,
                  value: correlated ? Double(raw) : nil, label: correlated ? label : nil, note: field.evidence)
         }

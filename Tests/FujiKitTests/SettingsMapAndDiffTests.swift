@@ -18,7 +18,8 @@ private func knownSettings(k: UInt16 = 0x1234) -> [UInt8] {
         b[a + 0x9E] = 0                                  // self-timer off
         b[a + 0xA2] = 1                                  // pre-AF off
         for i in 0..<3 { b[a + 0xAA + i] = 20; b[a + 0xAD + i] = 0; b[a + 0xB0 + i] = 26 }
-        b[a + 0x145] = 2
+        b[a + 0x144] = 0                                 // shutter type Mechanical
+        b[a + 0x120] = 0                                 // eye detection window
         b[a + 0x250] = 7; b[a + 0x251] = 7
     }
     b[0x8D9] = 1
@@ -116,11 +117,11 @@ struct SettingsMapTests {
 
     @Test("Floating fields: a window per field, and no candidate on a pinned byte")
     func floating() {
-        let shutter = SettingsMap.floatingCandidates(atRel: 0x145).map(\.key)
-        #expect(shutter.contains("shutter_type") && shutter.contains("dof_scale"))
+        let eye = SettingsMap.floatingCandidates(atRel: 0x120).map(\.key)
+        #expect(eye.contains("eye_detection") && eye.contains("subject_detection_type"))
         #expect(SettingsMap.floatingCandidates(atRel: -0x4B).isEmpty)          // the RAW companion owns it
-        #expect(SettingsMap.floatingCandidates(atRel: 0x9E).isEmpty && SettingsMap.floatingCandidates(atRel: 0x250).isEmpty)
-        #expect(SettingsMap.floatingCandidates(atRel: -0x4A).contains { $0.key == "af_point_display_flag" })
+        #expect(SettingsMap.floatingCandidates(atRel: 0x9E).isEmpty && SettingsMap.floatingCandidates(atRel: 0x144).isEmpty && SettingsMap.floatingCandidates(atRel: 0x250).isEmpty)
+        #expect(SettingsMap.floatingCandidates(atRel: -0x4C).contains { $0.key == "pre_af_flag" })
     }
 
     @Test("settings-map report: every field for seven slots, names hidden unless asked, coverage per region")
@@ -129,16 +130,17 @@ struct SettingsMapTests {
         let r = SettingsMap.report(for: f)
         #expect(r.rows.count == SettingsMap.slotFields.count && r.rows.allSatisfy { $0.values.count == 7 && $0.raw.count == 7 })
         #expect(r.rows.first { $0.key == "self_timer" }?.values == Array(repeating: "Off", count: 7))
+        #expect(r.rows.first { $0.key == "shutter_type" }?.values == Array(repeating: "Mechanical", count: 7))
         #expect(r.rows.first { $0.key == "auto_iso2_min_shutter" }?.values.first == "AUTO")
         #expect(r.rows.first { $0.key == "name" }?.values.first == "(hidden)")
         #expect(SettingsMap.report(for: f, includeNames: true).rows.first { $0.key == "name" }?.values.last == "\"Gritty B&W\"")
-        #expect(r.floating.contains { $0.key == "shutter_type" && $0.rel == 0x145 && $0.legal })
-        #expect(r.floating.contains { $0.key == "flag_3ae" && $0.rel == -0x4B && $0.taken == "image_quality_raw_mode" })
+        #expect(r.floating.contains { $0.key == "eye_detection" && $0.rel == 0x120 && $0.legal })
+        #expect(r.floating.contains { $0.key == "pre_af_flag" && $0.rel == -0x4B && $0.taken == "image_quality_raw_mode" })
         #expect(r.floating.allSatisfy { ($0.status == "HYPOTHESIS") == ($0.legal && $0.taken == nil) })
         #expect(r.floating.contains { $0.status == "IMPLAUSIBLE" })
         #expect(r.coverage.count == SettingsMap.regions.count - 1 + 7)
         let text = r.formattedText()
-        #expect(text.contains("self_timer") && text.contains("VERIFIED-HW") && !text.contains("Gritty") && !text.contains("SYNTHETICSERIAL"))
+        #expect(text.contains("self_timer") && text.contains("shutter_type") && text.contains("VERIFIED-HW") && !text.contains("Gritty") && !text.contains("SYNTHETICSERIAL"))
         #expect(try JSONDecoder().decode(SettingsMap.Report.self, from: JSONEncoder().encode(r)) == r)
     }
 }
@@ -192,14 +194,14 @@ struct SettingsDiffTests {
     func unmapped() throws {
         let before = knownSettings()
         let after = camera(before) { b in
-            b[0x10000 + 0x145] = 1
+            b[0x10000 + 0x120] = 1
             b[0x10000 + 0x250] = 9; b[0x10000 + 0x251] = 9
         }
         let d = try diff(before, after)
         #expect(d.slots.count == 2)
-        let window = try #require(d.slots.first { $0.rel == 0x145 })
+        let window = try #require(d.slots.first { $0.rel == 0x120 })
         #expect(window.slot == 3 && window.key == nil && window.label == nil)
-        #expect(window.hints.contains { $0.contains("Shutter type") && $0.contains("shift +0x17") && $0.contains("Electronic") })
+        #expect(window.hints.contains { $0.contains("Eye detection submode") && $0.contains("shift +0x1A") && $0.contains("Right") })
         // Two adjacent unmapped bytes are one run.
         let run = try #require(d.slots.first { $0.rel == 0x250 })
         #expect(run.length == 2 && run.old == "07 07" && run.new == "09 09" && run.hints.isEmpty)
@@ -218,7 +220,7 @@ struct SettingsDiffTests {
         #expect(d.slots.map(\.key) == ["kelvin", "film_simulation", "auto_iso1_max"])
         #expect(d.slots[0].length == 2 && d.slots[0].rel == -0x74 && d.slots[0].oldMeaning == "4350K" && d.slots[0].newMeaning == "5200K")
         #expect(d.slots[1].newMeaning == nil && d.slots[1].hints.contains { $0.contains("no name") })
-        #expect(d.slots[2].oldMeaning == "12800" && d.slots[2].newMeaning == "6400" && d.slots[2].status == "HYPOTHESIS")
+        #expect(d.slots[2].oldMeaning == "12800" && d.slots[2].newMeaning == "6400" && d.slots[2].status == "VERIFIED-HW")
     }
 
     @Test("Slot names stay out of the output unless asked; the header's identity string always does")
@@ -299,7 +301,7 @@ struct SlotPlanTests {
         #expect(d.slots.contains { $0.slot == 1 && $0.key == "self_timer" && $0.newMeaning == "2s" })
     }
 
-    @Test("The gates hold: hypothesis fields need the flag, unlocated and unknown keys are refused, nothing is produced")
+    @Test("The gates hold: verified fields need no flag, hypothesis fields need the flag, unlocated and unknown keys are refused")
     func gates() throws {
         let f = try FujiSettingsFile(bytes: knownSettings())
         func refusal(_ plan: SlotPlan, allowHypothesis: Bool = true) -> String {
@@ -308,8 +310,29 @@ struct SlotPlanTests {
                 return ""
             } catch { return "\(error)" }
         }
-        #expect(refusal(SlotPlan(slots: [.init(slot: 1, behaviour: ["self_timer": "2s"])]), allowHypothesis: false).contains("hypothesis"))
-        #expect(refusal(SlotPlan(slots: [.init(slot: 1, behaviour: ["shutter_type": "Mechanical"])])).contains("not located"))
+        // Hardware-verified fields apply cleanly without allowHypothesis.
+        let verifiedPlan = SlotPlan(slots: [
+            .init(slot: 1, behaviour: [
+                "self_timer": "Off", "shutter_type": "Electronic", "color_space": "sRGB",
+                "touch_screen_mode": "AF", "is_mode": "Shooting only", "af_mf": "Off",
+                "face_eye_detection": "Off", "subject_detection": "On", "long_exposure_nr": "Off",
+                "heif": "HEIF", "dof_scale": "Film format", "wrap_focus_point": "Disable",
+                "mf_assist": "Split", "interlock_mf_assist": "On", "conversion_lens": "Wide",
+                "nd_filter": "On", "operation_sound": "Off", "flicker_reduction": "All frames",
+                "release_priority_afs": "Release", "afc_custom": "Set 4",
+            ]),
+        ])
+        let applied = try f.applyingSlotPlan(verifiedPlan, allowHypothesis: false)
+        #expect(applied.file.value("shutter_type", slot: 1)?.raw == 1)
+        #expect(applied.file.value("color_space", slot: 1)?.raw == 0)
+        #expect(applied.file.value("touch_screen_mode", slot: 1)?.raw == 3)
+        #expect(applied.file.value("subject_detection", slot: 1)?.raw == 0)
+        #expect(applied.file.value("heif", slot: 1)?.raw == 1)
+        #expect(applied.file.value("dof_scale", slot: 1)?.raw == 1)
+        #expect(applied.file.value("conversion_lens", slot: 1)?.raw == 1)
+        // Remaining hypothesis field still requires allowHypothesis.
+        #expect(refusal(SlotPlan(slots: [.init(slot: 1, behaviour: ["release_priority_afc": "Focus"])]), allowHypothesis: false).contains("hypothesis"))
+        #expect(refusal(SlotPlan(slots: [.init(slot: 1, behaviour: ["eye_detection": "Auto"])])).contains("not located"))
         #expect(refusal(SlotPlan(slots: [.init(slot: 1, behaviour: ["film_simulation": "Velvia"])])).contains("belongs in \"look\""))
         #expect(refusal(SlotPlan(slots: [.init(slot: 1, behaviour: ["iso": "400"])])).contains("unknown behaviour key"))
         #expect(refusal(SlotPlan(slots: [.init(slot: 2, behaviour: ["self_timer": "5s"])])).contains("isn't one of"))

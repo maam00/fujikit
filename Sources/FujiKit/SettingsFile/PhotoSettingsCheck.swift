@@ -253,9 +253,9 @@ public struct PhotoSettingsCheck: Codable, Sendable, Equatable {
                   guard let a = f.exif.fuji?.afcSettings, let zone = [0: "Front", 1: "Auto", 2: "Center"][a.zone] else { return nil }
                   return "tracking \(a.tracking), speed \(a.speed), zone \(zone)"
               }),
-        // A photo shows the shutter that fired. Mechanical+Electronic allows both, so only the two fixed settings compare.
-        Probe(key: "shutter_type", label: "Shutter type (candidate at +0x145)", status: "CANDIDATE",
-              slot: { s in [0: "Mechanical", 1: "Electronic"][s.raw(0x145)] },
+        // A photo shows the shutter that fired. On the leaf-shutter X100VI both 0 and 3 at +0x144 are Mechanical (MS); 1 is Electronic (ES).
+        Probe(key: "shutter_type", label: "Shutter type", status: status("shutter_type"),
+              slot: { s in [0: "Mechanical", 1: "Electronic", 3: "Mechanical"][s.raw(0x144)] },
               photo: { f, _ in f.exif.fuji?.shutterUsed.map { $0.hasPrefix("Electronic") ? "Electronic" : $0 } }),
     ]
 

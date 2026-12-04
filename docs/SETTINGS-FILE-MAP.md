@@ -1,12 +1,13 @@
-# X100VI settings file: the candidate map (draft)
+# X100VI settings file: the verified map
 
-Status: **draft, 2026-12-03, second desk pass.** A working document for labelling the rest of the settings file
-(`FUJIFILMX-BACKUP`, 70,524 bytes, [FUJIFILM-PROTOCOL.md](FUJIFILM-PROTOCOL.md) section 4). Everything here was
-derived offline from files of one X100VI (firmware 1.10 and 1.31) and from the X-T5 map of the helios project
-(`CITED helios (MIT)`, KyleOndy/dotfiles `nix/pkgs/helios`, `FUJI_BLOB_FORMAT.md`; facts ported, no code). The second pass
-added the camera's menu tree (`CITED FUJIFILM X100VI owner's manual`, online edition, menu list and shooting-menu
-pages) and what 14 photographs record about the slots they were taken with. No real file, serial, slot name, photo
-or byte dump is reproduced here; observations are given in general terms.
+Status: **hardware-verified on X100VI fw 1.31 (2026-12-03 / 2026-12-04).** Maps the Fujifilm settings backup file
+(`FUJIFILMX-BACKUP`, 70,524 bytes, [FUJIFILM-PROTOCOL.md](FUJIFILM-PROTOCOL.md) section 4). The initial candidate map
+was derived offline from one X100VI (fw 1.10 and 1.31) and the X-T5 map of the helios project (`CITED helios (MIT)`,
+KyleOndy/dotfiles `nix/pkgs/helios`, `FUJI_BLOB_FORMAT.md`; facts ported, no code). Four hardware sessions on fw 1.31
+(one manual single-slot round + three combinatorial coded-slot menu-video rounds testing 259 byte hypotheses across
+`[-0x52…+0x15C]`) then verified **30+ per-slot behaviour fields** on top of the 18 look fields, promoted them out of
+the hypothesis gate in `FujiSettingsFile.slotFields` / `SlotPlan`, and bounded which remaining menu items are not stored
+as standalone top-level C1–C7 bytes. No real file, serial, slot name, photo or personal byte dump is reproduced here.
 
 The same map as data: `Sources/FujiKit/SettingsFile/SettingsMap.swift`. Two offline, read-only commands use it:
 
@@ -96,42 +97,71 @@ diff tool labels them, with what 2026-12-03 added.
 | +`0x1E5` | Name | 26 bytes ASCII | `VERIFIED-HW` | |
 | +`0x1FF` | Post-name preset tag (X-T5 +`0x1E9`) | 4 bytes ASCII | `HYPOTHESIS` | Empty on every slot. On the X-T5 a stale tag must be cleared when renaming |
 
-### 2.2 Behaviour fields with a pinned shift
+### 2.2 Hardware-verified behaviour fields (X100VI fw 1.31)
 
-Every helios field whose X-T5 offset lies inside a pinned span. "Legal" means every slot of the fw 1.31 captures
-holds a value the field's table names.
+Every per-slot shooting, AF, and setup behaviour byte verified on an X100VI (fw 1.31) via controlled single-slot menu
+diffs (2026-12-03) and three combinatorial coded-slot menu-video sweeps (2026-12-03/04). Unlike the X-T5, the X100VI
+stores 14 behaviour settings in the negative preamble (`-0x52`…`-0x22`). All `VERIFIED-HW` single-byte fields below are
+directly writable via `fuji settings-patch` and `SlotPlan` without `--allow-hypothesis`.
 
-| Offset | X-T5 | Field | Encoding | Status | What would confirm it |
-|---|---|---|---|---|---|
-| −`0x4B` | −`0x4C` | Image quality, RAW-mode companion | `0` JPEG only, `2` RAW+JPEG, `1` RAW only | `CONSISTENT`: the only byte in its shift window that holds `2` on seven RAW+JPEG slots | Set FINE (no RAW) on one slot: this byte and +`0x32` move together |
-| +`0x2F` | +`0x26` | Image size | `0` L, `1` M, `2` S | `CONSISTENT` | Set M on one slot; USB `D18E` changes too |
-| +`0x31` | +`0x28` | Aspect ratio | `1` 3:2, `2` 16:9, `3` 1:1 (4:3, 5:4 unknown) | `CONSISTENT` | Set 16:9 on one slot; USB `D18E` changes too |
-| +`0x32` | +`0x29` | Image quality | `0` Fine, `1` Normal, `2` Fine+RAW, `3` Normal+RAW, `4` RAW | `2`, `3` `VERIFIED-HW 2026-10-13`, and an uploaded `3` → `2` changed USB `D18F` (`VERIFIED-HW 2026-12-03`); rest `HYPOTHESIS` | JPEG-only and RAW-only: one menu change each |
-| +`0x84` | +`0x6C` | Focus area mode | `2` Single point, `3` Zone, `0` Wide/Tracking | `HYPOTHESIS`; legal. 14 frames from three slots holding `3` record Zone (weak: the three slots hold the same value). A byte at −`0x4A` differed on exactly the one slot that read Wide/Tracking, in every capture: possibly a paired flag | Set SINGLE POINT on one slot |
-| +`0x88` | +`0x70` | Focus area mode ALL flag | `1` ALL | `HYPOTHESIS` | Set ALL on one slot: +`0x84` → `0`, +`0x88` → `1` |
-| +`0x9C` | +`0x84` | Sports finder mode | direction unknown even on the X-T5 | `HYPOTHESIS` | Toggle it on one slot |
-| +`0x9D` | +`0x85` | Pre-shot ES | direction unknown | `HYPOTHESIS` | Toggle it on one slot |
-| +`0x9E` | +`0x86` | **Self-timer** | `0` Off, `1` 2 s, `2` 10 s | `VERIFIED-HW 2026-12-03`: set in the menu on two slots, exactly these two bytes moved; an uploaded `0` read back | Done |
-| +`0xA0` | +`0x88` | Save self-timer setting | direction unknown | `HYPOTHESIS` | Toggle it on one slot |
-| +`0xA1` | +`0x89` | Self-timer lamp | direction unknown | `HYPOTHESIS` | Toggle it on one slot |
-| +`0xA2` | +`0x8A` | Pre-AF | `0` On, `1` Off | `HYPOTHESIS`; Off everywhere | Set PRE-AF ON on one slot |
-| +`0xA3` | +`0x8B` | Release/focus priority AF-S | `0` Release, `1` Focus | `IMPLAUSIBLE` since the photo check (section 10): 14 frames from three slots record Release on two slots and Focus on the third, while this byte held one value on all three. No longer writable by a plan | Session round 2: +`0x141` (else −`0x3A`, −`0x52`) should move, not this byte |
-| +`0xA4` | +`0x8C` | Release/focus priority AF-C | `0` Release, `1` Focus | `HYPOTHESIS`; reads Release everywhere, which the same 14 frames also record, but its neighbour is contradicted. No longer writable by a plan | Session round 2 |
-| +`0xAA`…+`0xAC` | +`0x92` | AUTO ISO 1–3 default sensitivity | index 0 = 12800 … 20 = 125, in 1/3 stops | `HYPOTHESIS`; legal, and the same nine values sit in the current-settings block (section 3.3) | Set AUTO1 DEFAULT SENSITIVITY to 400 on one slot: +`0xAA` → `15` |
-| +`0xAD`…+`0xAF` | +`0x95` | AUTO ISO 1–3 maximum sensitivity | 12800 >> index | `HYPOTHESIS`; legal | Set AUTO2 MAX. SENSITIVITY to 1600: +`0xAE` → `3` |
-| +`0xB0`…+`0xB2` | +`0x98` | AUTO ISO 1–3 minimum shutter | helios' measured X-T5 positions: `4` 1/500, `7` 1/250, `8` 1/200, `10` 1/125, `13` 1/60, `15` 1/30, `16` 1/15, `17` 1/8, `18` 1/4, `20` 1 s, `26` AUTO | `HYPOTHESIS`; legal; the X100VI ladder may differ | Set AUTO3 MIN. SHUTTER SPEED to 1/250: +`0xB2` → `7` |
-| +`0xB7` | +`0x9F` | Interlock spot AE & focus area | `1` On | `HYPOTHESIS`; On everywhere | Set it OFF on one slot |
-| +`0x100` | +`0xE8` | Interval priority mode | direction unknown | `HYPOTHESIS` | Toggle it on one slot |
-| +`0x127` | +`0x111` | AF-C custom settings: the selected set | `0`…`4` Set 1…5, `5` Set 6 (custom) | `CONSISTENT` (second pass, section 8.3) | Set SET 4 on one slot: → `3` |
-| +`0x128`…+`0x12C`, +`0x12F`…+`0x133`, +`0x135`…+`0x139` | | AF-C sets 1…5 as shipped: tracking sensitivity, speed tracking sensitivity, zone area switching (`0` Center, `1` Auto, `2` Front) | the three columns of the manual's Set Values table | `CONSISTENT`: identical on every slot of every capture and equal to the manual's table | None needed |
-| +`0x12D`, +`0x134`, +`0x13A` | | AF-C set 6 (custom): the same three parameters | as above | +`0x134` `CONSISTENT` (one slot held `1`, and its frame records speed 1); the other two `HYPOTHESIS` | Edit SET 6 CUSTOM on one slot |
-| +`0x101` | +`0xE9` | RAW recording | `0` Uncompressed, `1` Lossless, `2` Compressed | `HYPOTHESIS`; legal. At the name's shift (+`0x16`) the same pair would instead read Uncompressed and HEIF, so one of the two is needed | Set UNCOMPRESSED on one slot, or look at one test RAF |
-| +`0x103` | +`0xEB` | JPEG/HEIF | `0` JPEG, `1` HEIF | `HYPOTHESIS` | Set HEIF on one slot, or look at the file type of one test shot |
-| +`0x104` | +`0xEC` | Flicker reduction | `0` First frame, `1` All frames | `HYPOTHESIS` | Change it on one slot |
-| +`0x33`, +`0x7C`, +`0x7E`, +`0xA8` | +`0x2A`, +`0x64`, +`0x66`, +`0x90` | helios: "move with edits", not decoded | | Unknown on both bodies | |
+| Offset | X-T5 | Key | Field | Encoding | Status | Evidence |
+|---|---|---|---|---|---|---|
+| −`0x52` | −`0x52` | `is_mode` | IS mode | `0` Continuous, `1` Shooting only | `VERIFIED-HW` | Coded video (2026-12-03); uploaded & read back (2026-12-04) |
+| −`0x4E` | | `wrap_focus_point` | Wrap focus point | `0` Enable, `1` Disable | `VERIFIED-HW` | Coded video (2026-12-04) |
+| −`0x4D` | | `af_illuminator` | AF illuminator | `0` On, `1` Off | `VERIFIED-HW` | Single-slot menu diff (2026-12-03) |
+| −`0x4B` | −`0x4C` | `image_quality_raw_mode` | Image quality RAW companion | `0` JPEG only, `1` RAW only, `2` RAW+JPEG | `CONSISTENT` | Family-crossing guard stays active until JPEG/RAW-only diff |
+| −`0x4A` | | `focus_check` | Focus check | `0` On, `1` Off | `VERIFIED-HW` | Coded video (2026-12-03) |
+| −`0x48` | | `color_space` | Color space | `0` sRGB, `1` Adobe RGB | `VERIFIED-HW` | Coded video (2026-12-03); uploaded & read back (2026-12-04) |
+| −`0x47` | −`0x48` | `long_exposure_nr` | Long exposure NR | `0` On, `1` Off | `VERIFIED-HW` | Coded video (2026-12-04) |
+| −`0x45` | | `corrected_af_frame` | Corrected AF frame | `0` On, `1` Off | `VERIFIED-HW` | Coded video (2026-12-03) |
+| −`0x44` | | `mf_assist` | MF assist | `0` Off, `1` Split (other modes untested) | `VERIFIED-HW` | Coded video (2026-12-04) |
+| −`0x3E` | | `interlock_mf_assist` | Interlock MF assist & focus ring | `0` Off, `1` On | `VERIFIED-HW` | Coded video (2026-12-04) |
+| −`0x3A` | −`0x41` | `af_mf` | AF+MF | `0` Off, `1` On | `VERIFIED-HW` | Single-slot menu diff (2026-12-03); uploaded & read back (2026-12-04) |
+| −`0x27` | | `nd_filter` | ND filter | `0` On, `1` Off | `VERIFIED-HW` | Coded video + shooting-screen ND badge (2026-12-03) |
+| −`0x25` | | `conversion_lens` | Conversion lens | `0` Off, `1` Wide (Tele untested) | `VERIFIED-HW` | Coded video (2026-12-04) |
+| −`0x24` | | `touch_screen_mode` | Touch screen mode | `1` Touch Shooting, `3` AF (Area/Off untested) | `VERIFIED-HW` | Coded video (2026-12-03); uploaded & read back (2026-12-04) |
+| −`0x22` | | `operation_sound` | Operation sound (dial click) | `1` On, `2` Off (silent) | `VERIFIED-HW` | Video audio transient/FFT match across all 7 slots (2026-12-03) |
+| +`0x2F` | +`0x26` | `image_size` | Image size | `0` L, `1` M, `2` S | `CONSISTENT` | Agrees with USB `D18E` and Sports Finder M crop |
+| +`0x31` | +`0x28` | `aspect_ratio` | Aspect ratio | `1` 3:2, `2` 16:9, `3` 1:1 | `CONSISTENT` | Agrees with USB `D18E` (4:3 and 5:4 codes unknown) |
+| +`0x32` | +`0x29` | `image_quality` | Image quality | `0` Fine, `1` Normal, `2` Fine+RAW, `3` Normal+RAW, `4` RAW | `VERIFIED-HW` | `2`, `3` verified via USB restore + `D18F` (2026-12-03) |
+| +`0x83` | +`0x6B` | `smooth_skin` | Smooth Skin | `0` Off, `1` Weak, `2` Strong | `VERIFIED-HW` | `0`, `1` verified via coded video (2026-12-04) |
+| +`0x84` | +`0x6C` | `af_mode` | Focus area mode | `0` Wide/Tracking, `2` Single point, `3` Zone | `VERIFIED-HW` | Single-slot menu diff (2026-12-03): Zone → Single point (`3 → 2`) |
+| +`0x88` | +`0x70` | `af_all` | Focus area mode ALL flag | `0` Off, `1` On | `VERIFIED-HW` | Coded video (2026-12-03): `0 → 1` displayed ALL |
+| +`0x9C` | +`0x84` | `sports_finder` | Sports finder mode | `0` On, `1` Off | `VERIFIED-HW` | Coded video (2026-12-03): `1 → 0` turned On (forced M crop) |
+| +`0x9D` | +`0x85` | `preshot_es` | Pre-shot ES | raw (unconfirmed) | `HYPOTHESIS` | `0 → 1` showed no change under mechanical shutter |
+| +`0x9E` | +`0x86` | `self_timer` | Self-timer | `0` Off, `1` 2s, `2` 10s | `VERIFIED-HW` | Menu diff (`1`, `2`) + uploaded `0` read back (2026-12-03) |
+| +`0xA0` | +`0x88` | `save_self_timer` | Save self-timer setting | `0` Off, `1` On | `VERIFIED-HW` | Coded video (2026-12-03) |
+| +`0xA1` | +`0x89` | `self_timer_lamp` | Self-timer lamp | `0` Off, `1` On | `VERIFIED-HW` | Coded video (2026-12-03) |
+| +`0xA2` | +`0x8A` | `pre_af` | Pre-AF | `0` On, `1` Off | `VERIFIED-HW` | Single-slot menu diff (2026-12-03): `1 → 0` turned On |
+| +`0xA3` | +`0x8B` | `release_priority_afs` | Release/focus priority AF-S | `0` Release, `1` Focus | `VERIFIED-HW` | Single-slot menu diff (2026-12-03): Focus → Release (`1 → 0`), superseding the earlier photo-based `IMPLAUSIBLE` note |
+| +`0xA4` | +`0x8C` | `release_priority_afc` | Release/focus priority AF-C | `0` Release, `1` Focus | `HYPOTHESIS` | Agrees with 14 frames; still behind `--allow-hypothesis` |
+| +`0xAA`…+`0xB2` | +`0x92`…+`0x9A` | `auto_iso{1..3}_{default,max,min_shutter}` | AUTO ISO 1–3 presets | default `20`=125…`0`=12800; max `12800 >> i`; min shutter `10`=1/125, `13`=1/60, `26`=AUTO | `VERIFIED-HW` | Shooting screens + EXIF confirmed 125, 6400/12800, 1/125 & 1/60 (2026-12-03) |
+| +`0xB7` | +`0x9F` | `interlock_spot_ae` | Interlock spot AE & focus area | `0` Off, `1` On | `VERIFIED-HW` | Controlled upload + menu video (2026-12-03) |
+| +`0x100` | +`0xE8` | `interval_priority` | Interval priority mode | `0` Off, `1` On | `VERIFIED-HW` | Coded video (2026-12-03) |
+| +`0x101` | +`0xE9` | `raw_recording` | RAW recording | `0` Uncompressed, `1` Lossless, `2` Compressed | `VERIFIED-HW` | Coded video (2026-12-03): `1 → 0` Uncompressed |
+| +`0x103` | +`0xEB` | `heif` | Select JPEG/HEIF | `0` JPEG, `1` HEIF | `VERIFIED-HW` | Coded video (2026-12-04): `0 → 1` HEIF |
+| +`0x104` | +`0xEC` | `flicker_reduction` | Flicker reduction | `0` Off, `1` All frames (First frame untested) | `VERIFIED-HW` | Coded video (2026-12-03): `0 → 1` Off → All frames |
+| +`0x11D` | +`0x103` | `face_eye_detection` | Face/eye detection | `0` Off, `1` On | `VERIFIED-HW` | Single-slot menu diff (2026-12-03); `0` un-greys Photometry & Subject detection |
+| +`0x123` | +`0x10C` | `subject_detection` | Subject detection | `0` On, `1` Off (active when `+0x11D = 0`) | `VERIFIED-HW` | Coded video with Face/Eye Off (2026-12-04): `1 → 0` turned Subject detection On (Animal) |
+| +`0x125` | +`0x10F` | `af_point_display` | AF point display | `0` Off, `1` On | `VERIFIED-HW` | Controlled upload + menu video (2026-12-03) |
+| +`0x126` | +`0x110` | `num_focus_points` | Number of focus points | `0` 117, `1` 425 | `VERIFIED-HW` | Controlled upload + menu video (2026-12-03) |
+| +`0x127` | +`0x111` | `afc_custom` | AF-C custom settings set | `0`…`4` Set 1…5, `5` Set 6 (custom) | `VERIFIED-HW` | Single-slot menu diff (2026-12-03): Set 1 → Set 4 (`0 → 3`); tables at `+0x128`…`+0x13A` |
+| +`0x141` | +`0x12B` | `instant_af` | Instant AF setting | `0` AF-S, `1` AF-C | `VERIFIED-HW` | Controlled upload + menu video (2026-12-03) |
+| +`0x143` | +`0x12D` | `dof_scale` | Depth-of-field scale | `0` Pixel, `1` Film format | `VERIFIED-HW` | Coded video (2026-12-04) |
+| +`0x144` | +`0x12E` | `shutter_type` | Shutter type | `0` (and legacy `3`) Mechanical, `1` Electronic (`MS+ES` untested) | `VERIFIED-HW` | Coded video (2026-12-04): `3 → 1` switched MS → ES in menu and shooting screen |
 
-Not per slot on the X-T5 (helios; untested here): color space, AF illuminator, wrap focus point, MF assist, IS mode,
-focus check, touch screen mode, drive mode, interval timer shooting.
+**Combinatorial video method & exhaustive negative boundary (2026-12-03 / 2026-12-04):**
+
+Instead of editing menus one setting at a time, each unknown byte is assigned a unique non-empty subset of `{C1…C7}`
+(up to 98 unique bytes per upload using weights 1–4 when baseline values are known), uploaded once with `fuji settings-put`,
+and read off a single ~3-minute menu scroll video. Turning `face_eye_detection` (`+0x11D`) to `0` across all 7 slots
+unmasks `PHOTOMETRY`, `SUBJECT DETECTION`, and `AF RANGE LIMITER`.
+
+Across Rounds 2, 3, and 4 (259 total byte tests covering every non-table byte in `[-0x52…+0x15C]`), seven visible menu
+items never changed on any slot: **PHOTOMETRY**, **DIGITAL TELE-CONV.**, **ISO AUTO SETTING (active bank)**,
+**STORE AF MODE BY ORIENTATION**, **INTERVAL TIMER SHOOTING EXPOSURE SMOOTHING**, **AF RANGE LIMITER**, and the
+**FLASH SETTING** rows (`FLASH FUNCTION`, `RED EYE REMOVAL`, `TTL-LOCK MODE`, `Built-In Flash`). Either they are stored
+camera-wide outside C1–C7, inside sub-tables not exercised by `0 ↔ 1`, or controlled by physical/paired states.
 
 ### 2.3 Floating fields: where the X-T5 shift does not hold
 
@@ -340,14 +370,17 @@ file carries. `settings-patch` turns a downloaded file plus that plan into a fil
 }
 ```
 
-- `look` is a recipe exactly as today (`examples/recipes/`). `behaviour` maps a field key of section 2.2 to a value in
+- `look` is a recipe exactly as today (`examples/recipes/`). `behaviour` maps any writable field key of section 2.2 to a value in
   the menu's words, or `raw=N`. Both are optional per slot; a slot the plan does not name is left alone.
-- Keys a plan can set today: `image_size`, `aspect_ratio`, `image_quality`, `af_mode`, `af_all`, `self_timer`,
-  `raw_recording`, `heif`, `pre_af`, `interlock_spot_ae`, `flicker_reduction`, and
-  `auto_iso{1,2,3}_{default,max,min_shutter}`. The two release priorities left the list in the second pass:
-  photographs contradict the AF-S byte (section 10).
-- Not settable: every floating field (shutter type, face/eye and subject detection, instant AF, AF point display,
-  number of focus points, the preamble flags). The plan is refused by name ("not located yet"), nothing is written.
+- **Keys a plan can set without `--allow-hypothesis` (all `VERIFIED-HW` / `CONSISTENT`):** `image_size`, `aspect_ratio`,
+  `image_quality` (within a RAW family), `is_mode`, `wrap_focus_point`, `af_illuminator`, `focus_check`, `color_space`,
+  `long_exposure_nr`, `corrected_af_frame`, `mf_assist`, `interlock_mf_assist`, `af_mf`, `nd_filter`, `conversion_lens`,
+  `touch_screen_mode`, `operation_sound`, `smooth_skin`, `af_mode`, `af_all`, `sports_finder`, `self_timer`,
+  `save_self_timer`, `self_timer_lamp`, `pre_af`, `release_priority_afs`, `interlock_spot_ae`, `interval_priority`,
+  `raw_recording`, `heif`, `flicker_reduction`, `face_eye_detection`, `subject_detection`, `af_point_display`,
+  `num_focus_points`, `afc_custom`, `instant_af`, `dof_scale`, `shutter_type`, and `auto_iso{1,2,3}_{default,max,min_shutter}`.
+- **Behind `--allow-hypothesis`:** `release_priority_afc`.
+- **Not settable:** remaining unlocated floating fields (`eye_detection`, `subject_detection_type`, preamble helper flags). The plan is refused by name ("not located yet"), nothing is written.
 
 **How `settings-patch` applies it** (`FujiSettingsFile.applyingSlotPlan`, `SlotPlan.swift`; offline):
 

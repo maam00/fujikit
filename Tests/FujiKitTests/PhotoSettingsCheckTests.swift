@@ -155,7 +155,7 @@ struct PhotoSettingsCheckTests {
         let check = PhotoSettingsCheck.run(files: files, settings: settings)
         let afs = try #require(check.fields.first { $0.key == "release_priority_afs" })
         #expect(afs.verdict == .contradicted && afs.summary.contains("12 of 12") && afs.slots[0].examples == ["dscf0001", "dscf0002", "dscf0003"])
-        #expect(afs.slots[0].photoValues == ["Release": 9] && afs.mapStatus == "IMPLAUSIBLE")
+        #expect(afs.slots[0].photoValues == ["Release": 9] && afs.mapStatus == "VERIFIED-HW")
         let bank = try #require(check.autoISO.first { $0.slot == 1 }?.banks.first)
         #expect(bank.maxVerdict == .contradicted && bank.maxSummary.contains("dscf0011") && bank.maxSummary.contains("set by hand"))
         #expect(bank.minVerdict == .contradicted && bank.minSummary.contains("dscf0012 1/30 at ISO 800"))
@@ -220,33 +220,38 @@ struct CandidateAndSessionTests {
             ranks[c.rel, default: []].append(c.rank)
         }
         for (rel, r) in ranks { #expect(r.sorted() == Array(1...r.count), "ranks at \(rel)") }
-        #expect(SettingsMap.candidates(atRel: 0x141).map(\.rank) == [1, 2] && SettingsMap.candidates(atRel: 0x127).isEmpty)
+        #expect(SettingsMap.candidates(atRel: 0x121).map(\.rank) == [1, 2] && SettingsMap.candidates(atRel: 0x127).isEmpty)
         #expect(Set(SettingsMap.candidates.map(\.confidence)) == [.medium, .low], "nothing unconfirmed is ranked high")
         // The diff names the candidates of an unlabelled byte, with the new value decoded.
         let f = try plannedSettings()
         var after = f.bytes
-        after[0xF800 + 0x141] = 1
+        after[0xF800 + 0x121] = 1
         let d = try SettingsDiff.compare(before: f, after: try FujiSettingsFile(bytes: after))
-        let hints = try #require(d.slots.first { $0.rel == 0x141 }).hints
-        #expect(hints.contains { $0.contains("candidate 1 for +0x141 (medium): instant AF") && $0.hasSuffix("AF-C") })
-        #expect(hints.contains { $0.contains("candidate 2") && $0.hasSuffix("Focus") })
+        let hints = try #require(d.slots.first { $0.rel == 0x121 }).hints
+        #expect(hints.contains { $0.contains("candidate 1 for +0x121 (medium): eye detection") && $0.hasSuffix("Right") })
+        #expect(hints.contains { $0.contains("candidate 2") && $0.hasSuffix("Bird") })
         let report = SettingsMap.report(for: f)
         #expect(report.candidates.count == SettingsMap.candidates.count && report.candidates.allSatisfy { $0.raw.count == 7 })
         #expect(report.formattedText().contains("Ranked candidates"))
     }
 
-    @Test("The AF-C tables are fields; the AF-S priority byte photographs contradict is not writable")
+    @Test("The AF-C tables and AF-S priority are hardware-verified and writable; AF-C priority stays behind allowHypothesis")
     func afc() throws {
         let f = try plannedSettings()
         let rows = SettingsMap.report(for: f).rows
-        #expect(rows.first { $0.key == "afc_custom" }?.values[1] == "Set 4" && rows.first { $0.key == "afc_custom" }?.status == "CONSISTENT")
+        #expect(rows.first { $0.key == "afc_custom" }?.values[1] == "Set 4" && rows.first { $0.key == "afc_custom" }?.status == "VERIFIED-HW")
         #expect(rows.first { $0.key == "afc_zone_set4" }?.values.first == "Front" && rows.first { $0.key == "afc_tracking_set2" }?.values.first == "3")
         #expect(SettingsMap.slotField("afc_speed_custom")?.rel == 0x134 && SettingsMap.slotField("afc_zone_custom")?.status == .hypothesis)
         #expect(!SettingsMap.floating.contains { $0.key == "afc_custom" })
-        #expect(SettingsMap.slotField("release_priority_afs")?.status == .implausible)
-        for key in ["release_priority_afs", "release_priority_afc", "afc_custom"] { #expect(FujiSettingsFile.slotField(key) == nil, "\(key)") }
+        #expect(SettingsMap.slotField("release_priority_afs")?.status == .verifiedHW)
+        #expect(FujiSettingsFile.slotField("release_priority_afs")?.status == .verified)
+        #expect(FujiSettingsFile.slotField("afc_custom")?.status == .verified)
+        #expect(FujiSettingsFile.slotField("release_priority_afc")?.status == .hypothesis)
+        #expect(throws: Never.self) {
+            try f.applyingSlotPlan(SlotPlan(slots: [.init(slot: 1, behaviour: ["release_priority_afs": "Release", "afc_custom": "Set 4"])]))
+        }
         #expect(throws: SettingsFileError.self) {
-            try f.applyingSlotPlan(SlotPlan(slots: [.init(slot: 1, behaviour: ["release_priority_afs": "Release"])]), allowHypothesis: true)
+            try f.applyingSlotPlan(SlotPlan(slots: [.init(slot: 1, behaviour: ["release_priority_afc": "Focus"])]), allowHypothesis: false)
         }
     }
 
@@ -269,7 +274,7 @@ struct CandidateAndSessionTests {
         for c in SettingsMap.candidates where c.confidence != .low && c.rel != 0x144 { #expect(tested.contains(c.rel), "\(c.label)") }
         let text = SettingsSession.formattedText()
         #expect(text.contains("about 70 minutes") && text.contains("Round 1: Focus area and detection") && text.contains("C7  AF/MF SETTING > AF-C CUSTOM SETTINGS = SET 4"))
-        #expect(SettingsSession.formattedText(round: 3).contains("+0x145 → 0") && !SettingsSession.formattedText(round: 3).contains("Round 1"))
+        #expect(SettingsSession.formattedText(round: 3).contains("+0x144 → 0") && !SettingsSession.formattedText(round: 3).contains("Round 1"))
     }
 
     @Test("Checking a round: as expected, another byte moved, nothing moved, and the camera-wide change")
