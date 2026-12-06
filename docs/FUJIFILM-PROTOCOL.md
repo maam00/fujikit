@@ -72,7 +72,7 @@ When a row carries two labels, each applies to the part it names.
 | Transport | What it carries on an X100VI | Reaches C1–C7? | Evidence |
 |---|---|---|---|
 | USB PTP, CONNECTION MODE = **USB RAW CONV./BACKUP RESTORE** | Per-slot properties (C1–C7), live "current look" properties, whole settings-file download, in-camera RAW conversion | Yes, property by property | `VERIFIED-HW 2026-10-09`, `VERIFIED-HW 2026-10-15` |
-| USB PTP, same mode, settings-file upload | Whole-file restore (`SendObjectInfo` + `SendObject`) | Yes, whole file only | `CITED helios (MIT)` on an X-T5; `CODE`; not tested on an X100VI |
+| USB PTP, same mode, settings-file upload | Whole-file restore (`SendObjectInfo` + `SendObject`) | Yes, whole file only | `VERIFIED-HW 2026-12-03`, `2026-12-04` on an X100VI fw 1.31: unchanged backup, edited slot files, and multi-slot coded sweeps accepted and read back (section 4.8); `CITED helios (MIT)` on an X-T5 |
 | USB, other modes | USB CARD READER, USB WEBCAM. The X100VI has no USB tether-shooting mode | No | `CITED FUJIFILM X100VI owner's manual` |
 | Bluetooth LE | Registration, Wi-Fi launch, settings backup (download), settings restore (upload, whole file), time, location, shutter | Only by restoring an edited whole file | Backup and unchanged upload `VERIFIED-HW 2026-10-13`; one experimental C7 modification `VERIFIED-HW 2026-10-16`, restart unchecked; production writes blocked |
 | Wi-Fi PTP/IP, camera as access point | Image browsing and import; remote shooting and live view | No property path known | Gallery session `VERIFIED-HW 2026-10-15`; seven full-size JPEG downloads `VERIFIED-HW 2026-10-16`; remote mode `CITED libfuji (MIT)` |
@@ -624,15 +624,17 @@ two misses are explained by the white-balance-shift table (`VERIFIED-HW 2026-10-
 | +`0x7F` / +`0x80` | Color Chrome / CC FX Blue | `0` Off, `1` Weak, `2` Strong | `VERIFIED-HW 2026-10-09` |
 | +`0x81` | Grain strength | `2` Off, `1` Weak, `0` Strong | `VERIFIED-HW 2026-10-09` |
 | +`0x82` | Grain size | `0` Small, `1` Large | `VERIFIED-HW 2026-10-09` |
-| +`0x83` | Smooth Skin | `0` Off, `1` Weak, `2` Strong | `HYPOTHESIS` |
-| +`0x84`, +`0x88` | AF mode, AF "all" flag | X-T5 offsets moved by the X100VI shift | `HYPOTHESIS` |
-| +`0x9E` | Self-timer | `0` off, `1` 2 s, `2` 10 s | `HYPOTHESIS` |
-| +`0xAA` … +`0xB2` | AUTO ISO 1–3: default, maximum, minimum shutter | three bytes each | `HYPOTHESIS` |
-| +`0x101` / +`0x103` | RAW compression / JPEG-HEIF | | `HYPOTHESIS` |
+| +`0x83` | Smooth Skin | `0` Off, `1` Weak, `2` Strong | `0`, `1` `VERIFIED-HW 2026-12-04` (fw 1.31); `2` `HYPOTHESIS` |
+| +`0x84`, +`0x88` | AF mode, AF "all" flag | `2` Single point, `3` Zone, `0` Wide/Tracking; `1` ALL | `VERIFIED-HW 2026-12-03` (fw 1.31) |
+| +`0x9E` | Self-timer | `0` off, `1` 2 s, `2` 10 s | `VERIFIED-HW 2026-12-03` (fw 1.31): set to 2 s and 10 s in menu (`1`, `2`), uploaded `0` read back as `0` |
+| +`0xAA` … +`0xB2` | AUTO ISO 1–3: default, maximum, minimum shutter | three bytes each | `VERIFIED-HW 2026-12-03` (fw 1.31): base 125 (`20`), max 6400/12800 (`1`/`0`), min shutter 1/125 & 1/60 (`10`/`13`) confirmed on shooting screens & EXIF |
+| +`0x101` / +`0x103` | RAW compression / JPEG-HEIF | `0` Uncompressed, `1` Lossless, `2` Compressed / `0` JPEG, `1` HEIF | `VERIFIED-HW 2026-12-03`, `2026-12-04` (fw 1.31) |
+| +`0x11D` / +`0x123` | Face/Eye detection / Subject detection | `1` On, `0` Off / `0` On, `1` Off (when Face/Eye Off) | `VERIFIED-HW 2026-12-03`, `2026-12-04` (fw 1.31) |
+| +`0x144` | Shutter type | `0` (and legacy `3`) Mechanical, `1` Electronic | `VERIFIED-HW 2026-12-04` (fw 1.31) |
+| −`0x52` … −`0x22`, +`0x9C` … +`0x143` | 20+ additional per-slot behaviour fields (IS mode, Color space, Long exposure NR, AF+MF, MF assist, Touch screen, ND filter, Conversion lens, Operation sound, AF-S priority, AF-C set, Instant AF, DOF scale, Flicker, Sports finder, etc.) | See [SETTINGS-FILE-MAP.md](SETTINGS-FILE-MAP.md) | `VERIFIED-HW 2026-12-03`, `2026-12-04` (fw 1.31) |
 | +`0x1E5` | Name | 26-byte field, ASCII, NUL-padded, at most 25 characters | `VERIFIED-HW 2026-10-09`; one-character edits `VERIFIED-HW 2026-10-13` |
 
-Not per slot (on the X-T5, and in the USB slot block): drive mode, image stabilization, exposure compensation and ISO
-itself; only the AUTO ISO ranges are per slot (`CITED helios (MIT)`; `HYPOTHESIS` for the X100VI file).
+Unlike the X-T5 (helios), the X100VI **does** store IS mode (`-0x52`), Color space (`-0x48`), AF illuminator (`-0x4D`), Wrap focus point (`-0x4E`), Focus check (`-0x4A`), MF assist (`-0x44`), Touch screen mode (`-0x24`), ND filter (`-0x27`), Conversion lens (`-0x25`) and Operation sound (`-0x22`) **per slot** in the preamble (`VERIFIED-HW 2026-12-03/04`). Drive mode, exposure compensation, ISO dial position, and the ~7 menu items that stayed unchanged across exhaustive slot sweeps (Photometry, Digital Tele-Conv., ISO AUTO active bank, Store AF by orientation, Exposure smoothing, AF range limiter, Flash rows) are not stored as standalone top-level C1–C7 bytes (see [SETTINGS-FILE-MAP.md](SETTINGS-FILE-MAP.md)).
 
 ### 4.4 Code tables used in the file
 
@@ -735,6 +737,22 @@ All `CODE` (`FujiSettingsFile.swift`, `SettingsLookPatch.swift`, `ble/fuji_ble/x
 - Refuse values whose file code is `HYPOTHESIS` unless explicitly overridden.
 - For monochrome looks, leave Color, Color Chrome, CC FX Blue and the shift entry untouched.
 - After patching, re-parse, recompute the expected checksum, and confirm no byte outside the allowed set changed.
+
+### 4.8 USB restore on the X100VI (fw 1.31)
+
+`VERIFIED-HW 2026-12-03`, `2026-12-04`, one camera, firmware 1.31, CONNECTION MODE USB RAW CONV./BACKUP RESTORE, `fuji settings-put`.
+
+| Step | What was sent | Result |
+|---|---|---|
+| 1 | The camera's own backup, unchanged, as the first operation after power-on | Accepted (`SendObjectInfo` OK, `SendObject` OK, ~1.1 s). After a power cycle all seven slots read back identical over PTP and in a fresh download. 13 bytes differed outside the slots: 2 checksum low-half bytes, 5 volatile bytes, the 5-byte folder-name suffix at `0x15BE` (empty until first restore, populated afterwards), and 1 live-only focus byte at `0x6E8` |
+| 2 | Edited slot files (9 bytes, 52 bytes, and later 14-byte / 5-byte production trip configs) with incremental checksum low-half update at `0x108` | Accepted (~1.7 s). Every edited byte read back verbatim across power cycles; PTP `D18F` immediately reflected uploaded image quality (`3 → 2`), and the camera's on-screen menus and shooting screen reflected every uploaded slot field |
+| 3 | Multi-slot combinatorial test files (63 to 98 unique byte combinations, up to 304 changed slot bytes in one upload) | Accepted (~1.7 s each) and cleanly verified on camera menus (`SETTINGS-FILE-MAP.md` §9.2); final clean restore read back with 0 mismatches across all 7,168 slot bytes |
+
+What this establishes:
+
+- The incremental checksum (`stored' = stored + Δcovered mod 2¹⁶` at `0x108`) is hardware-verified for arbitrary edits inside C1–C7 slot records on fw 1.31. Excluding the two volatile spans of section 4.6, `K` was constant across all fw 1.31 downloads of this body (and differed from fw 1.10).
+- The camera's live current-settings block (`0x428`…`0x9A7`) is separate from C1–C7: after uploading slot edits, switching away from and back to a slot (e.g. `Q → C2 → C1`) loads the updated slot into live memory.
+- Edits outside the slot records remain untested. No refusal has been provoked, so what a bad checksum returns on this body is still unobserved.
 
 ---
 
@@ -963,20 +981,14 @@ As of 2026-10-16, on the X100VI fw 1.10 unless stated.
 
 **Writing through the settings file**
 
-- The full validation rules for edited settings files (checksum, model, serial, firmware, name budget) and how a
-  refusal shows up. One C7 modification was accepted over Bluetooth; an edited USB upload remains untested.
+- The full validation rules for edited settings files (checksum refusal behaviour, model, serial, firmware, name budget). Edited USB uploads inside C1–C7 slot records are `VERIFIED-HW` on fw 1.31 (section 4.8); edits outside slot records remain untested.
 - Whether the experimental C7 Bluetooth modification survives a power cycle. Its name appeared in the menu during
   the session, but the planned restart check was not performed.
-- Whether a USB `SendObject` restore works on the X100VI at all.
-- The checksum: exact excluded ranges, whether `K` depends on the body or firmware, and the meaning of the two volatile
-  spans.
-- The meaning of global bytes `0xEC`, `0xF0`, `0xF1` and `0x8D9`, which changed with manual menu edits.
+- Whether `K` depends only on firmware or also on body identity (constant across all fw 1.31 downloads of one body once section 4.6 volatile spans are excluded; differed on fw 1.10).
 - Why the header identity string is one byte shorter over Bluetooth.
-- The file layout on secure firmware (1.30 and later) and on factory-only firmware.
 - Settings-file codes for 13 of the 20 film simulations were observed by the 2026-10-13 mapping run but are not
   promoted; USB property writes cover all 20.
-- Confirmed file codes for most white-balance modes, Color outside −1…+3 and NR other than −4; and every per-slot
-  non-look field (AF, self-timer, AUTO ISO, RAW compression, HEIF).
+- Full code tables for partially verified multi-option fields (e.g. Shutter Type `MS+ES` code, Conversion Lens `Tele`, Touch Screen `Area`/`Off`, MF Assist modes beyond `Split`, Eye submode / Subject type bytes, and JPEG-only / RAW-only companion `-0x4B`).
 - The second u16 in transaction-state notifications during an upload.
 
 **USB properties**

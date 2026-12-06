@@ -9,7 +9,9 @@
 // dcraw, LibRaw and exiftool document for Fujifilm RAF).
 // Fujifilm maker note (EXIF tag 0x927C): "FUJIFILM", a little-endian u32 offset to its IFD, then a little-endian IFD
 // whose offsets count from the start of the note, whatever the byte order of the surrounding TIFF (the layout
-// exiftool's FujiFilm tag documentation and LibRaw describe). Only FilmMode (0x1401) and Saturation (0x1003) are read.
+// exiftool's FujiFilm tag documentation and LibRaw describe). FilmMode (0x1401) and Saturation (0x1003) give the film
+// simulation; `FujiMakerNote` keeps every short integer and string entry of the note for `fuji settings-check-photos`,
+// with the few tags that command reads named there.
 import Foundation
 
 public struct ExifInfo: Sendable, Equatable {
@@ -28,6 +30,23 @@ public struct ExifInfo: Sendable, Equatable {
     public var fujiFilmMode: Int?
     /// Fujifilm maker note Saturation (0x1003): the colour setting, or the black-and-white simulation's code.
     public var fujiSaturation: Int?
+    /// EXIF ExposureTime (0x829A), seconds.
+    public var exposureTime: Double?
+    /// EXIF FNumber (0x829D).
+    public var fNumber: Double?
+    /// EXIF PhotographicSensitivity (0x8827): the ISO the frame was taken at.
+    public var iso: Int?
+    /// EXIF ExposureProgram (0x8822): 1 manual, 2 program, 3 aperture priority, 4 shutter priority (EXIF 2.32 §4.6.5).
+    public var exposureProgram: Int?
+    /// EXIF MeteringMode (0x9207): 1 average, 2 centre-weighted, 3 spot, 5 pattern (EXIF 2.32 §4.6.5).
+    public var meteringMode: Int?
+    /// EXIF Flash (0x9209); bit 0 says the flash fired (EXIF 2.32 §4.6.5).
+    public var flash: Int?
+    /// EXIF PixelXDimension / PixelYDimension (0xA002 / 0xA003).
+    public var pixelWidth: Int?
+    public var pixelHeight: Int?
+    /// The Fujifilm maker note's integer and string entries, when the note is present.
+    public var fuji: FujiMakerNote?
 
     public var captured: CaptureTime? {
         if let d = dateTimeOriginal, let t = CaptureTime.parseEXIF(d, offset: offsetTimeOriginal) { return t }
@@ -41,6 +60,75 @@ public struct ExifInfo: Sendable, Equatable {
     public var isX100VI: Bool {
         isFujifilm && model?.uppercased().replacingOccurrences(of: " ", with: "") == "X100VI"
     }
+}
+
+/// A Fujifilm maker note as read: every entry that is a string or at most four SHORT / LONG / SLONG values. The named
+/// accessors are the tags `fuji settings-check-photos` compares; tag numbers and code tables are facts from the public
+/// exiftool FujiFilm tag documentation (https://exiftool.org/TagNames/FujiFilm.html), `CITED`, no code. Each table was
+/// checked against X100VI frames whose settings were known from a settings file taken the same hour.
+public struct FujiMakerNote: Sendable, Equatable {
+    public var ints: [Int: [Int]] = [:]
+    public var strings: [Int: String] = [:]
+
+    public init(ints: [Int: [Int]] = [:], strings: [Int: String] = [:]) {
+        self.ints = ints
+        self.strings = strings
+    }
+
+    func first(_ tag: Int) -> Int? { ints[tag]?.first }
+
+    /// Quality (0x1000): "FINE" or "NORMAL", the JPEG compression.
+    public var quality: String? { strings[0x1000]?.trimmingCharacters(in: .whitespaces).uppercased() }
+    /// WhiteBalance (0x1002) as the camera menu names it. Only the codes that map to one menu entry without doubt.
+    public var whiteBalance: String? {
+        first(0x1002).flatMap {
+            [0x0: "Auto", 0x1: "Auto White Priority", 0x2: "Auto Ambience Priority", 0x100: "Daylight", 0x200: "Shade",
+             0x300: "Fluorescent 1", 0x400: "Incandescent", 0x600: "Underwater", 0xFF0: "Kelvin"][$0]
+        }
+    }
+    /// WhiteBalanceFineTune (0x100A): red and blue, stored in steps of 20 on current bodies.
+    public var wbShift: (red: Int, blue: Int)? {
+        guard let v = ints[0x100A], v.count == 2, v[0] % 20 == 0, v[1] % 20 == 0 else { return nil }
+        return (v[0] / 20, v[1] / 20)
+    }
+    /// Clarity (0x100F): the setting times 1000.
+    public var clarity: Int? { first(0x100F).flatMap { $0 % 1000 == 0 ? $0 / 1000 : nil } }
+    /// FocusMode (0x1021): 0 Auto, 1 Manual.
+    public var focusMode: String? { first(0x1021).flatMap { [0: "Auto", 1: "Manual"][$0] } }
+    /// AFMode (0x1022): 1 Single Point, 256 Zone, 512 Wide/Tracking (0 = no autofocus).
+    public var afMode: String? { first(0x1022).flatMap { [1: "Single point", 256: "Zone", 512: "Wide/Tracking"][$0] } }
+    /// PrioritySettings (0x102B): AF-S priority in bits 0-3, AF-C priority in bits 4-7; 1 Release, 2 Focus.
+    public var afsPriority: String? { first(0x102B).flatMap { [1: "Release", 2: "Focus"][$0 & 0xF] } }
+    public var afcPriority: String? { first(0x102B).flatMap { [1: "Release", 2: "Focus"][$0 >> 4 & 0xF] } }
+    /// FocusSettings (0x102D): bits 0-3 the focus mode (0 manual, 1 AF-S, 2 AF-C), bits 4-7 pre-AF (0 Off, 1 On).
+    public var focusModeDetail: String? { first(0x102D).flatMap { [0: "MF", 1: "AF-S", 2: "AF-C"][$0 & 0xF] } }
+    public var preAF: String? { first(0x102D).flatMap { [0: "Off", 1: "On"][$0 >> 4 & 0xF] } }
+    /// AFCSettings (0x102E): tracking sensitivity in bits 0-3, speed tracking sensitivity in bits 4-7, zone area
+    /// switching in bits 8-11 (0 front, 1 auto, 2 centre).
+    public var afcSettings: (tracking: Int, speed: Int, zone: Int)? {
+        first(0x102E).map { ($0 & 0xF, $0 >> 4 & 0xF, $0 >> 8 & 0xF) }
+    }
+    /// ShadowTone (0x1040) and HighlightTone (0x1041): the setting times -16.
+    public var shadow: Double? { first(0x1040).map { -Double($0) / 16 } }
+    public var highlight: Double? { first(0x1041).map { -Double($0) / 16 } }
+    /// GrainEffectRoughness (0x1047), ColorChromeEffect (0x1048), ColorChromeFXBlue (0x104E): 0 Off, 32 Weak, 64 Strong.
+    public var grainStrength: String? { first(0x1047).flatMap { Self.strength[$0] } }
+    public var colorChrome: String? { first(0x1048).flatMap { Self.strength[$0] } }
+    public var colorChromeFXBlue: String? { first(0x104E).flatMap { Self.strength[$0] } }
+    /// GrainEffectSize (0x104C): 16 Small, 32 Large (0 with grain off).
+    public var grainSize: String? { first(0x104C).flatMap { [16: "Small", 32: "Large"][$0] } }
+    /// CropMode (0x104D): non-zero when the frame is a crop (sports finder, digital teleconverter).
+    public var cropped: Bool? { first(0x104D).map { $0 != 0 } }
+    /// ShutterType (0x1050): the shutter the frame was taken with, not the menu setting.
+    public var shutterUsed: String? { first(0x1050).flatMap { [0: "Mechanical", 1: "Electronic", 2: "Electronic", 3: "Electronic front curtain"][$0] } }
+    /// DriveSettings (0x1103), bits 0-7: 0 single, 1 continuous low, 2 continuous high.
+    public var drive: String? { first(0x1103).flatMap { [0: "Single", 1: "Continuous low", 2: "Continuous high"][$0 & 0xFF] } }
+    /// DevelopmentDynamicRange (0x1403): 100, 200 or 400.
+    public var dynamicRange: Int? { first(0x1403).flatMap { [100, 200, 400].contains($0) ? $0 : nil } }
+    /// FacesDetected (0x4100): how many faces the camera had found. Zero does not say detection was off.
+    public var facesDetected: Int? { first(0x4100) }
+
+    static let strength: [Int: String] = [0: "Off", 32: "Weak", 64: "Strong"]
 }
 
 public enum ExifReader {
@@ -133,6 +221,11 @@ public enum ExifReader {
             if e.type == 3 { return u16(e.valueAt) }
             return nil
         }
+        /// One RATIONAL (two LONGs at an offset), as a number.
+        func rational(_ e: Entry) -> Double? {
+            guard e.type == 5, e.count == 1, let off = u32(e.valueAt), let n = u32(base + off), let d = u32(base + off + 4), d != 0 else { return nil }
+            return Double(n) / Double(d)
+        }
 
         var info = ExifInfo()
         let (ifd0Entries, ifd1) = entries(ifd0)
@@ -153,12 +246,22 @@ public enum ExifReader {
                 case 0x9003: info.dateTimeOriginal = string(e)
                 case 0x9004: digitized = string(e)
                 case 0x9011: info.offsetTimeOriginal = string(e)
+                case 0x829A: info.exposureTime = rational(e)
+                case 0x829D: info.fNumber = rational(e)
+                case 0x8822: info.exposureProgram = long(e)
+                case 0x8827: info.iso = long(e)
+                case 0x9207: info.meteringMode = long(e)
+                case 0x9209: info.flash = long(e)
+                case 0xA002: info.pixelWidth = long(e)
+                case 0xA003: info.pixelHeight = long(e)
                 case 0x927C:
                     // MakerNote: UNDEFINED bytes at an offset from the TIFF header.
                     if e.count >= 12, let off = u32(e.valueAt) {
-                        let note = fujifilmMakerNote(b, at: base + off, end: min(end, base + off + e.count))
+                        let noteEnd = min(end, base + off + e.count)
+                        let note = fujifilmMakerNote(b, at: base + off, end: noteEnd)
                         info.fujiFilmMode = note.filmMode
                         info.fujiSaturation = note.saturation
+                        info.fuji = fujifilmMakerNoteEntries(b, at: base + off, end: noteEnd)
                     }
                 default: break
                 }
@@ -200,6 +303,41 @@ public enum ExifReader {
         return (filmMode, saturation)
     }
 
+    /// Every entry of a Fujifilm maker note that is ASCII (up to 64 bytes) or one to four SHORT, LONG or SLONG values.
+    /// Values longer than four bytes sit at an offset from the start of the note. Nil when it isn't a Fujifilm note.
+    static func fujifilmMakerNoteEntries(_ b: [UInt8], at: Int, end: Int) -> FujiMakerNote? {
+        guard at >= 0, end <= b.count, at + 12 <= end, b[at..<(at + 8)].elementsEqual(Array("FUJIFILM".utf8)) else { return nil }
+        func le16(_ o: Int) -> Int? { o >= at && o + 2 <= end ? Int(b[o]) | Int(b[o + 1]) << 8 : nil }
+        func le32(_ o: Int) -> Int? {
+            guard let lo = le16(o), let hi = le16(o + 2) else { return nil }
+            return lo | hi << 16
+        }
+        guard let ifdOffset = le32(at + 8), ifdOffset >= 12, let n = le16(at + ifdOffset), n < 1000 else { return nil }
+        var note = FujiMakerNote()
+        for k in 0..<n {
+            let e = at + ifdOffset + 2 + k * 12
+            guard let tag = le16(e), let type = le16(e + 2), let count = le32(e + 4) else { break }
+            let size = [2: 1, 3: 2, 4: 4, 9: 4][type].map { $0 * count } ?? 0
+            // 0x0010 is the body's internal serial number: never kept.
+            guard tag != 0x0010, size > 0, count <= (type == 2 ? 64 : 4) else { continue }
+            var start = e + 8
+            if size > 4 {
+                guard let off = le32(e + 8) else { continue }
+                start = at + off
+            }
+            guard start >= at, start + size <= end else { continue }
+            switch type {
+            case 2:
+                let text = String(decoding: b[start..<(start + size)].prefix { $0 != 0 }, as: UTF8.self)
+                if !text.isEmpty { note.strings[tag] = text }
+            case 3: note.ints[tag] = (0..<count).compactMap { le16(start + 2 * $0) }
+            case 4: note.ints[tag] = (0..<count).compactMap { le32(start + 4 * $0) }
+            default: note.ints[tag] = (0..<count).compactMap { le32(start + 4 * $0).map { Int(Int32(truncatingIfNeeded: $0)) } }
+            }
+        }
+        return note
+    }
+
     static func be32(_ b: [UInt8], _ o: Int) -> UInt32 {
         UInt32(b[o]) << 24 | UInt32(b[o + 1]) << 16 | UInt32(b[o + 2]) << 8 | UInt32(b[o + 3])
     }
@@ -210,23 +348,66 @@ public enum ExifReader {
 /// serves these and the tests parse them; the byte layout follows EXIF 2.32 §4.6 (big-endian "MM" TIFF here, the
 /// byte order Fujifilm bodies write).
 public enum SyntheticJPEG {
-    /// `filmMode` / `saturation` add a Fujifilm maker note holding those two values (see `ExifReader`).
+    /// What a synthetic frame says about how it was taken: the EXIF exposure tags and extra maker-note entries
+    /// (`fuji settings-check-photos` tests). Everything is optional.
+    public struct Shot: Sendable {
+        public enum NoteValue: Sendable { case shorts([Int]), longs([Int]), slongs([Int]), ascii(String) }
+        public var iso: Int?
+        /// ExposureTime as numerator / denominator, the way the camera writes it (10/1250 for 1/125 s).
+        public var exposure: (Int, Int)?
+        public var fNumber: (Int, Int)?
+        public var program: Int?
+        public var metering: Int?
+        public var flash: Int?
+        public var width: Int?
+        public var height: Int?
+        /// Maker-note entries by tag, beside FilmMode and Saturation.
+        public var note: [Int: NoteValue]
+
+        public init(iso: Int? = nil, exposure: (Int, Int)? = nil, fNumber: (Int, Int)? = nil, program: Int? = nil, metering: Int? = nil,
+                    flash: Int? = nil, width: Int? = nil, height: Int? = nil, note: [Int: NoteValue] = [:]) {
+            self.iso = iso
+            self.exposure = exposure
+            self.fNumber = fNumber
+            self.program = program
+            self.metering = metering
+            self.flash = flash
+            self.width = width
+            self.height = height
+            self.note = note
+        }
+    }
+
+    /// `filmMode` / `saturation` add a Fujifilm maker note holding those two values (see `ExifReader`); `shot` adds
+    /// exposure tags and more maker-note entries.
     public static func make(make: String = "FUJIFILM", model: String = "X100VI", dateTimeOriginal: String,
                             offset: String? = nil, payloadBytes: Int = 4096, seed: UInt8 = 0,
-                            filmMode: Int? = nil, saturation: Int? = nil) -> Data {
+                            filmMode: Int? = nil, saturation: Int? = nil, shot: Shot? = nil) -> Data {
         // --- TIFF (big-endian) ---
         var t = [UInt8]()
         func p16(_ v: Int) { t += [UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF)] }
         func p32(_ v: Int) { t += [UInt8(v >> 24 & 0xFF), UInt8(v >> 16 & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF)] }
+        func b32(_ v: Int) -> [UInt8] { [UInt8(v >> 24 & 0xFF), UInt8(v >> 16 & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF)] }
         let thumb: [UInt8] = [0xFF, 0xD8, 0xFF, 0xD9]
         func ascii(_ s: String) -> [UInt8] { Array(s.utf8) + [0] }
         let makeB = ascii(make), modelB = ascii(model), dtoB = ascii(dateTimeOriginal), offB = offset.map(ascii)
+        // The exposure tags: SHORT / LONG values sit in the entry, a RATIONAL is eight bytes in the data area.
+        var inline: [(tag: Int, type: Int, value: Int)] = []
+        var rationals: [(tag: Int, n: Int, d: Int)] = []
+        if let shot {
+            for (tag, v) in [(0x8822, shot.program), (0x8827, shot.iso), (0x9207, shot.metering), (0x9209, shot.flash)] {
+                if let v { inline.append((tag, 3, v << 16)) }
+            }
+            for (tag, v) in [(0xA002, shot.width), (0xA003, shot.height)] { if let v { inline.append((tag, 4, v)) } }
+            if let e = shot.exposure { rationals.append((0x829A, e.0, e.1)) }
+            if let f = shot.fNumber { rationals.append((0x829D, f.0, f.1)) }
+        }
         // Offsets: header 8, IFD0 (3 entries) at 8, then Exif IFD, then IFD1, then data.
         let ifd0At = 8
         let ifd0Size = 2 + 3 * 12 + 4
         let exifAt = ifd0At + ifd0Size
-        let note = makerNote(filmMode: filmMode, saturation: saturation)
-        let exifCount = (offB == nil ? 1 : 2) + (note == nil ? 0 : 1)
+        let note = makerNote(filmMode: filmMode, saturation: saturation, more: shot?.note ?? [:])
+        let exifCount = (offB == nil ? 1 : 2) + (note == nil ? 0 : 1) + inline.count + rationals.count
         let exifSize = 2 + exifCount * 12 + 4
         let ifd1At = exifAt + exifSize
         let ifd1Size = 2 + 2 * 12 + 4
@@ -236,6 +417,7 @@ public enum SyntheticJPEG {
         let dtoAt = dataAt; dataAt += dtoB.count
         let offAt = dataAt; dataAt += offB?.count ?? 0
         let thumbAt = dataAt; dataAt += thumb.count
+        let rationalAt = dataAt; dataAt += rationals.count * 8
         let noteAt = dataAt
         t += [0x4D, 0x4D]; p16(42); p32(ifd0At)
         p16(3)
@@ -246,6 +428,8 @@ public enum SyntheticJPEG {
         p16(exifCount)
         p16(0x9003); p16(2); p32(dtoB.count); p32(dtoAt)
         if let offB { p16(0x9011); p16(2); p32(offB.count); p32(offAt) }
+        for e in inline { p16(e.tag); p16(e.type); p32(1); p32(e.value) }
+        for (i, r) in rationals.enumerated() { p16(r.tag); p16(5); p32(1); p32(rationalAt + i * 8) }
         if let note { p16(0x927C); p16(7); p32(note.count); p32(noteAt) }
         p32(0)
         p16(2)
@@ -258,6 +442,7 @@ public enum SyntheticJPEG {
         t += dtoB
         if let offB { t += offB }
         t += thumb
+        for r in rationals { t += b32(r.n); t += b32(r.d) }
         if let note { t += note }
         // --- JPEG ---
         var j: [UInt8] = [0xFF, 0xD8, 0xFF, 0xE1]
@@ -274,15 +459,40 @@ public enum SyntheticJPEG {
         return Data(j)
     }
 
-    /// A Fujifilm maker note with FilmMode and/or Saturation: "FUJIFILM", IFD offset 12, a little-endian IFD.
-    /// Nil when neither value is given.
-    static func makerNote(filmMode: Int?, saturation: Int?) -> [UInt8]? {
-        let entries = [(0x1003, saturation), (0x1401, filmMode)].compactMap { tag, v in v.map { (tag, $0) } }
-        guard !entries.isEmpty else { return nil }
+    /// A Fujifilm maker note: "FUJIFILM", IFD offset 12, a little-endian IFD sorted by tag, then the values that do
+    /// not fit an entry (offsets count from the start of the note). Nil when there is nothing to put in it.
+    static func makerNote(filmMode: Int?, saturation: Int?, more: [Int: Shot.NoteValue] = [:]) -> [UInt8]? {
+        var values = more
+        if let saturation { values[0x1003] = .shorts([saturation]) }
+        if let filmMode { values[0x1401] = .shorts([filmMode]) }
+        guard !values.isEmpty else { return nil }
         func l16(_ v: Int) -> [UInt8] { [UInt8(v & 0xFF), UInt8(v >> 8 & 0xFF)] }
-        var m = Array("FUJIFILM".utf8) + [12, 0, 0, 0] + l16(entries.count)
-        for (tag, value) in entries { m += l16(tag) + l16(3) + [1, 0, 0, 0] + l16(value) + [0, 0] }
-        return m + [0, 0, 0, 0]
+        func l32(_ v: Int) -> [UInt8] { let u = UInt32(truncatingIfNeeded: v); return [UInt8(u & 0xFF), UInt8(u >> 8 & 0xFF), UInt8(u >> 16 & 0xFF), UInt8(u >> 24)] }
+        let tags = values.keys.sorted()
+        var entries = [UInt8](), data = [UInt8]()
+        let dataAt = 12 + 2 + tags.count * 12 + 4
+        for tag in tags {
+            let (type, count, bytes): (Int, Int, [UInt8]) = switch values[tag]! {
+            case .shorts(let v): (3, v.count, v.flatMap(l16))
+            case .longs(let v): (4, v.count, v.flatMap(l32))
+            case .slongs(let v): (9, v.count, v.flatMap(l32))
+            case .ascii(let text): (2, text.utf8.count + 1, Array(text.utf8) + [0])
+            }
+            entries += l16(tag) + l16(type) + l32(count)
+            if bytes.count <= 4 {
+                entries += bytes + [UInt8](repeating: 0, count: 4 - bytes.count)
+            } else {
+                entries += l32(dataAt + data.count)
+                data += bytes
+            }
+        }
+        var out = Array("FUJIFILM".utf8)
+        out += [12, 0, 0, 0]
+        out += l16(tags.count)
+        out += entries
+        out += [0, 0, 0, 0]
+        out += data
+        return out
     }
 
     /// A minimal RAF: header with the embedded-JPEG pointer at 84/88, then `jpeg`, then filler "CFA" bytes.

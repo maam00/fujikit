@@ -5,9 +5,9 @@
 //   - Desktop backup/restore moves the file verbatim: backup = GetObjectInfo(0) + GetObject(0); restore =
 //     SendObjectInfo([0,0], 1076-byte ObjectInfo, format 0x5000) + SendObject. The file's checksum appears to be
 //     computed and validated by the camera, not the computer (hypothesis); the "0100" version at 0x10 is checked first.
-//   - The X100VI file checksum is NOT hardware-validated. The incremental sum below is a hypothesis for
-//     narrow slot edits. Two real backups from different days disagree under a whole-payload sum; excluding two
-//     candidate counter regions fits both, but those files contain no slot changes.
+//   - The X100VI file checksum's incremental update (stored' = stored + Δcovered) was hardware-verified on an X100VI
+//     fw 1.31 over USB for edits inside slot records (2026-12-03/04, docs §4.8); excluding the two volatile spans gives a
+//     constant K across all fw 1.31 downloads of one body. Edits outside slot records remain a hypothesis.
 //     BLESlotWriter refuses modified settings writes on real hardware until independent evidence validates it.
 // Slot geometry and look encodings: ble/maps/x100vi-fw110.json (verified against PTP read-back). The non-look per-slot
 // fields here are helios' X-T5 offsets moved by the X100VI's measured shift; all but three are hypotheses until a
@@ -174,7 +174,7 @@ public struct FujiSettingsFile: Sendable, Equatable {
 
     /// A per-slot setting outside the look.
     public struct SlotField: Sendable {
-        public enum Status: String, Sendable { case consistent, hypothesis }
+        public enum Status: String, Sendable { case verified, consistent, hypothesis }
         public var key: String
         public var rel: Int
         public var codes: [Int: String]
@@ -183,22 +183,39 @@ public struct FujiSettingsFile: Sendable, Equatable {
     }
 
     static let xt5 = "helios X-T5 map"
-    /// Mirrors ble/fuji_ble/x100vi_settings.py `EXT_FIELDS` (the single-byte, named-code subset).
+    /// Writable single-byte per-slot behaviour fields (X100VI fw 1.31 verified + remaining hypotheses).
     public static let slotFields: [SlotField] = [
         SlotField(key: "image_size", rel: 0x2F, codes: [0: "L", 1: "M", 2: "S"], status: .consistent,
                   evidence: "\(xt5) +0x26 moved +9 like NR/clarity; 0 = L on 7/7 with D18E = L 3:2"),
         SlotField(key: "aspect_ratio", rel: 0x31, codes: [1: "3:2", 2: "16:9", 3: "1:1"], status: .consistent,
                   evidence: "\(xt5) +0x28 +9; 1 = 3:2 on 7/7 with D18E = L 3:2"),
         SlotField(key: "image_quality", rel: 0x32, codes: [0: "Fine", 1: "Normal", 2: "Fine+RAW", 3: "Normal+RAW", 4: "RAW"],
-                  status: .consistent, evidence: "\(xt5) +0x29 +9; 2 on 7/7 with D18F = 4"),
-        SlotField(key: "af_mode", rel: 0x84, codes: [2: "Single point", 3: "Zone", 0: "Wide/Tracking"], status: .hypothesis,
-                  evidence: "\(xt5) +0x6C +0x18, right after smooth skin; ALL = 0 + flag at +0x88"),
-        SlotField(key: "af_all", rel: 0x88, codes: [0: "off", 1: "on"], status: .hypothesis, evidence: "\(xt5) +0x70 +0x18"),
-        SlotField(key: "self_timer", rel: 0x9E, codes: [0: "Off", 1: "2s", 2: "10s"], status: .hypothesis, evidence: "\(xt5) +0x86 +0x18"),
+                  status: .verified, evidence: "\(xt5) +0x29 +9; Fine+RAW/Normal+RAW verified on X100VI fw 1.31 via USB restore + D18F read-back (2026-12-03)"),
+        SlotField(key: "af_mode", rel: 0x84, codes: [2: "Single point", 3: "Zone", 0: "Wide/Tracking"], status: .verified,
+                  evidence: "verified on X100VI fw 1.31 (2026-12-03): Zone → Single point moved +0x84 (3 → 2)"),
+        SlotField(key: "af_all", rel: 0x88, codes: [0: "Off", 1: "On"], status: .verified,
+                  evidence: "verified on X100VI fw 1.31 coded video (2026-12-03): 0 → 1 displayed AF MODE ALL"),
+        SlotField(key: "self_timer", rel: 0x9E, codes: [0: "Off", 1: "2s", 2: "10s"], status: .verified,
+                  evidence: "verified on X100VI fw 1.31 (2026-12-03): set 2s/10s in menu (1, 2); uploaded 0 read back as 0"),
         SlotField(key: "raw_recording", rel: 0x101, codes: [0: "Uncompressed", 1: "Lossless compressed", 2: "Compressed"],
-                  status: .hypothesis, evidence: "\(xt5) +0xE9 +0x18"),
-        SlotField(key: "heif", rel: 0x103, codes: [0: "JPEG", 1: "HEIF"], status: .hypothesis, evidence: "\(xt5) +0xEB +0x18"),
-    ]
+                  status: .verified, evidence: "verified on X100VI fw 1.31 coded video (2026-12-03): 1 → 0 switched Lossless to Uncompressed"),
+        SlotField(key: "heif", rel: 0x103, codes: [0: "JPEG", 1: "HEIF"], status: .verified,
+                  evidence: "verified on X100VI fw 1.31 coded video (2026-12-04): 0 → 1 switched JPEG to HEIF"),
+    ] + SettingsMap.behaviourKeys.compactMap { key in
+        SettingsMap.slotField(key).flatMap { f -> SlotField? in
+            guard case .codes(let codes) = f.encoding, f.length == 1 else { return nil }
+            let status: SlotField.Status = switch f.status {
+            case .verifiedHW: .verified
+            case .consistent: .consistent
+            case .hypothesis, .implausible: .hypothesis
+            }
+            return SlotField(key: f.key, rel: f.rel, codes: codes, status: status, evidence: f.evidence)
+        }
+    }
+
+    /// Image quality's RAW family, as the X-T5 stores it beside the menu index (helios): JPEG only, RAW+JPEG, RAW only.
+    /// A change of family also needs the companion byte, whose X100VI offset is only a candidate (SettingsMap, −0x4B).
+    static func rawFamily(imageQuality raw: Int) -> Int? { [0: 0, 1: 0, 2: 2, 3: 2, 4: 1][raw] }
 
     public static func slotField(_ key: String) -> SlotField? { slotFields.first { $0.key == key } }
 
@@ -263,6 +280,12 @@ public struct FujiSettingsFile: Sendable, Equatable {
                 }
                 guard (0...255).contains(raw) else { throw SettingsFileError.invalid("\(key): raw \(raw) doesn't fit a byte") }
                 let at = a + f.rel
+                if key == "image_quality", raw != Int(out[at]),
+                   Self.rawFamily(imageQuality: raw) == nil || Self.rawFamily(imageQuality: raw) != Self.rawFamily(imageQuality: Int(out[at])) {
+                    throw SettingsFileError.invalid("image_quality \(f.codes[Int(out[at])] ?? "raw \(out[at])") → \(f.codes[raw] ?? "raw \(raw)") "
+                        + "switches between RAW+JPEG, JPEG-only and RAW-only. On the X-T5 that also moves a companion byte; its X100VI "
+                        + "offset is only a candidate (-0x4B), so this edit is refused until that byte is confirmed")
+                }
                 lines.append("C\(s) \(key) \(f.codes[Int(out[at])] ?? "raw \(out[at])") → \(f.codes[raw] ?? "raw \(raw)")"
                     + (f.status == .hypothesis ? "  [HYPOTHESIS]" : ""))
                 out[at] = UInt8(raw)

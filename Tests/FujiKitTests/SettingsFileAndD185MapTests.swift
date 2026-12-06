@@ -176,11 +176,15 @@ struct SettingsFileTests {
         #expect(FujiSettingsFile.validate(original: f, patched: r.file, allowed: r.allowed).isEmpty)
     }
 
-    @Test("Hypothesis fields need the flag; names are checked; tampering is caught")
+    @Test("Hypothesis fields need the flag; verified fields do not; names are checked; tampering is caught")
     func guards() throws {
         let f = try FujiSettingsFile(bytes: syntheticSettings())
-        #expect(throws: SettingsFileError.self) { try f.patched([.field(slot: 1, key: "af_mode", value: "Single point")]) }
-        let r = try f.patched([.field(slot: 1, key: "af_mode", value: "single point")], allowHypothesis: true)
+        // release_priority_afc is still a hypothesis and requires allowHypothesis.
+        #expect(throws: SettingsFileError.self) { try f.patched([.field(slot: 1, key: "release_priority_afc", value: "Focus")]) }
+        let rh = try f.patched([.field(slot: 1, key: "release_priority_afc", value: "focus")], allowHypothesis: true)
+        #expect(rh.file.value("release_priority_afc", slot: 1)?.raw == 1)
+        // af_mode is hardware-verified and works without allowHypothesis.
+        let r = try f.patched([.field(slot: 1, key: "af_mode", value: "single point")])
         #expect(r.file.value("af_mode", slot: 1)?.raw == 2)
         #expect(throws: SettingsFileError.self) { try f.patched([.name(slot: 1, String(repeating: "x", count: 26))]) }
         #expect(throws: SettingsFileError.self) { try f.patched([.name(slot: 1, "Café")]) }
