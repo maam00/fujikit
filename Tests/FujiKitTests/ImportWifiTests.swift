@@ -112,7 +112,7 @@ struct ImportWifiTests {
         #expect(FujiEvents.parse(Data([0x05, 0x00, 0x22])).isEmpty)
     }
 
-    @Test("Fujifilm Wi-Fi ObjectInfo: libfuji's captured bytes parse (size @13, name @52, date after it)")
+    @Test("Fujifilm Wi-Fi ObjectInfo: standard ISO 15740 size @8, ignoring ThumbFormat/ThumbCompressedSize @12–17 (issue #21)")
     func libfujiObjectInfoSample() throws {
         // lib/data.c:77-82: the variable part of a real Fuji ObjectInfo, after the 52 fixed bytes.
         let sample = """
@@ -125,16 +125,19 @@ struct ImportWifiTests {
         let tail = try #require(Data(hexString: sample.filter { !$0.isWhitespace }))
         var head = Data(count: 52)
         head[4] = 0x01; head[5] = 0x38              // 0x3801 EXIF/JPEG
-        head[8] = 0x00; head[9] = 0x00; head[10] = 0x10   // fuji_max_partial_size 0x100000 @8
-        let size: UInt32 = 6_123_456
-        for k in 0..<4 { head[13 + k] = UInt8(size >> (8 * UInt32(k)) & 0xFF) }   // compressed_size @13 (unaligned)
+        let size: UInt32 = 18_500_000               // 40 MP X-E5 JPEG size @8
+        for k in 0..<4 { head[8 + k] = UInt8(size >> (8 * UInt32(k)) & 0xFF) }
+        // Standard ThumbFormat 0x3801 @12 and ThumbCompressedSize 40,000 @14.
+        // Reading u32 @13 would misread 0x38 + (40_000 << 8) = 10,240,056 (~10.2 MB) and truncate the JPEG.
+        head[12] = 0x01; head[13] = 0x38
+        let thumbSize: UInt32 = 40_000
+        for k in 0..<4 { head[14 + k] = UInt8(thumbSize >> (8 * UInt32(k)) & 0xFF) }
         let info = try #require(PTPObjectInfo(head + tail, layout: .fujiWifi))
         #expect(info.filename == "DSCF5087.JPG")
-        #expect(info.size == 6_123_456)
+        #expect(info.size == 18_500_000)
         #expect(info.captureDate == "20150524T011710")
         #expect(CaptureTime.parsePTP(info.captureDate!)?.iso == "2015-05-24T01:17:10")
-        // The same bytes read with the USB layout take the size from offset 8 instead.
-        #expect(PTPObjectInfo(head + tail, layout: .standard)?.size == 0x0010_0000)
+        #expect(PTPObjectInfo(head + tail, layout: .standard)?.size == 18_500_000)
     }
 
     // MARK: Whole import over TCP
@@ -214,6 +217,21 @@ struct ImportWifiTests {
         let setReal = try #require(r.commands.indices.filter { r.commands[$0].op == PTP.Op.setDevicePropValue && r.commands[$0].params == [0xD227] }.dropFirst().first)
         let firstInfo = try #require(r.commands.firstIndex { $0.op == PTP.Op.getObjectInfo })
         #expect(setReal < firstInfo)
+    }
+
+    @Test("X-E5 fallback (issue #21): standard ISO 15740 ObjectInfo with thumbnail metadata downloads full JPEG without truncation")
+    func xe5ObjectInfoFallbackFullDownload() async throws {
+        var b = FakeFujiWifiCamera.Behavior()
+        b.answersObjectProps = false
+        b.lieAboutSize = true
+        // FakeFujiWifiCamera encodes ThumbFormat 0x3801 @12 and ThumbCompressedSize @14 (~400 B → ~100 KB if misread @13).
+        // Use a 600 KB JPEG so misreading @13 would stop early and fail JPEGCheck.isComplete ("doesn't end like a JPEG").
+        let run = try await WifiRun(behavior: b, jpegBytes: 600_000, olderCount: 0, todayCount: 2)
+        defer { run.cleanup() }
+        let summary = try await run.importAll()
+        #expect(summary.failures.isEmpty)
+        #expect(summary.saved.count == 3) // 2 JPEGs + 1 RAF
+        try run.expectFilesIdentical(summary)
     }
 
     @Test("Size placeholder and no D227: the download keeps asking past the announced size until the camera has no more")
