@@ -28,8 +28,8 @@ struct ImportUSBTests {
         #expect(i.size == 25_000_000 && i.filename == "DSCF0008.JPG" && i.captureDate == "20261009T150000")
         #expect(!i.isFolder)
         #expect(PTPObjectInfo(PTPObjectInfo.encode(layout: .standard, format: 0x3001, size: 0, filename: "100_FUJI", captureDate: nil), layout: .standard)?.isFolder == true)
-        // Fujifilm Wi-Fi variant: size at 13.
-        let w = PTPObjectInfo.encode(layout: .fujiWifi, size: 123_456, filename: "A.JPG", captureDate: nil)
+        // Wi-Fi ObjectInfo also uses standard offset 8 (even with ThumbFormat/ThumbCompressedSize at 12–17).
+        let w = PTPObjectInfo.encode(layout: .fujiWifi, size: 123_456, filename: "A.JPG", captureDate: nil, thumbSize: 40_000)
         #expect(PTPObjectInfo(w, layout: .fujiWifi)?.size == 123_456)
     }
 

@@ -853,9 +853,11 @@ highest handles were the newest files (`VERIFIED-HW 2026-10-15`). One handle per
 (`VERIFIED-HW 2026-10-15`), so whether RAW files of RAW+JPEG frames are offered over Wi-Fi is unknown.
 
 **Describing a file.** The fast path asks object properties with `GetObjectPropValue` (`0x9803`): ObjectSize
-`DC04`, ObjectFileName `DC07`, DateCreated `DC08` (`CITED fuji-bridge (MIT)`, X100VI fw 1.32). The fallback is
-`GetObjectInfo` in FUJIFILM's Wi-Fi variant: compressed size is the unaligned u32 at offset 13, the filename a PTP
-string at offset 52 (`CITED libfuji (MIT)`).
+`DC04`, ObjectFileName `DC07`, DateCreated `DC08` (`CITED fuji-bridge (MIT)`, X100VI fw 1.32). Bodies that do not answer
+object properties (seen on X-E5 fw 1.12 in issue #21) fall back to `GetObjectInfo`, which uses the standard ISO 15740
+header: compressed size is the u32 at offset 8, `ThumbFormat`/`ThumbCompressedSize` at 12–17, and the filename a PTP
+string at offset 52 (`CITED libfuji (MIT)` — its live `fuji_download_file_ex` uses standard libpict
+`ptp_parse_object_info`, not its unused `PtpFujiObjectInfo` struct that placed size at offset 13).
 
 **Finding: DateCreated is a placeholder.** On fw 1.10 over Wi-Fi:
 

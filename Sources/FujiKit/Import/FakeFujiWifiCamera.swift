@@ -10,8 +10,8 @@
 // - D621 = u32 n, n × u32 handles, newest first like the X100VI (fuji-bridge Session.swift afterHandshake).
 // - Version props DF22/DF24 = 0x2000C, DF25 = 5, DF21 = 0x2000A (fakecam.py `prop`).
 // - GetObjectPropValue 0x9803: DC04 → u64 size, DC07 → PTP string name, DC08 → PTP string date (VirtualBody).
-// - GetObjectInfo: Fujifilm layout, size at 13 (102400 until D227 = 1 when `lieAboutSize`), name PTP string at 52,
-//   then date / empty / "Orientation:1" (libfuji lib/data.c:77-82).
+// - GetObjectInfo: standard ISO 15740 layout, size at 8 (102400 until D227 = 1 when `lieAboutSize`), thumb format/size
+//   at 12/14, name PTP string at 52, then date / empty / "Orientation:1" (libfuji lib/data.c:77-82).
 // - GetPartialObject 0x101B (handle, offset, length) → that slice; GetThumb 0x100A → a small JPEG.
 // - Goodbye 08 00 00 00 FF FF FF FF closes the socket (libfuji fuji.c:52-54).
 import Foundation
@@ -280,7 +280,9 @@ public final class FakeFujiWifiCamera: @unchecked Sendable {
             guard let f = frame(p0) else { respond(code, tid, PTP.Response.invalidObjectHandle, conn); return }
             conn.infoSeen.insert(p0)
             let honest = !behavior.lieAboutSize || lock.withLock { realSize == 1 }
-            dataAndOK(code, tid, PTPObjectInfo.encode(layout: .fujiWifi, size: honest ? f.data.count : 102_400, filename: f.name, captureDate: f.date), conn)
+            dataAndOK(code, tid, PTPObjectInfo.encode(layout: .fujiWifi, size: honest ? f.data.count : 102_400,
+                                                      filename: f.name, captureDate: f.date,
+                                                      thumbSize: UInt32(Self.thumbJPEG.count)), conn)
         case PTP.Op.getObjectHandles:
             dataAndOK(code, tid, FujiArray.encode(frames.map(\.handle)), conn)
         case PTP.Op.getThumb:

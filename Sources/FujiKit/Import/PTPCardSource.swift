@@ -8,8 +8,8 @@
 // - Wi-Fi: name/size/date via MTP GetObjectPropValue (0x9803) of ObjectFileName 0xDC07 / ObjectSize 0xDC04 /
 //   DateCreated 0xDC08 (~10 ms each) instead of GetObjectInfo (500–700 ms each on an X100VI); a body that doesn't
 //   answer gets libfuji's D227 = 1 so ObjectInfo reports the real size (libfuji lib/fujiptp.h:57-63).
-// - Wi-Fi ObjectInfo: compressed_size is the unaligned u32 at offset 13, filename a PTP string at 52
-//   (libfuji lib/fujiptp.h:457-483 `PtpFujiObjectInfo`, lib/data.c:70-84). USB ObjectInfo is standard (size at 8).
+// - Wi-Fi ObjectInfo: standard ISO 15740 layout — ObjectCompressedSize is u32 at offset 8, filename a PTP string at 52
+//   (libfuji's actual download path uses libpict `ptp_parse_object_info`, not its unused `PtpFujiObjectInfo` struct).
 // - D226 = 2 (originals) for the whole import, back to 0 at the end. `photoSize = .resized` asks for the
 //   camera's own smartphone-size copies instead (D22E = resize rate, then D226 = 1; docs/FUJIFILM-PROTOCOL.md §5.4):
 //   the browse copies the iPhone app pulls first, with originals fetched on demand.
@@ -28,7 +28,7 @@ public actor PTPCardSource: PhotoSource {
     public enum Layout: Sendable, Equatable {
         /// ISO 15740 ObjectInfo, GetObjectHandles: USB.
         case standard
-        /// Fujifilm's Wi-Fi variant: handles from D621/D222, ObjectInfo size at 13, object-property fast path.
+        /// Fujifilm's Wi-Fi variant: handles from D621/D222, object-property fast path, standard ISO 15740 ObjectInfo.
         case fujiWifi
     }
 
@@ -511,13 +511,15 @@ public struct PTPObjectInfo: Sendable, Equatable {
     /// Association (folder such as DCIM/100_FUJI): format 0x3001.
     public var isFolder: Bool { format == 0x3001 }
 
-    /// Standard: ISO 15740 §5.5.2 (ObjectCompressedSize u32 @8). Fujifilm Wi-Fi: compressed_size u32 @13
-    /// (libfuji `PtpFujiObjectInfo`). Both: Filename, CaptureDate, ModificationDate, Keywords as PTP strings from @52.
+    /// ISO 15740 §5.5.2 (ObjectCompressedSize u32 @8; Filename, CaptureDate, ModificationDate, Keywords as PTP strings
+    /// from @52). Both USB and Fujifilm Wi-Fi use this layout: libfuji's live `fuji_download_file_ex` parses ObjectInfo
+    /// with standard libpict `ptp_parse_object_info` (offset 8), while its unused `PtpFujiObjectInfo` struct had offset
+    /// 13 — which lands on the high byte of ThumbFormat (0x3801) + low 3 bytes of ThumbCompressedSize (~thumb × 256).
     public init?(_ data: Data, layout: PTPCardSource.Layout) {
         let b = [UInt8](data)
         guard b.count > 52 else { return nil }
         format = LE.u16(b, 4)
-        size = Int(LE.u32(b, layout == .fujiWifi ? 13 : 8))
+        size = Int(LE.u32(b, 8))
         var r = PTPReader(Data(b[52...]))
         guard let name = try? r.string(), !name.isEmpty else { return nil }
         filename = (name as NSString).lastPathComponent
@@ -525,19 +527,20 @@ public struct PTPObjectInfo: Sendable, Equatable {
         captureDate = (date?.isEmpty ?? true) ? nil : date
     }
 
-    /// Builds a dataset in `layout` (fake cameras and tests). The Fujifilm one mirrors libfuji's captured X-T sample
-    /// (lib/data.c:77-82): filename, date "YYYYMMDDThhmmss", empty modification date, "Orientation:1".
+    /// Builds a standard ISO 15740 ObjectInfo dataset (fake cameras and tests). For `.fujiWifi`, appends `"Orientation:1"`
+    /// in the keywords string like libfuji's captured sample (`lib/data.c:77-82`) and optionally fills `ThumbFormat`
+    /// (`@12`) and `ThumbCompressedSize` (`@14`).
     public static func encode(layout: PTPCardSource.Layout, format: UInt16 = 0x3801, size: Int, filename: String,
-                              captureDate: String?, maxPartial: UInt32 = 0x0010_0000) -> Data {
+                              captureDate: String?, thumbSize: UInt32 = 0) -> Data {
         var head = [UInt8](repeating: 0, count: 52)
+        func put16(_ v: UInt16, _ at: Int) { head[at] = UInt8(v & 0xFF); head[at + 1] = UInt8(v >> 8) }
         func put32(_ v: UInt32, _ at: Int) { for k in 0..<4 { head[at + k] = UInt8(v >> (8 * UInt32(k)) & 0xFF) } }
         head[0] = 1; head[2] = 1                       // storage 0x00010001
-        head[4] = UInt8(format & 0xFF); head[5] = UInt8(format >> 8)
-        if layout == .fujiWifi {
-            put32(maxPartial, 8)
-            put32(UInt32(truncatingIfNeeded: size), 13)
-        } else {
-            put32(UInt32(truncatingIfNeeded: size), 8)
+        put16(format, 4)
+        put32(UInt32(truncatingIfNeeded: size), 8)
+        if thumbSize > 0 {
+            put16(0x3801, 12)                          // ThumbFormat: EXIF/JPEG
+            put32(thumbSize, 14)                       // ThumbCompressedSize
         }
         var d = Data(head)
         d.append(PTPPack.string(filename))
