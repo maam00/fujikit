@@ -21,7 +21,8 @@ fuji import-wifi --last 10 --dest ~/Pictures/Fuji
 ```
 
 - **Basic firmware (e.g. X100VI 1.10):** Open camera AP; `--last N` full-size JPEG download verified on hardware.
-- **Secure firmware (1.30+):** Hidden WPA2 SSID + passphrase read over encrypted BLE is implemented in code (`FujiWifiWake` / `WifiJoin`) and ready for hardware verification.
+- **Secure firmware (e.g. X-E5 1.12, X100VI 1.30+):** Hidden WPA2 SSID + 20-character passphrase read over encrypted BLE (`FujiWifiWake` / `WifiJoin`); verified on X-E5 fw 1.12 ([#21](https://github.com/maam00/fujikit/issues/21)).
+- **JPEGs only over Wi-Fi:** Fujifilm's Wi-Fi gallery mode (`DF01 = 20`) does not list `.RAF` RAW files. Use `fuji import-usb` (or `import-folder`) when you need RAWs.
 - **Skip BLE wake:** If your Mac is already joined to the camera's Wi-Fi, pass `--ssid <NAME> [--password <PW>]`.
 
 ### 2. USB Import
