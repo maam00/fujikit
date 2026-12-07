@@ -25,3 +25,6 @@ jobs:
         run: |
           otool -P .build/debug/fuji | grep -q NSBluetoothAlwaysUsageDescription
           .build/debug/fuji --help
+
+      - name: Build FujiKit library for iOS
+        run: xcodebuild -scheme FujiKit -destination 'generic/platform=iOS' build CODE_SIGNING_ALLOWED=NO
