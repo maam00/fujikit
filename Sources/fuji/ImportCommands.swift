@@ -15,7 +15,7 @@ enum ImportCLI {
         fuji import-usb    [--since YYYY-MM-DD | --all] [--thumbs-only] [--ptp]
             Camera: CONNECTION MODE › USB CARD READER, USB-C data cable. Copies today's JPEG/RAF/HEIF.
         fuji import-wifi   [--ssid NAME [--password PW]] [--pair] [--since …] [--thumbs-only]
-            Camera Wi-Fi. Bluetooth wakes it (paired Mac), or pass --ssid/--password. The Mac is offline while joined.
+            Camera Wi-Fi (JPEGs only; use import-usb for .RAF). Bluetooth wakes it (paired Mac), or pass --ssid/--password. The Mac is offline while joined.
             --no-join (already on the camera network)  --keep-network  --interface en0  --client-state 20  --function 3
             --local-ip A.B.C.D  (init packet's own-address field; default: this Mac's address on the camera network,
                                  accepted by an X100VI fw 1.10; 0.0.0.0 = the zeros older tools send)

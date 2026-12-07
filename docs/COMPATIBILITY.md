@@ -9,7 +9,7 @@ FujiKit refuses to guess wire encodings on untested camera bodies or firmware. R
 | **X100VI** | `1.10` | Verified | **Verified** | Verified (basic profile) | Verified (full-size JPEG `--last`) | Lab-only (`--lab-single-slot-trial`) |
 | **X100VI** | `1.31` | Verified | **Verified** (2026-12-02) | Secure pairing implemented (needs HW check) | Hidden-SSID WPA2 implemented (needs HW check) | Blocked |
 | **X100VI** | `1.30`, `1.32` and later | Read-only | Qualify via `fuji qualify-usb` | Secure pairing implemented (needs HW check) | Hidden-SSID WPA2 implemented (needs HW check) | Blocked |
-| **X-E5** | `1.12` | Verified | **Verified** (2026-12-03, owner's camera, [#14](https://github.com/maam00/fujikit/issues/14)) | Untested | Untested | Blocked |
+| **X-E5** | `1.12` | Verified | **Verified** (2026-12-03, owner's camera, [#14](https://github.com/maam00/fujikit/issues/14)) | Untested | **Verified** (secure BLE wake + hidden-SSID WPA2 + full-size JPEG `--last`, [#21](https://github.com/maam00/fujikit/issues/21)) | Blocked |
 | **X-E5** | Other firmware | Read-only | Qualify via `fuji qualify-usb` | Untested | Untested | Blocked |
 | **X-T5** | `4.32` | Read-only | Qualify via `fuji qualify-usb`. Community-reported: the same test passed in a third-party port (see below) | Untested | Untested | Blocked |
 | **X-H2, X-H2S, X-S20, X-T50, X-M5, X-T30 III, GFX100 II, GFX100S II, GFX100RF** | Any | Read-only | Qualify via `fuji qualify-usb` | Untested | Untested | Blocked |
@@ -28,7 +28,9 @@ FujiKit refuses to guess wire encodings on untested camera bodies or firmware. R
 
 The first body verified by someone other than the maintainer, on their own camera ([#14](https://github.com/maam00/fujikit/issues/14), 2026-12-03, `fuji` 0.2.4 on macOS 27.2). `qualify-usb --full` with the restart check passed: the test look went into `C7`, read back, survived a power cycle, and all seven slots matched the backup byte for byte after restore. All 20 film simulations, all 9 white balances including Kelvin 5600, 5 grain and 6 chrome values were written into `C7` and read back. Their `C7` had no name, which is what found the 0.2.3 restore bug above.
 
-Not covered on the X-E5: any other firmware, Bluetooth and Wi-Fi.
+Wi-Fi photo import was also verified on an X-E5 on 1.12 ([#21](https://github.com/maam00/fujikit/issues/21), 2026-12-06): secure BLE wake, hidden-SSID 20-character WPA2 join, and full-size JPEG download via `GetObjectInfo` fallback (`--last 10`, fixed in [#22](https://github.com/maam00/fujikit/pull/22)). Fujifilm's Wi-Fi gallery mode serves JPEGs only; `fuji import-usb` is used for `.RAF` files (also confirmed working on X-E5 1.12 in [#21](https://github.com/maam00/fujikit/issues/21)).
+
+Not covered on the X-E5: any other firmware, and BLE settings backup/restore.
 
 ### Community reports (not verified by FujiKit)
 

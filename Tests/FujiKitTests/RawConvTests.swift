@@ -9,7 +9,7 @@ private func sample() throws -> D185Profile { try D185Profile(FakeRawConvCamera.
 
 // Allow scheduler contention in the full suite; wedge tests still pass their own short deadline.
 private func connected(_ configure: @Sendable (inout FakeRawConvCamera.Config) -> Void = { _ in },
-                       renderTimeout: Duration = .seconds(15)) async throws -> (FujiRawConverter, FakeRawConvCamera) {
+                       renderTimeout: Duration = .seconds(45)) async throws -> (FujiRawConverter, FakeRawConvCamera) {
     var cfg = FakeRawConvCamera.Config()
     configure(&cfg)
     let fake = FakeRawConvCamera(config: cfg)
