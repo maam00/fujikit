@@ -39,6 +39,18 @@ public final class ImageCaptureTransport: PTPTransport {
         self.commandTimeout = commandTimeout
     }
 
+    /// ICDeviceBrowser keeps a suspension timer running after its owner goes away and then messages freed
+    /// memory (EXC_BAD_ACCESS in -[ICCameraDeviceBrowser notifySuspension:]). Detach and stop it on the main
+    /// thread before it's released; the box keeps it alive until then.
+    deinit {
+        let box = UncheckedBox((browser, proxy))
+        DispatchQueue.main.async {
+            box.value.0.delegate = nil
+            box.value.0.stop()
+            _ = box.value.1
+        }
+    }
+
     /// Start listening for cameras (also done by `open`). Call early so the UI can show "camera found".
     public func startBrowsing() {
         guard !started else { return }

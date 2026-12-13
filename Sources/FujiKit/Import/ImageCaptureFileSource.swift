@@ -41,6 +41,18 @@ public final class ImageCaptureFileSource: PhotoSource {
         self.catalogTimeout = catalogTimeout
     }
 
+    /// ICDeviceBrowser keeps a suspension timer running after its owner goes away and then messages freed
+    /// memory (EXC_BAD_ACCESS in -[ICCameraDeviceBrowser notifySuspension:]). Detach and stop it on the main
+    /// thread before it's released; the box keeps it alive until then.
+    deinit {
+        let box = UncheckedBox((browser, proxy))
+        DispatchQueue.main.async {
+            box.value.0.delegate = nil
+            box.value.0.stop()
+            _ = box.value.1
+        }
+    }
+
     /// Find the Fujifilm camera, open a session, wait for the catalog.
     public func connect() async throws {
         if !started {
