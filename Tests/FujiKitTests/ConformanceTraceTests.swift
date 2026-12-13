@@ -64,7 +64,7 @@ struct ConformanceTraceTests {
         Scenario(name: "unplugged-mid-write", feature: "core",
                  about: "The connection drops on the 20th SetDevicePropValue: no retry, no blind restore.", disconnectOnWrite: 20),
         Scenario(name: "older-body-refused", feature: "model-gate",
-                 about: "A body the bar doesn't run on: refused before any command.", model: "X-T4", firmware: "2.12"),
+                 about: "A body the bar doesn't run on: refused before any command.", model: "X-E4", firmware: "2.00"),
         Scenario(name: "four-slot-body", feature: "slot-count",
                  about: "A body with four custom slots: C5–C7 refuse selection, the test runs on C4.", model: "X-S20", firmware: "3.10",
                  slotCount: 4, seed: { f in for s in 5...7 { f.slots[s] = nil } }),

@@ -43,12 +43,41 @@ public enum CameraCompatibility {
         return FujiSettingsFile.layouts.contains { modelKey($0.model) == modelKey(model) && $0.firmware.contains(firmware) }
     }
 
-    /// The current app's planner/recipe encoder describes this model only. USB discovery can remain generic,
-    /// but another body must not receive X100VI recipes merely because it advertises D18C.
+    /// Bodies whose custom slots take the X100VI slot encoding (SlotEncoder), checked on hardware. USB discovery can
+    /// remain generic, but another body must not receive recipes merely because it answers for D18C.
+    /// X-T4: 2.12 wrote 15/16 props to C7 and read them back identical, C1–C6 untouched, kept across a power cycle.
+    public static let slotRecipeModels: Set<String> = ["X100VI", "XT4"]
+
+    /// Slot props a body refuses because it lacks the setting. The writer skips them rather than reporting a refusal.
+    public static let unsupportedSlotProps: [String: Set<UInt16>] = ["XT4": [FujiProp.smoothSkin]]
+
+    /// Film simulations a body doesn't have, so a recipe using one is refused before anything is written.
+    public static let missingFilmSimulations: [String: Set<FilmSimulation>] = ["XT4": [.realaAce, .nostalgicNeg]]
+
+    public static func unsupportedSlotProps(model: String?) -> Set<UInt16> { unsupportedSlotProps[modelKey(model)] ?? [] }
+
+    /// Slot loading (C1–C7): the bodies in `slotRecipeModels`.
     public static func requireRecipeModel(_ model: String) throws {
-        guard modelKey(model) == "X100VI" else {
+        guard slotRecipeModels.contains(modelKey(model)) else {
             let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
             throw CameraError.invalid("FujiKit hasn't verified look loading for \(name.isEmpty ? "this camera" : name) yet. Nothing was written.")
+        }
+    }
+
+    /// `requireRecipeModel`, plus the recipe's film simulation must exist on the body.
+    public static func requireRecipe(_ recipe: Recipe, model: String) throws {
+        try requireRecipeModel(model)
+        if missingFilmSimulations[modelKey(model)]?.contains(recipe.filmSim) == true {
+            let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw CameraError.invalid("The \(name) doesn't have \(recipe.filmSim.rawValue), so \"\(recipe.slotName)\" can't go on it. Nothing was written.")
+        }
+    }
+
+    /// Live (C0) look writes use X100VI live codes, unmapped on other bodies.
+    public static func requireLiveModel(_ model: String) throws {
+        guard modelKey(model) == "X100VI" else {
+            let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw CameraError.invalid("FujiKit hasn't verified live looks for \(name.isEmpty ? "this camera" : name) yet. Nothing was written.")
         }
     }
 
@@ -56,7 +85,7 @@ public enum CameraCompatibility {
 
     /// Firmware with verified USB slot writes, per model key (`modelKey`). Adding a firmware here is a reviewed change
     /// after a native `fuji qualify-usb` record (docs/COMPATIBILITY.md), never automatic.
-    public static let usbVerifiedFirmware: [String: Set<String>] = ["X100VI": ["1.10", "1.31"], "X-E5": ["1.12"]]
+    public static let usbVerifiedFirmware: [String: Set<String>] = ["X100VI": ["1.10", "1.31"], "X-E5": ["1.12"], "X-T4": ["2.12"]]
 
     /// The verified firmware for a model, matched through `modelKey` on both sides: "X-E5" is keyed as written but
     /// arrives as "FUJIFILM X-E5" or "XE5", so a direct lookup with `modelKey(model)` would never find it.
@@ -71,11 +100,12 @@ public enum CameraCompatibility {
     /// seven slots stops at the backup, before anything is written.
     public static let qualifiableModels: [String] = [
         "X100VI", "X-T5", "X-H2", "X-H2S", "X-S20", "X-T50", "X-E5", "X-M5", "X-T30 III", "GFX100 II", "GFX100S II", "GFX100RF",
+        "X-T4", // X-Processor 4, but its slot block takes the same encoding (2.12, 2026-12-13)
     ]
 
     /// Custom slots a body is known to have (hardware evidence only). For these, a camera that answers for fewer
     /// slots is a fault, never a smaller body. Other bodies are counted as they answer (`FujiCamera.readExistingSlots`).
-    public static let knownSlotCounts: [String: Int] = ["X100VI": 7, "X-T5": 7, "X-E5": 7]
+    public static let knownSlotCounts: [String: Int] = ["X100VI": 7, "X-T5": 7, "X-E5": 7, "X-T4": 7]
 
     public static func knownSlotCount(model: String?) -> Int? {
         let key = modelKey(model)

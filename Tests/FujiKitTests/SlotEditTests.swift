@@ -188,7 +188,7 @@ struct SlotEditRunTests {
         #expect(await fake.commands.map(\.op) == [PTP.Op.getDeviceInfo])
         #expect(sink.count == 0)
 
-        let (other, cam2) = try await camera { $0.model = "X-T4" }
+        let (other, cam2) = try await camera { $0.model = "X-E4" }
         #expect(await refusal(cam2, ["white_balance=Auto"]).contains("no verified slot writes"))
         #expect(await other.commands.map(\.op) == [PTP.Op.getDeviceInfo])
     }

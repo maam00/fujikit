@@ -69,8 +69,33 @@ struct NewerFirmwareTests {
 
     // MARK: USB write gate
 
+    /// X-T4 2.12: the slot block answers though GetDeviceInfo doesn't list it; C7 test write read back identical,
+    /// C1–C6 untouched, kept across a power cycle. Smooth Skin is refused (no such setting on this body).
+    @Test func xT4SlotWrites() throws {
+        for spelling in ["X-T4", "FUJIFILM X-T4", "XT4"] {
+            #expect(CameraCompatibility.usbWriteStatus(model: spelling, firmware: "2.12") == .verified, "\(spelling)")
+            #expect(throws: Never.self) { try CameraCompatibility.requireRecipeModel(spelling) }
+        }
+        #expect(CameraCompatibility.usbWriteStatus(model: "X-T4", firmware: "2.11") == .readOnly)
+        #expect(CameraCompatibility.knownSlotCount(model: "X-T4") == 7)
+        #expect(CameraCompatibility.unsupportedSlotProps(model: "FUJIFILM X-T4") == [FujiProp.smoothSkin])
+        #expect(CameraCompatibility.unsupportedSlotProps(model: "X100VI").isEmpty)
+
+        var look = Recipe(name: "Test", filmSim: .classicNeg, grain: .weakSmall, colorChrome: .weak, colorChromeFxBlue: .off,
+                          whiteBalance: .daylight, kelvin: 0, wbShiftR: 0, wbShiftB: 0, dynamicRange: .dr100, highlight: 0, shadow: 0,
+                          color: 0, sharpness: 0, noiseReduction: 0, clarity: 0, why: "test")
+        #expect(throws: Never.self) { try CameraCompatibility.requireRecipe(look, model: "X-T4") }
+        for sim in [FilmSimulation.realaAce, .nostalgicNeg] {
+            look.filmSim = sim
+            #expect(throws: CameraError.self) { try CameraCompatibility.requireRecipe(look, model: "X-T4") }
+            #expect(throws: Never.self) { try CameraCompatibility.requireRecipe(look, model: "X100VI") }
+        }
+        // Live (C0) looks stay X100VI-only: the X-T4's live codes are unmapped.
+        #expect(throws: CameraError.self) { try CameraCompatibility.requireLiveModel("X-T4") }
+    }
+
     @Test func usbSlotWritesNeedVerifiedFirmware() throws {
-        #expect(CameraCompatibility.usbVerifiedFirmware == ["X100VI": ["1.10", "1.31"], "X-E5": ["1.12"]])
+        #expect(CameraCompatibility.usbVerifiedFirmware == ["X100VI": ["1.10", "1.31"], "X-E5": ["1.12"], "X-T4": ["2.12"]])
         #expect(CameraCompatibility.usbWriteStatus(model: "FUJIFILM X100VI", firmware: "Ver1.10") == .verified)
         // X-E5: 1.12 only (#14, a native qualify-usb --full record with the restart check). Other X-E5 firmware stays read-only.
         // Every spelling the camera, a record or a user might use reaches the same entry (the key has a hyphen).
@@ -95,7 +120,7 @@ struct NewerFirmwareTests {
         #expect(CameraCompatibility.usbWriteStatus(model: "X-T5", firmware: "1.10") == .readOnly)
         #expect(CameraCompatibility.usbWriteStatus(model: "FUJIFILM X-T5", firmware: "4.32") == .readOnly)
         #expect(CameraCompatibility.usbWriteStatus(model: "GFX100S II", firmware: "1.00") == .readOnly)
-        for older in ["X-T4", "X-E4", "X100V", "GFX100S", "", "X-T55"] {
+        for older in ["X-E4", "X100V", "GFX100S", "", "X-T55"] {
             #expect(CameraCompatibility.usbWriteStatus(model: older, firmware: "1.10") == .unsupported, "\(older)")
         }
         #expect(CameraCompatibility.readOnlyNotice(firmware: "Ver1.31") == "firmware 1.31 is not verified for writes; read-only")
@@ -108,8 +133,8 @@ struct NewerFirmwareTests {
         let xt5 = #expect(throws: CameraError.self) { try CameraCompatibility.requireUSBWrite(model: "X-T5", firmware: "4.32") }
         #expect(xt5?.reason.contains("X-T5 firmware 4.32 is not verified for writes; read-only (writes verified on none)") == true)
         #expect(try CameraCompatibility.requireUSBWrite(model: "X-T5", firmware: "4.32", qualifying: true) == .readOnly)
-        let xt4 = #expect(throws: CameraError.self) { try CameraCompatibility.requireUSBWrite(model: "X-T4", firmware: "2.12", qualifying: true) }
-        #expect(xt4?.reason.contains("qualify-usb doesn't run on it yet") == true && xt4?.reason.contains("Nothing was written") == true)
+        let xe4 = #expect(throws: CameraError.self) { try CameraCompatibility.requireUSBWrite(model: "X-E4", firmware: "2.00", qualifying: true) }
+        #expect(xe4?.reason.contains("qualify-usb doesn't run on it yet") == true && xe4?.reason.contains("Nothing was written") == true)
         // Readiness reads the same tables: USB colour looks on 1.10 only; Bluetooth decoding on a mapped layout only.
         func looks(_ firmware: String, _ transport: CameraReadiness.Transport) -> CameraReadiness.Support? {
             CameraReadiness.capabilities(model: "X100VI", firmware: firmware, transport: transport).first { $0.feature == .savedColorLooks }?.support
@@ -302,7 +327,7 @@ struct NewerFirmwareTests {
 
     @Test func anOlderBodyIsRefusedBeforeAnythingIsReadEvenWithTheFlag() async throws {
         let fake = FakePTPCamera()
-        await fake.configure { $0.model = "X-T4"; $0.firmware = "2.12" }
+        await fake.configure { $0.model = "X-E4"; $0.firmware = "2.00" }
         let kept = Kept()
         let refused = await #expect(throws: CameraError.self) {
             try await USBQualification.run(try await connected(fake), qualifyUnverifiedFirmware: true, host: "test", keepBackup: kept.keep)

@@ -13209,11 +13209,11 @@
       "camera" : {
         "disconnect_on_write" : 0,
         "empty_name_is_one_null" : false,
-        "firmware" : "2.12",
+        "firmware" : "2.00",
         "ignore_writes" : [
 
         ],
-        "model" : "X-T4",
+        "model" : "X-E4",
         "reject_color_in_monochrome" : false,
         "reject_props" : [
 
@@ -13395,7 +13395,7 @@
           "commands" : [
 
           ],
-          "message" : "FujiKit has no verified slot writes for X-T4, and qualify-usb doesn't run on it yet. Nothing was written. Reads and backups work: send a read-only report with fuji info --json (docs/COMPATIBILITY.md).",
+          "message" : "FujiKit has no verified slot writes for X-E4, and qualify-usb doesn't run on it yet. Nothing was written. Reads and backups work: send a read-only report with fuji info --json (docs/COMPATIBILITY.md).",
           "phase" : "run",
           "refused" : true,
           "slots_after" : {

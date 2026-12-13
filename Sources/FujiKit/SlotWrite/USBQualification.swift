@@ -152,9 +152,11 @@ public enum USBQualification {
 
     /// The `--full` variants: the test look with one value changed at a time. Kelvin only when the backup holds the
     /// slot's Kelvin number (the X100VI reports it under every white balance): without it, it couldn't be restored.
-    static func coverageLooks(_ base: Recipe, kelvin: Bool) -> [(group: WritableKeyPath<Coverage, Coverage.Group>, label: String, look: Recipe)] {
+    /// Film simulations the body doesn't have (`CameraCompatibility.missingFilmSimulations`) are left out.
+    static func coverageLooks(_ base: Recipe, kelvin: Bool, model: String? = nil) -> [(group: WritableKeyPath<Coverage, Coverage.Group>, label: String, look: Recipe)] {
         var out: [(WritableKeyPath<Coverage, Coverage.Group>, String, Recipe)] = []
-        for sim in FilmSimulation.allCases {
+        let missing = CameraCompatibility.missingFilmSimulations[CameraCompatibility.modelKey(model)] ?? []
+        for sim in FilmSimulation.allCases where !missing.contains(sim) {
             var look = base
             look.filmSim = sim
             out.append((\.filmSimulations, sim.rawValue, look))
@@ -234,7 +236,7 @@ public enum USBQualification {
         for s in before {
             // Conditional properties may be unreadable while inactive (Kelvin under Auto WB): require what restoring
             // the OLD look needs, as CameraLink.load does.
-            let needed = Set(SlotEncoder.writes(for: s.values).map(\.propID))
+            let needed = Set(SlotEncoder.writes(for: s.values, model: id.model).map(\.propID))
             guard needed.isSubset(of: Set(s.rawProps.map(\.id))) else {
                 throw CameraError.invalid("C\(s.slot) could not be fully backed up on this firmware. Nothing was written.")
             }
@@ -273,8 +275,14 @@ public enum USBQualification {
                       log: @Sendable (String) -> Void) async throws -> Coverage {
         var coverage = Coverage(result: .passed)
         if !kelvin { coverage.skipped.append(kelvinSkipped) }
+        let model = await cam.model
+        let missing = CameraCompatibility.missingFilmSimulations[CameraCompatibility.modelKey(model)] ?? []
+        if !missing.isEmpty {
+            coverage.skipped.append("film simulations: " + FilmSimulation.allCases.filter(missing.contains).map(\.rawValue).joined(separator: ", ")
+                + " (\(model) doesn't have them)")
+        }
         var current = start
-        for item in coverageLooks(look, kelvin: kelvin) {
+        for item in coverageLooks(look, kelvin: kelvin, model: model) {
             let r = try await writeAndReadBack(cam, look: item.look, base: current, slot: slot, log: { _ in })
             current = r.snapshot
             if r.write.result == .passed, r.readback.result == .passed {
@@ -373,7 +381,7 @@ public enum USBQualification {
     /// Step 2: the look into C7, then an independent C7 snapshot against what the encoder sent.
     static func writeAndReadBack(_ cam: FujiCamera, look: Recipe, base: SlotSnapshot, slot: Int, log: @Sendable (String) -> Void) async throws
         -> (write: Check, readback: Check, snapshot: SlotSnapshot) {
-        let expected = SlotEncoder.writes(for: look, base: base.rawProps)
+        let expected = SlotEncoder.writes(for: look, base: base.rawProps, model: await cam.model)
         let report = try await cam.writeSlot(slot, recipe: look, base: base.rawProps) // FujiCamera logs its own line
         let write = report.rejected.isEmpty && report.written.count == report.attempted
             ? Check(.passed, "The test look \"\(look.slotName)\" went into C\(slot) over USB: the name and all \(report.attempted) properties were acknowledged, none refused or stepped down.")

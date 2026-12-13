@@ -13,7 +13,9 @@ FujiKit refuses to guess wire encodings on untested camera bodies or firmware. R
 | **X-E5** | Other firmware | Read-only | Qualify via `fuji qualify-usb` | Untested | Untested | Blocked |
 | **X-T5** | `4.32` | Read-only | Qualify via `fuji qualify-usb`. Community-reported: the same test passed in a third-party port (see below) | Untested | Untested | Blocked |
 | **X-H2, X-H2S, X-S20, X-T50, X-M5, X-T30 III, GFX100 II, GFX100S II, GFX100RF** | Any | Read-only | Qualify via `fuji qualify-usb` | Untested | Untested | Blocked |
-| **Older bodies (X-Trans IV and earlier)** | Any | Read-only (`fuji info`, `fuji settings-probe`) | Blocked | Untested | Untested | Blocked |
+| **X-T4** | `2.12` | Verified | **Verified** (2026-12-13, owner's camera; Smooth Skin skipped, no Reala Ace / Nostalgic Neg) | Untested | Untested | Blocked |
+| **X-T4** | Other firmware | Read-only | Qualify via `fuji qualify-usb` | Untested | Untested | Blocked |
+| **Other older bodies (X-Trans IV and earlier)** | Any | Read-only (`fuji info`, `fuji settings-probe`) | Blocked | Untested | Untested | Blocked |
 
 ### Verified USB Value Coverage (X100VI 1.10)
 
@@ -31,6 +33,18 @@ The first body verified by someone other than the maintainer, on their own camer
 Wi-Fi photo import was also verified on an X-E5 on 1.12 ([#21](https://github.com/maam00/fujikit/issues/21), 2026-12-06): secure BLE wake, hidden-SSID 20-character WPA2 join, and full-size JPEG download via `GetObjectInfo` fallback (`--last 10`, fixed in [#22](https://github.com/maam00/fujikit/pull/22)). Fujifilm's Wi-Fi gallery mode serves JPEGs only; `fuji import-usb` is used for `.RAF` files (also confirmed working on X-E5 1.12 in [#21](https://github.com/maam00/fujikit/issues/21)).
 
 Not covered on the X-E5: any other firmware, and BLE settings backup/restore.
+
+### Verified USB Value Coverage (X-T4 2.12)
+
+The first X-Processor 4 body. Its GetDeviceInfo leaves out the slot block (D18C–D1A5), but the camera answers for it,
+so FujiKit treats a readable slot cursor as slot editing. Reads, writes and restores use the X100VI slot encoding.
+`qualify-usb --full` with the restart check passed on the owner's camera (2026-12-13): the test look went into `C7`,
+read back, survived a power cycle, and all seven slots matched the backup byte for byte after restore. Coverage: 18
+film simulations (the body has no Reala Ace or Nostalgic Neg, so those are refused before anything is written), every
+white balance including Kelvin, grain and chrome values, 38 in all. The camera refuses image size, image quality,
+lens modulation optimiser and colour space (FujiKit never writes those), and Smooth Skin (D198), which the X-T4
+doesn't have, so the writer skips it on this body (`CameraCompatibility.unsupportedSlotProps`). Live (C0) looks
+stay X100VI-only.
 
 ### Community reports (not verified by FujiKit)
 

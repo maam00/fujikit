@@ -220,7 +220,8 @@ public actor CameraLink: CameraLinking {
                      onBackup: @Sendable (SlotBackup) throws -> Void, onSlot: @Sendable (SlotReport) -> Void = { _ in }) async throws -> LoadReport {
         try SlotBackup.validateTargets(placements.map(\.slot), protected: protectedSlots)
         if !connected { try await connect() }
-        try CameraCompatibility.requireRecipeModel(await camera.model)
+        let model = await camera.model
+        for placement in placements { try CameraCompatibility.requireRecipe(placement.recipe, model: model) }
         let targets = placements.sorted { $0.slot < $1.slot }
         let backup = try await snapshot(targets.map(\.slot))
         lastBackup = backup
@@ -230,7 +231,7 @@ public actor CameraLink: CameraLinking {
         for (target, snapshot) in zip(targets, backup.slots) {
             // Conditional properties may be unreadable while inactive (e.g. Kelvin with Auto WB).
             // Require the fields needed to restore the OLD look, not fields only the new look activates.
-            let needed = Set(SlotEncoder.writes(for: snapshot.values).map(\.propID))
+            let needed = Set(SlotEncoder.writes(for: snapshot.values, model: model).map(\.propID))
             guard needed.isSubset(of: Set(snapshot.rawProps.map(\.id))) else {
                 throw CameraError.invalid("C\(target.slot) could not be fully backed up. Nothing was written.")
             }
@@ -286,7 +287,7 @@ public actor CameraLink: CameraLinking {
         let plan = LiveLook.plan(for: recipe, only: codes)
         guard !plan.isEmpty else { throw fail(CameraError.invalid("Nothing to write: --only matched none of this look's codes.")) }
         if !connected { try await connect() }
-        try CameraCompatibility.requireRecipeModel(await camera.model)
+        try CameraCompatibility.requireLiveModel(await camera.model)
         let seen = LockedValue<LiveSnapshot?>(nil)
         do {
             let report = try await camera.applyLive(plan) { snap in
@@ -305,7 +306,7 @@ public actor CameraLink: CameraLinking {
     @discardableResult
     public func restoreLive(_ snapshot: LiveSnapshot) async throws -> LiveRestoreReport {
         if !connected { try await connect() }
-        try CameraCompatibility.requireRecipeModel(await camera.model)
+        try CameraCompatibility.requireLiveModel(await camera.model)
         do {
             return try await camera.restoreLive(snapshot)
         } catch {

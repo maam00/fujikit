@@ -209,7 +209,8 @@ enum CLI {
 
     /// Connect, run `body`, always close the session. `quiet` sends the progress lines to stderr (stdout stays data).
     /// `transport` replaces USB (the `--rehearse` fakes).
-    static func withCamera<T: Sendable>(_ o: Options, quiet: Bool = false, transport injected: (any PTPTransport)? = nil,
+    static func withCamera<T: Sendable>(_ o: Options, quiet: Bool = false, requireSlotEditing: Bool = true,
+                              transport injected: (any PTPTransport)? = nil,
                               _ body: @MainActor (FujiCamera) async throws -> T) async throws -> T {
         let say: @Sendable (String) -> Void
         if quiet {
@@ -230,7 +231,7 @@ enum CLI {
         let cam = FujiCamera(transport: transport, timing: injected == nil ? .camera : .immediate, log: { say("  \($0)") })
         let t0 = ContinuousClock.now
         do {
-            try await cam.connect(timeout: o.timeout)
+            try await cam.connect(timeout: o.timeout, requireSlotEditing: requireSlotEditing)
         } catch {
             await cam.disconnect()
             throw error
@@ -253,7 +254,8 @@ enum CLI {
 
     static func info(_ o: Options) async throws {
         let asJSON = o.flags.contains("--json")
-        try await withCamera(o, quiet: asJSON) { cam in
+        // Read-only probe: must report bodies without slot editing too (README: older bodies run `fuji info --json`).
+        try await withCamera(o, quiet: asJSON, requireSlotEditing: false) { cam in
             let info = await cam.deviceInfo
             let props = Set(info.properties)
             let mode = try await cam.usbMode()
@@ -302,6 +304,15 @@ enum CLI {
                 if let p = try await cam.readProp(id) {
                     let shown = p.stringValue ?? p.bytes.hexString
                     print("\(String(format: "%04X", id)): \(shown)")
+                }
+            }
+            if o.flags.contains("--props") {
+                print("properties: " + info.properties.sorted().map { String(format: "%04X", $0) }.joined(separator: " "))
+                print("operations: " + info.operations.sorted().map { String(format: "%04X", $0) }.joined(separator: " "))
+                // Read-only: GetDevicePropValue on the slot block, advertised or not (bodies answer for some unlisted props).
+                for id in block {
+                    let shown = try await cam.readProp(id).map { $0.stringValue.map { "\"\($0)\"" } ?? $0.bytes.hexString } ?? "refused"
+                    print("  \(String(format: "%04X", id)): \(shown)")
                 }
             }
             print("slot block D18C–D1A5 advertised: \(block.count - missing.count)/\(block.count)"
@@ -366,16 +377,24 @@ enum CLI {
     }
 
     static func writeTest(_ o: Options) async throws {
-        try rejectUnknownFlags(o, allowed: ["--slot", "--recipe", "--name"])
+        try rejectUnknownFlags(o, allowed: ["--slot", "--recipe", "--name", "--unverified-body"])
         let slot = Int(o.values["--slot"] ?? "7") ?? 7
         guard (1...7).contains(slot) else { throw CameraError.invalid("--slot must be 1–7") }
+        // Mapping a new body (X-T4): skip the verified-firmware gate for this one test write, C7 only. The backup,
+        // read-back and report below still run.
+        let unverified = o.flags.contains("--unverified-body")
+        if unverified && slot != 7 { throw CameraError.invalid("--unverified-body writes C7 only") }
         var look = testLook
         if let file = o.values["--recipe"] {
             look = try JSONDecoder().decode(Recipe.self, from: Data(contentsOf: URL(fileURLWithPath: file)))
         }
         print("test look for C\(slot): \"\(look.slotName)\" — \(look.filmSim.rawValue), \(look.dynamicRange.rawValue), WB \(look.whiteBalance.rawValue) R\(look.wbShiftR) B\(look.wbShiftB), H\(look.highlight) S\(look.shadow) C\(look.color)")
         try await withCamera(o) { cam in
-            try await requireVerifiedWrites(cam)
+            if unverified {
+                print("--unverified-body: \(await cam.model) \(await cam.firmware) has no verified writes; test write to C7 only")
+            } else {
+                try await requireVerifiedWrites(cam)
+            }
             // 1. Safety net first: every slot, saved before anything changes.
             let t = ContinuousClock.now
             let backup = try await cam.backup()
@@ -462,7 +481,8 @@ enum CLI {
     }
 
     static func settingsGet(_ o: Options) async throws {
-        try await withCamera(o) { cam in
+        // The whole-camera backup (GetObject 0) doesn't use the slot block, so it works on bodies without it (X-T4).
+        try await withCamera(o, requireSlotEditing: false) { cam in
             let t = ContinuousClock.now
             let file = try await cam.getSettingsFile()
             let header = SettingsFileHeader(file)

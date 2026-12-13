@@ -77,7 +77,9 @@ public actor FujiCamera {
 
     public var model: String { deviceInfo.model }
     public var firmware: String { deviceInfo.deviceVersion }
-    public var canEditSlots: Bool { properties.contains(FujiProp.slot) }
+    /// D18C advertised, or (older bodies such as the X-T4) answering a read though unlisted.
+    public var canEditSlots: Bool { properties.contains(FujiProp.slot) || slotCursorAnswered }
+    private var slotCursorAnswered = false
 
     public init(transport: any PTPTransport, timing: Timing = .camera, log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.transport = transport
@@ -88,8 +90,9 @@ public actor FujiCamera {
     // MARK: Session
 
     /// Open the session and read GetDeviceInfo. Throws `CameraError.needsUSBMode` when the camera doesn't
-    /// advertise slot editing (D18C), i.e. it isn't in USB RAW CONV./BACKUP RESTORE.
-    public func connect(timeout: Duration = .seconds(30)) async throws {
+    /// advertise slot editing (D18C), i.e. it isn't in USB RAW CONV./BACKUP RESTORE. Pass
+    /// `requireSlotEditing: false` for read-only probes (`fuji info`) that must work on any body.
+    public func connect(timeout: Duration = .seconds(30), requireSlotEditing: Bool = true) async throws {
         try await transport.open(timeout: timeout)
         let info: PTPResult
         do {
@@ -103,7 +106,10 @@ public actor FujiCamera {
             properties = Set(parsed.properties)
         }
         isConnected = true
-        if !properties.isEmpty && !properties.contains(FujiProp.slot) {
+        if requireSlotEditing && !properties.isEmpty && !properties.contains(FujiProp.slot) {
+            // Older bodies (X-T4 2.12) leave the slot block out of GetDeviceInfo but answer for it. A readable slot
+            // cursor (read only, nothing written) counts as slot editing.
+            if (try? await readProp(FujiProp.slot)) != nil { slotCursorAnswered = true; return }
             throw CameraError.needsUSBMode("\(model.isEmpty ? "Camera" : model) doesn't expose custom-slot editing over USB")
         }
     }
@@ -236,7 +242,7 @@ public actor FujiCamera {
     ) async throws -> WriteReport {
         let baseProps: [RawProp]
         if let base { baseProps = base } else { baseProps = try await readSlot(slot).rawProps }
-        let props = SlotEncoder.writes(for: values, base: baseProps)
+        let props = SlotEncoder.writes(for: values, base: baseProps, model: model)
 
         try await selectSlot(slot)
         // Name first: FilmKit (X100VI) and AlPeFe do this; AlPeFe saw corrupted names otherwise.
