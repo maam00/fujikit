@@ -236,7 +236,7 @@ public actor FujiCamera {
     ) async throws -> WriteReport {
         let baseProps: [RawProp]
         if let base { baseProps = base } else { baseProps = try await readSlot(slot).rawProps }
-        let props = SlotEncoder.writes(for: values, base: baseProps)
+        let props = SlotEncoder.writes(for: values, base: baseProps, model: model)
 
         try await selectSlot(slot)
         // Name first: FilmKit (X100VI) and AlPeFe do this; AlPeFe saw corrupted names otherwise.
