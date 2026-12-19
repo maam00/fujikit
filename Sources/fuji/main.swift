@@ -376,6 +376,7 @@ enum CLI {
         print("test look for C\(slot): \"\(look.slotName)\" — \(look.filmSim.rawValue), \(look.dynamicRange.rawValue), WB \(look.whiteBalance.rawValue) R\(look.wbShiftR) B\(look.wbShiftB), H\(look.highlight) S\(look.shadow) C\(look.color)")
         try await withCamera(o) { cam in
             try await requireVerifiedWrites(cam)
+            try CameraCompatibility.requireRecipe(look, model: await cam.model)
             // 1. Safety net first: every slot, saved before anything changes.
             let t = ContinuousClock.now
             let backup = try await cam.backup()
@@ -384,7 +385,8 @@ enum CLI {
             let before = backup.slots[slot - 1]
             print("before: \(before.line)")
             // 2. Write.
-            let plan = SlotEncoder.plan(slot: slot, recipe: look, base: before.rawProps)
+            let skip = CameraCompatibility.unwritableSlotProps(model: await cam.model)
+            let plan = SlotEncoder.plan(slot: slot, recipe: look, base: before.rawProps).filter { !skip.contains($0.propID) }
             print("plan (\(plan.count) SetDevicePropValue): " + plan.map(\.description).joined(separator: " "))
             let tw = ContinuousClock.now
             let report = try await cam.writeSlot(slot, recipe: look, base: before.rawProps)
@@ -424,6 +426,8 @@ enum CLI {
         }
         try await withCamera(o) { cam in
             try await requireVerifiedWrites(cam)
+            let model = await cam.model
+            for look in looks { try CameraCompatibility.requireRecipe(look, model: model) }
             let t = ContinuousClock.now
             let backup = try await cam.backup()
             let path = try save(backup, to: nil, o)

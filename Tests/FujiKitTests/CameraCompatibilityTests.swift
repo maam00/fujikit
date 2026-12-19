@@ -91,7 +91,7 @@ struct CameraCompatibilityTests {
         #expect(newer.record.restoreRequests == 0 && unidentified.record.restoreRequests == 0)
     }
 
-    @Test(arguments: ["X-T5", "X100V", ""])
+    @Test(arguments: ["X-T5", "X100F", ""])
     func usbDoesNotSendX100VIPlanToAnotherModel(model: String) async throws {
         let fake = FakePTPCamera()
         await fake.configure { $0.model = model }

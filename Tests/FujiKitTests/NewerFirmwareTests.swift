@@ -70,7 +70,7 @@ struct NewerFirmwareTests {
     // MARK: USB write gate
 
     @Test func usbSlotWritesNeedVerifiedFirmware() throws {
-        #expect(CameraCompatibility.usbVerifiedFirmware == ["X100VI": ["1.10", "1.31"], "X-E5": ["1.12"]])
+        #expect(CameraCompatibility.usbVerifiedFirmware == ["X100VI": ["1.10", "1.31"], "X-E5": ["1.12"], "X100V": ["3.01"]])
         #expect(CameraCompatibility.usbWriteStatus(model: "FUJIFILM X100VI", firmware: "Ver1.10") == .verified)
         // X-E5: 1.12 only (#14, a native qualify-usb --full record with the restart check). Other X-E5 firmware stays read-only.
         // Every spelling the camera, a record or a user might use reaches the same entry (the key has a hyphen).
@@ -95,7 +95,7 @@ struct NewerFirmwareTests {
         #expect(CameraCompatibility.usbWriteStatus(model: "X-T5", firmware: "1.10") == .readOnly)
         #expect(CameraCompatibility.usbWriteStatus(model: "FUJIFILM X-T5", firmware: "4.32") == .readOnly)
         #expect(CameraCompatibility.usbWriteStatus(model: "GFX100S II", firmware: "1.00") == .readOnly)
-        for older in ["X-T4", "X-E4", "X100V", "GFX100S", "", "X-T55"] {
+        for older in ["X-T4", "X-E4", "X100F", "GFX100S", "", "X-T55"] {
             #expect(CameraCompatibility.usbWriteStatus(model: older, firmware: "1.10") == .unsupported, "\(older)")
         }
         #expect(CameraCompatibility.readOnlyNotice(firmware: "Ver1.31") == "firmware 1.31 is not verified for writes; read-only")

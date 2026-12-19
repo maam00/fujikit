@@ -226,7 +226,7 @@ public enum SlotEdit {
     /// Apply `changes` to the slot as read. Throws, with nothing written, when the slot holds something a recipe can't
     /// express, when a change doesn't apply to this slot (a Kelvin number on a slot that isn't on Kelvin, a colour
     /// setting on a black-and-white slot), or when the recipe write would change anything that wasn't asked for.
-    public static func plan(_ changes: Changes, on before: SlotSnapshot) throws -> Plan {
+    public static func plan(_ changes: Changes, on before: SlotSnapshot, model: String? = nil) throws -> Plan {
         let slot = before.slot
         func refuse(_ why: String) -> CameraError { CameraError.invalid("C\(slot): \(why). Nothing was written.") }
 
@@ -275,10 +275,11 @@ public enum SlotEdit {
         recipe.name = name
 
         // What the recipe writer would send, against what the slot holds. Only the requested properties may differ.
+        try CameraCompatibility.requireRecipe(recipe, model: model ?? "")
         let values = PresetValues(recipe: recipe)
         var current: [UInt16: Data] = [:]
         for p in before.rawProps { current[p.id] = p.bytes }
-        let writes = SlotEncoder.writes(for: values, base: before.rawProps)
+        let writes = SlotEncoder.writes(for: values, base: before.rawProps, model: model)
         let changing = writes.filter { w in
             guard let now = current[w.propID] else { return true }
             return now != w.bytes && !FujiCamera.equivalentReadBack(w, now)
@@ -338,7 +339,7 @@ public enum SlotEdit {
         guard let before = backup.slots.first(where: { $0.slot == slot }) else {
             throw CameraError.invalid("\(backup.model) has no C\(slot) (it has \(backup.slots.count) custom slots). Nothing was written.")
         }
-        let plan = try plan(changes, on: before)
+        let plan = try plan(changes, on: before, model: await cam.model)
         if plan.isNoOp {
             return Outcome(slot: slot, before: before, after: before, changes: [], report: nil, backupPath: nil, missed: [], stray: [],
                            otherSlotsChanged: [])
