@@ -43,37 +43,20 @@ public enum CameraCompatibility {
         return FujiSettingsFile.layouts.contains { modelKey($0.model) == modelKey(model) && $0.firmware.contains(firmware) }
     }
 
-    /// Bodies whose custom slots take the X100VI slot encoding (SlotEncoder), checked on hardware. USB discovery can
-    /// remain generic, but another body must not receive recipes merely because it answers for D18C.
-    /// X-T4: 2.12 wrote 15/16 props to C7 and read them back identical, C1–C6 untouched, kept across a power cycle.
-    public static let slotRecipeModels: Set<String> = ["X100VI", "XT4"]
-
-    /// Slot props a body refuses because it lacks the setting. The writer skips them rather than reporting a refusal.
-    public static let unsupportedSlotProps: [String: Set<UInt16>] = ["XT4": [FujiProp.smoothSkin]]
-
-    /// Film simulations a body doesn't have, so a recipe using one is refused before anything is written.
-    public static let missingFilmSimulations: [String: Set<FilmSimulation>] = ["XT4": [.realaAce, .nostalgicNeg]]
-
-    public static func unsupportedSlotProps(model: String?) -> Set<UInt16> { unsupportedSlotProps[modelKey(model)] ?? [] }
+    /// Bodies whose custom slots take the X100VI slot encoding (`SlotEncoder`), checked on hardware. USB discovery can
+    /// remain generic, but another body must not receive recipes merely because it advertises or answers for D18C.
+    public static let slotRecipeModels: Set<String> = ["X100VI", "X100V", "X-T4"]
 
     /// Slot loading (C1–C7): the bodies in `slotRecipeModels`.
     public static func requireRecipeModel(_ model: String) throws {
-        guard slotRecipeModels.contains(modelKey(model)) else {
+        let key = modelKey(model)
+        guard slotRecipeModels.contains(where: { modelKey($0) == key }) else {
             let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
             throw CameraError.invalid("FujiKit hasn't verified look loading for \(name.isEmpty ? "this camera" : name) yet. Nothing was written.")
         }
     }
 
-    /// `requireRecipeModel`, plus the recipe's film simulation must exist on the body.
-    public static func requireRecipe(_ recipe: Recipe, model: String) throws {
-        try requireRecipeModel(model)
-        if missingFilmSimulations[modelKey(model)]?.contains(recipe.filmSim) == true {
-            let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
-            throw CameraError.invalid("The \(name) doesn't have \(recipe.filmSim.rawValue), so \"\(recipe.slotName)\" can't go on it. Nothing was written.")
-        }
-    }
-
-    /// Live (C0) look writes use X100VI live codes, unmapped on other bodies.
+    /// Live (C0) look writes use X100VI live codes, which are not mapped on other bodies.
     public static func requireLiveModel(_ model: String) throws {
         guard modelKey(model) == "X100VI" else {
             let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -81,11 +64,62 @@ public enum CameraCompatibility {
         }
     }
 
+    /// Film simulations a body doesn't have, per model. A recipe using one is refused before anything is written.
+    public static let missingFilmSimulations: [String: Set<FilmSimulation>] = [
+        "X100V": [.nostalgicNeg, .realaAce, .eternaBleachBypass],
+        "X-T4": [.realaAce, .nostalgicNeg],
+    ]
+
+    /// White balances a body doesn't have. X100V 3.01 refuses Auto Ambience (0x201C).
+    public static let missingWhiteBalances: [String: Set<WhiteBalance>] = ["X100V": [.autoAmbience]]
+
+    public static func missingWhiteBalances(model: String?) -> Set<WhiteBalance> {
+        let key = modelKey(model)
+        return missingWhiteBalances.first { modelKey($0.key) == key }?.value ?? []
+    }
+
+    public static func missingFilmSimulations(model: String?) -> Set<FilmSimulation> {
+        let key = modelKey(model)
+        return missingFilmSimulations.first { modelKey($0.key) == key }?.value ?? []
+    }
+
+    /// Slot properties a body won't take. The writer leaves them alone; backups and restore checks still read them.
+    /// X100V 3.01 and X-T4 2.12: D198 (smooth skin) is refused (0x201C / 0x200A).
+    public static let unwritableSlotProps: [String: Set<UInt16>] = [
+        "X100V": [FujiProp.smoothSkin],
+        "X-T4": [FujiProp.smoothSkin],
+    ]
+
+    public static func unwritableSlotProps(model: String?) -> Set<UInt16> {
+        let key = modelKey(model)
+        return unwritableSlotProps.first { modelKey($0.key) == key }?.value ?? []
+    }
+
+    /// Bodies that take Highlight and Shadow in whole steps only (X100V 3.01 refuses -0.5 and +1.5).
+    public static let wholeToneStepModels: Set<String> = ["X100V"]
+
+    public static func needsWholeToneSteps(model: String?) -> Bool {
+        let key = modelKey(model)
+        return wholeToneStepModels.contains { modelKey($0) == key }
+    }
+
+    /// Refuses a recipe the body can't hold, before anything is written.
+    public static func requireRecipe(_ recipe: Recipe, model: String) throws {
+        let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        func refuse(_ why: String) -> CameraError { CameraError.invalid("The \(name) \(why), so \"\(recipe.slotName)\" can't go on it. Nothing was written.") }
+        if missingFilmSimulations(model: model).contains(recipe.filmSim) { throw refuse("doesn't have \(recipe.filmSim.rawValue)") }
+        if missingWhiteBalances(model: model).contains(recipe.whiteBalance) { throw refuse("doesn't have the \(recipe.whiteBalance.rawValue) white balance") }
+        if needsWholeToneSteps(model: model), recipe.highlight != recipe.highlight.rounded() || recipe.shadow != recipe.shadow.rounded() {
+            throw refuse("takes Highlight and Shadow in whole steps only")
+        }
+    }
     // MARK: Desktop USB slot writes
 
     /// Firmware with verified USB slot writes, per model key (`modelKey`). Adding a firmware here is a reviewed change
     /// after a native `fuji qualify-usb` record (docs/COMPATIBILITY.md), never automatic.
-    public static let usbVerifiedFirmware: [String: Set<String>] = ["X100VI": ["1.10", "1.31"], "X-E5": ["1.12"], "X-T4": ["2.12"]]
+    public static let usbVerifiedFirmware: [String: Set<String>] = [
+        "X100VI": ["1.10", "1.31"], "X-E5": ["1.12"], "X100V": ["3.01"], "X-T4": ["2.12"],
+    ]
 
     /// The verified firmware for a model, matched through `modelKey` on both sides: "X-E5" is keyed as written but
     /// arrives as "FUJIFILM X-E5" or "XE5", so a direct lookup with `modelKey(model)` would never find it.
@@ -100,12 +134,13 @@ public enum CameraCompatibility {
     /// seven slots stops at the backup, before anything is written.
     public static let qualifiableModels: [String] = [
         "X100VI", "X-T5", "X-H2", "X-H2S", "X-S20", "X-T50", "X-E5", "X-M5", "X-T30 III", "GFX100 II", "GFX100S II", "GFX100RF",
-        "X-T4", // X-Processor 4, but its slot block takes the same encoding (2.12, 2026-12-13)
+        "X100V", // X-Processor 4: its slot block takes the same encoding
+        "X-T4", // X-Processor 4: unlisted slot block, same encoding (2.12, 2026-12-13)
     ]
 
     /// Custom slots a body is known to have (hardware evidence only). For these, a camera that answers for fewer
     /// slots is a fault, never a smaller body. Other bodies are counted as they answer (`FujiCamera.readExistingSlots`).
-    public static let knownSlotCounts: [String: Int] = ["X100VI": 7, "X-T5": 7, "X-E5": 7, "X-T4": 7]
+    public static let knownSlotCounts: [String: Int] = ["X100VI": 7, "X-T5": 7, "X-E5": 7, "X100V": 7, "X-T4": 7]
 
     public static func knownSlotCount(model: String?) -> Int? {
         let key = modelKey(model)

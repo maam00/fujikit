@@ -186,9 +186,10 @@ struct LiveMCPExecutor: MCPToolExecutor {
         let transport = await MainActor.run { ImageCaptureTransport(catalogTimeout: .seconds(15)) }
         let cam = FujiCamera(transport: transport, timing: .camera)
         do {
-            try await cam.connect(timeout: timeout)
+            try await cam.connect(timeout: timeout, requireSlotEditing: false)
             let info = await cam.deviceInfo
             let props = Set(info.properties)
+            let canEditSlots = await cam.canEditSlots
             let mode = try await cam.usbMode()
             let label = mode.flatMap { [5: "USB TETHER SHOOTING", 6: "USB RAW CONV./BACKUP RESTORE", 8: "webcam"][$0] }
             let status: String = switch CameraCompatibility.usbWriteStatus(model: info.model, firmware: info.deviceVersion) {
@@ -204,7 +205,7 @@ struct LiveMCPExecutor: MCPToolExecutor {
                 model: info.model,
                 firmware: info.deviceVersion,
                 serialSuffix: info.serialNumber.isEmpty ? "?" : String(info.serialNumber.suffix(4)),
-                slotEditing: props.contains(FujiProp.slot),
+                slotEditing: canEditSlots,
                 usbWriteStatus: status,
                 usbModeCode: mode,
                 usbModeLabel: label,

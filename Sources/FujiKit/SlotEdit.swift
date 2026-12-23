@@ -275,6 +275,7 @@ public enum SlotEdit {
         recipe.name = name
 
         // What the recipe writer would send, against what the slot holds. Only the requested properties may differ.
+        try CameraCompatibility.requireRecipe(recipe, model: model ?? "")
         let values = PresetValues(recipe: recipe)
         var current: [UInt16: Data] = [:]
         for p in before.rawProps { current[p.id] = p.bytes }

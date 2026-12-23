@@ -258,6 +258,7 @@ enum CLI {
         try await withCamera(o, quiet: asJSON, requireSlotEditing: false) { cam in
             let info = await cam.deviceInfo
             let props = Set(info.properties)
+            let canEditSlots = await cam.canEditSlots
             let mode = try await cam.usbMode()
             let label = mode.flatMap { [5: "USB TETHER SHOOTING", 6: "USB RAW CONV./BACKUP RESTORE", 8: "webcam"][$0] }
             let block = Array(0xD18C...0xD1A5).map { UInt16($0) }
@@ -274,7 +275,7 @@ enum CLI {
                     model: info.model,
                     firmware: info.deviceVersion,
                     serialSuffix: info.serialNumber.isEmpty ? "?" : String(info.serialNumber.suffix(4)),
-                    slotEditing: props.contains(FujiProp.slot),
+                    slotEditing: canEditSlots,
                     usbWriteStatus: status,
                     usbModeCode: mode,
                     usbModeLabel: label,
@@ -289,7 +290,7 @@ enum CLI {
             }
 
             print("manufacturer \(info.manufacturer) · model \(info.model) · firmware \(info.deviceVersion) · serial \(info.serialNumber.isEmpty ? "?" : "…" + info.serialNumber.suffix(4))")
-            print("slot editing: \(props.contains(FujiProp.slot) ? "yes" : "no") · \(props.count) properties · \(info.operations.count) operations")
+            print("slot editing: \(canEditSlots ? "yes" : "no") · \(props.count) properties · \(info.operations.count) operations")
             switch CameraCompatibility.usbWriteStatus(model: info.model, firmware: info.deviceVersion) {
             case .verified: print("slot writes: verified on this firmware")
             case .readOnly: print("slot writes: \(CameraCompatibility.readOnlyNotice(firmware: info.deviceVersion)) (qualify-usb --help)")
@@ -304,15 +305,6 @@ enum CLI {
                 if let p = try await cam.readProp(id) {
                     let shown = p.stringValue ?? p.bytes.hexString
                     print("\(String(format: "%04X", id)): \(shown)")
-                }
-            }
-            if o.flags.contains("--props") {
-                print("properties: " + info.properties.sorted().map { String(format: "%04X", $0) }.joined(separator: " "))
-                print("operations: " + info.operations.sorted().map { String(format: "%04X", $0) }.joined(separator: " "))
-                // Read-only: GetDevicePropValue on the slot block, advertised or not (bodies answer for some unlisted props).
-                for id in block {
-                    let shown = try await cam.readProp(id).map { $0.stringValue.map { "\"\($0)\"" } ?? $0.bytes.hexString } ?? "refused"
-                    print("  \(String(format: "%04X", id)): \(shown)")
                 }
             }
             print("slot block D18C–D1A5 advertised: \(block.count - missing.count)/\(block.count)"
@@ -377,24 +369,17 @@ enum CLI {
     }
 
     static func writeTest(_ o: Options) async throws {
-        try rejectUnknownFlags(o, allowed: ["--slot", "--recipe", "--name", "--unverified-body"])
+        try rejectUnknownFlags(o, allowed: ["--slot", "--recipe", "--name"])
         let slot = Int(o.values["--slot"] ?? "7") ?? 7
         guard (1...7).contains(slot) else { throw CameraError.invalid("--slot must be 1–7") }
-        // Mapping a new body (X-T4): skip the verified-firmware gate for this one test write, C7 only. The backup,
-        // read-back and report below still run.
-        let unverified = o.flags.contains("--unverified-body")
-        if unverified && slot != 7 { throw CameraError.invalid("--unverified-body writes C7 only") }
         var look = testLook
         if let file = o.values["--recipe"] {
             look = try JSONDecoder().decode(Recipe.self, from: Data(contentsOf: URL(fileURLWithPath: file)))
         }
         print("test look for C\(slot): \"\(look.slotName)\" — \(look.filmSim.rawValue), \(look.dynamicRange.rawValue), WB \(look.whiteBalance.rawValue) R\(look.wbShiftR) B\(look.wbShiftB), H\(look.highlight) S\(look.shadow) C\(look.color)")
         try await withCamera(o) { cam in
-            if unverified {
-                print("--unverified-body: \(await cam.model) \(await cam.firmware) has no verified writes; test write to C7 only")
-            } else {
-                try await requireVerifiedWrites(cam)
-            }
+            try await requireVerifiedWrites(cam)
+            try CameraCompatibility.requireRecipe(look, model: await cam.model)
             // 1. Safety net first: every slot, saved before anything changes.
             let t = ContinuousClock.now
             let backup = try await cam.backup()
@@ -403,7 +388,8 @@ enum CLI {
             let before = backup.slots[slot - 1]
             print("before: \(before.line)")
             // 2. Write.
-            let plan = SlotEncoder.plan(slot: slot, recipe: look, base: before.rawProps)
+            let skip = CameraCompatibility.unwritableSlotProps(model: await cam.model)
+            let plan = SlotEncoder.plan(slot: slot, recipe: look, base: before.rawProps).filter { !skip.contains($0.propID) }
             print("plan (\(plan.count) SetDevicePropValue): " + plan.map(\.description).joined(separator: " "))
             let tw = ContinuousClock.now
             let report = try await cam.writeSlot(slot, recipe: look, base: before.rawProps)
@@ -443,6 +429,8 @@ enum CLI {
         }
         try await withCamera(o) { cam in
             try await requireVerifiedWrites(cam)
+            let model = await cam.model
+            for look in looks { try CameraCompatibility.requireRecipe(look, model: model) }
             let t = ContinuousClock.now
             let backup = try await cam.backup()
             let path = try save(backup, to: nil, o)

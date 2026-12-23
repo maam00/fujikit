@@ -30,6 +30,15 @@ public enum USBQualification {
         whiteBalance: .daylight, kelvin: 0, wbShiftR: 2, wbShiftB: -3, dynamicRange: .dr100, highlight: -0.5, shadow: 1,
         color: 1, sharpness: -1, noiseReduction: -2, clarity: 0, why: "fuji qualify-usb")
 
+    /// `testLook` as this body can hold it: whole tone steps where half steps are refused. A look the caller
+    /// chose themselves is never altered.
+    static func adapted(_ look: Recipe, model: String) -> Recipe {
+        guard look == testLook, CameraCompatibility.needsWholeToneSteps(model: model) else { return look }
+        var out = look
+        out.highlight = -1
+        return out
+    }
+
     public struct Check: Codable, Equatable, Sendable {
         public enum Result: String, Codable, Sendable { case passed, failed, notRun = "not_run" }
         public var result: Result
@@ -152,16 +161,16 @@ public enum USBQualification {
 
     /// The `--full` variants: the test look with one value changed at a time. Kelvin only when the backup holds the
     /// slot's Kelvin number (the X100VI reports it under every white balance): without it, it couldn't be restored.
-    /// Film simulations the body doesn't have (`CameraCompatibility.missingFilmSimulations`) are left out.
     static func coverageLooks(_ base: Recipe, kelvin: Bool, model: String? = nil) -> [(group: WritableKeyPath<Coverage, Coverage.Group>, label: String, look: Recipe)] {
         var out: [(WritableKeyPath<Coverage, Coverage.Group>, String, Recipe)] = []
-        let missing = CameraCompatibility.missingFilmSimulations[CameraCompatibility.modelKey(model)] ?? []
+        let missing = CameraCompatibility.missingFilmSimulations(model: model)
         for sim in FilmSimulation.allCases where !missing.contains(sim) {
             var look = base
             look.filmSim = sim
             out.append((\.filmSimulations, sim.rawValue, look))
         }
-        for wb in WhiteBalance.allCases where wb != .kelvin || kelvin {
+        let noWB = CameraCompatibility.missingWhiteBalances(model: model)
+        for wb in WhiteBalance.allCases where (wb != .kelvin || kelvin) && !noWB.contains(wb) {
             var look = base
             look.whiteBalance = wb
             look.kelvin = wb == .kelvin ? 5600 : 0
@@ -229,6 +238,8 @@ public enum USBQualification {
         keepBackup: @Sendable (SlotBackup, Data) throws -> String, log: @escaping @Sendable (String) -> Void = { _ in }
     ) async throws -> Outcome {
         let id = try await admit(cam, qualifyUnverifiedFirmware: qualifyUnverifiedFirmware)
+        let look = adapted(look, model: id.model)
+        try CameraCompatibility.requireRecipe(look, model: id.model)
         log("\(id.model) " + (id.verified ? "firmware \(id.firmware) has verified writes; running the bar as a re-check"
             : "\(CameraCompatibility.readOnlyNotice(firmware: id.firmware)): qualifying it on its last custom slot only"))
         let before = try await cam.readExistingSlots()
@@ -276,9 +287,14 @@ public enum USBQualification {
         var coverage = Coverage(result: .passed)
         if !kelvin { coverage.skipped.append(kelvinSkipped) }
         let model = await cam.model
-        let missing = CameraCompatibility.missingFilmSimulations[CameraCompatibility.modelKey(model)] ?? []
+        let missing = CameraCompatibility.missingFilmSimulations(model: model)
         if !missing.isEmpty {
             coverage.skipped.append("film simulations: " + FilmSimulation.allCases.filter(missing.contains).map(\.rawValue).joined(separator: ", ")
+                + " (\(model) doesn't have them)")
+        }
+        let noWB = CameraCompatibility.missingWhiteBalances(model: model)
+        if !noWB.isEmpty {
+            coverage.skipped.append("white balances: " + WhiteBalance.allCases.filter(noWB.contains).map(\.rawValue).joined(separator: ", ")
                 + " (\(model) doesn't have them)")
         }
         var current = start
@@ -322,6 +338,7 @@ public enum USBQualification {
         guard !backup.slots.isEmpty, backup.slots.map(\.slot) == Array(1...backup.slots.count), slot == backup.slots.count else {
             throw CameraError.invalid("The backup doesn't hold C1–C\(slot). Nothing was written.")
         }
+        let look = adapted(look, model: id.model)
         var record = input
         let now = try await cam.readExistingSlots()
         guard now.count == backup.slots.count else {

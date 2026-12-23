@@ -111,7 +111,7 @@ enum LiveCLI {
             scope = a.flags.contains("--all") ? .all : .advertised
         }
         let quiet = a.jsonToStdout   // keep stdout pure JSON
-        try await CLI.withCamera(CLI.Options(argv), quiet: quiet, transport: a.rehearsal) { cam in
+        try await CLI.withCamera(CLI.Options(argv), quiet: quiet, requireSlotEditing: false, transport: a.rehearsal) { cam in
             let info = await cam.deviceInfo
             let caps = LiveCapabilities(deviceInfo: info)
             let codes = LiveProbe.codes(scope, advertised: info.properties)

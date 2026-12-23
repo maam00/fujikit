@@ -93,6 +93,7 @@ public actor FujiCamera {
     /// advertise slot editing (D18C), i.e. it isn't in USB RAW CONV./BACKUP RESTORE. Pass
     /// `requireSlotEditing: false` for read-only probes (`fuji info`) that must work on any body.
     public func connect(timeout: Duration = .seconds(30), requireSlotEditing: Bool = true) async throws {
+        slotCursorAnswered = false
         try await transport.open(timeout: timeout)
         let info: PTPResult
         do {
@@ -106,16 +107,24 @@ public actor FujiCamera {
             properties = Set(parsed.properties)
         }
         isConnected = true
-        if requireSlotEditing && !properties.isEmpty && !properties.contains(FujiProp.slot) {
+        if !properties.isEmpty && !properties.contains(FujiProp.slot) {
             // Older bodies (X-T4 2.12) leave the slot block out of GetDeviceInfo but answer for it. A readable slot
-            // cursor (read only, nothing written) counts as slot editing.
-            if (try? await readProp(FujiProp.slot)) != nil { slotCursorAnswered = true; return }
-            throw CameraError.needsUSBMode("\(model.isEmpty ? "Camera" : model) doesn't expose custom-slot editing over USB")
+            // cursor (read only, nothing written) counts as slot editing. Only PTP refusal or a transport refusal
+            // falls through; cancellation, disconnect, and timeout still propagate.
+            do {
+                if try await readProp(FujiProp.slot) != nil { slotCursorAnswered = true }
+            } catch CameraError.transport {
+                // ImageCaptureCore can reject an unadvertised prop at the transport layer; treat as unsupported.
+            }
+            if requireSlotEditing && !slotCursorAnswered {
+                throw CameraError.needsUSBMode("\(model.isEmpty ? "Camera" : model) doesn't expose custom-slot editing over USB")
+            }
         }
     }
 
     public func disconnect() async {
         isConnected = false
+        slotCursorAnswered = false
         await transport.close()
     }
 

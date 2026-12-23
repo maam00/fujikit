@@ -221,7 +221,8 @@ public actor CameraLink: CameraLinking {
         try SlotBackup.validateTargets(placements.map(\.slot), protected: protectedSlots)
         if !connected { try await connect() }
         let model = await camera.model
-        for placement in placements { try CameraCompatibility.requireRecipe(placement.recipe, model: model) }
+        try CameraCompatibility.requireRecipeModel(model)
+        for p in placements { try CameraCompatibility.requireRecipe(p.recipe, model: model) }
         let targets = placements.sorted { $0.slot < $1.slot }
         let backup = try await snapshot(targets.map(\.slot))
         lastBackup = backup

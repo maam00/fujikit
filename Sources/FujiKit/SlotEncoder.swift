@@ -85,17 +85,15 @@ public enum SlotEncoder {
 
     /// The slot props to write, in camera order (camera.ts `writeSlot`): D-Range Priority forced to 0, colour-only
     /// props dropped for monochrome sims, D18E/D18F/D1A3/D1A4/D1A5 never included.
-    /// `writes(for:base:)` without the props `model` lacks (CameraCompatibility.unsupportedSlotProps): what the writer
-    /// sends to that body, and what a backup of it must hold.
+    /// `writes(for:base:)` without the props `model` won't take (`CameraCompatibility.unwritableSlotProps`).
     public static func writes(for values: PresetValues, base: [RawProp] = [], model: String?) -> [PropWrite] {
-        let skip = CameraCompatibility.unsupportedSlotProps(model: model)
+        let skip = CameraCompatibility.unwritableSlotProps(model: model)
         return writes(for: values, base: base).filter { !skip.contains($0.propID) }
     }
 
     public static func writes(for recipe: Recipe, base: [RawProp] = [], model: String?) -> [PropWrite] {
         writes(for: PresetValues(recipe: recipe), base: base, model: model)
     }
-
     public static func writes(for values: PresetValues, base: [RawProp] = []) -> [PropWrite] {
         var encoded: [UInt16: Data] = [:]
         for p in presetProps(values, base: base) { encoded[p.propID] = p.bytes }
