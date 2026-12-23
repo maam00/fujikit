@@ -202,19 +202,21 @@ Every fact in the spec is tagged with its exact evidence level (`VERIFIED-HW`, `
 | Body | Firmware | USB Read / Diff / Backup | USB Slot Writes (`C1`-`C7`) | BLE Backup / Wi-Fi Import | BLE Modified Writes |
 | --- | --- | --- | --- | --- | --- |
 | **X100VI** | `1.10` | Verified | **Verified** (write, readback, exact restore, restart) | Verified (basic BLE + Wi-Fi JPEG pull) | Experimental lab only |
-| **X100VI** | `1.31` | Verified | **Verified** (write, readback, exact restore, restart) | Secure BLE + hidden-SSID Wi-Fi implemented (untested on HW) | Blocked |
-| **X100VI** | `1.30`, `1.32+` | Supported | Ready to qualify (`fuji qualify-usb`) | Secure BLE + hidden-SSID Wi-Fi implemented (untested on HW) | Blocked |
-| **X-E5** | `1.12` | Verified | **Verified** by its owner with `fuji qualify-usb --full` (write, readback, exact restore, restart; [#14](https://github.com/maam00/fujikit/issues/14)) | Untested | Blocked |
+| **X100VI** | `1.31`, `1.32` | Verified | **Verified** (write, readback, exact restore, restart; `1.32` by owner in [#32](https://github.com/maam00/fujikit/issues/32)) | Secure BLE + hidden-SSID Wi-Fi implemented (untested on HW) | Blocked |
+| **X100VI** | `1.30`, `1.33+` | Supported | Ready to qualify (`fuji qualify-usb`) | Secure BLE + hidden-SSID Wi-Fi implemented (untested on HW) | Blocked |
+| **X-E5** | `1.12` | Verified | **Verified** by its owner with `fuji qualify-usb --full` (write, readback, exact restore, restart; [#14](https://github.com/maam00/fujikit/issues/14)) | Wi-Fi JPEG pull verified ([#21](https://github.com/maam00/fujikit/issues/21)); BLE backup untested | Blocked |
 | **X-E5** | Other firmware | Supported | Ready to qualify (`fuji qualify-usb`) | Untested | Blocked |
+| **X-T50** | `1.32` | Verified | **Verified** by its owner with `fuji qualify-usb --full` (write, readback, exact restore, restart; [#26](https://github.com/maam00/fujikit/issues/26)) | Untested | Blocked |
+| **X-T30 III** | `1.10` | Verified | **Verified** by its owner with `fuji qualify-usb --full` (write, readback, exact restore, restart; [#29](https://github.com/maam00/fujikit/issues/29)) | Untested | Blocked |
 | **X-T5** | `4.32` | Supported | Ready to qualify (`fuji qualify-usb`); passed in a third-party port ([#6](https://github.com/maam00/fujikit/issues/6)) | Untested | Blocked |
-| **X-H2, X-H2S, X-S20, X-T50, X-M5, X-T30 III, GFX100 II, GFX100S II, GFX100RF** | Any | Supported | Ready to qualify (`fuji qualify-usb`) | Untested | Blocked |
-| **X100V** | `3.01` | Verified | **Verified** by its owner with `fuji qualify-usb --full` (write, readback, exact restore, restart) | Untested | Blocked |
+| **X-H2, X-H2S, X-S20, X-M5, GFX100 II, GFX100S II, GFX100RF** | Any | Supported | Ready to qualify (`fuji qualify-usb`) | Untested | Blocked |
+| **X100V** | `3.01` | Verified | **Verified** by its owner with `fuji qualify-usb --full` (write, readback, exact restore, restart; [#30](https://github.com/maam00/fujikit/pull/30)) | Untested | Blocked |
 | **X100V** | Other firmware | Supported | Ready to qualify (`fuji qualify-usb`) | Untested | Blocked |
-| **X-T4** | `2.12` | Verified | **Verified** by its owner with `fuji qualify-usb --full` (write, readback, exact restore, restart). No Smooth Skin, Reala Ace or Nostalgic Neg on this body | Untested | Blocked |
+| **X-T4** | `2.12` | Verified | **Verified** by its owner with `fuji qualify-usb --full` (write, readback, exact restore, restart; [#28](https://github.com/maam00/fujikit/pull/28)). No Smooth Skin, Reala Ace or Nostalgic Neg on this body | Untested | Blocked |
 | **X-T4** | Other firmware | Supported | Ready to qualify (`fuji qualify-usb`) | Untested | Blocked |
 | **Older bodies (X-E4, X100F, …)** | Any | Read-only probe | Blocked | Untested | Blocked |
 
-### Own an X100VI on firmware 1.30 or 1.32, an X-T5, or another body in the "Ready to qualify" rows?
+### Own an X100VI on firmware 1.30 or 1.33+, an X-T5, or another body in the "Ready to qualify" rows?
 
 Help qualify your camera in 2 minutes (tests `C7` only, backs up first, verifies readback, and restores your original slot). Passing doesn't switch on other writes; it gives us the record we need to do that:
 

@@ -1,4 +1,4 @@
-// fuji qualify-usb: the USB write bar for firmware and bodies without verified writes (X100VI 1.30 and 1.32+, X-T5 and the
+// fuji qualify-usb: the USB write bar for firmware and bodies without verified writes (X100VI 1.30 and 1.33+, X-T5 and the
 // other X-Processor 5 bodies in CameraCompatibility.qualifiableModels). The engine and
 // every safety step are FujiKit USBQualification (USBQualification.swift); this file is arguments, private files
 // and printing. Run it only with the camera's owner present.
@@ -24,10 +24,10 @@ enum QualifyCLI {
             --full adds, between 2 and 3: each film simulation, white balance, grain and chrome value written into
             C7 and read back the same way (about a minute more). The record lists which ones the camera accepted.
             Without \(flag), firmware without verified writes is refused before anything is read, as every
-            other slot write is. On verified firmware (X100VI 1.10 and 1.31, X-E5 1.12, X100V 3.01, X-T4 2.12) the flag isn't needed: the bar runs as a re-check.
+            other slot write is. On verified firmware (X100VI 1.10/1.31/1.32, X-E5 1.12, X-T50 1.32, X-T30 III 1.10, X100V 3.01, X-T4 2.12) the flag isn't needed: the bar runs as a re-check.
             Runs on: \(CameraCompatibility.qualifiableModels.joined(separator: ", ")).
             Passing the bar changes nothing by itself: other slot writes stay refused until the record is reviewed.
-            --rehearse runs against a pretend X100VI on firmware 1.32 in this process (files in backups/rehearsal/).
+            --rehearse runs against a pretend X100VI on firmware 1.33 in this process (files in backups/rehearsal/).
         fuji qualify-usb --restart-check --record record.json --backup the-same-backup.json [\(flag)] [--out new.json]
             Run it twice. First: checks this is the backed-up camera on the same firmware and that it still equals the
             backup, then writes the test look into C7 again and leaves it there. Switch the camera off and on, then run
@@ -71,7 +71,7 @@ enum QualifyCLI {
             throw CameraError.invalid("\(chosen) already exists; choose a new backup file (nothing is overwritten)")
         }
         print("qualify-usb: test look \"\(look.slotName)\" into the last custom slot only (C7 on most bodies); every slot backed up first, that slot put back after")
-        var outcome = try await CLI.withCamera(o, transport: rehearse ? RehearsalSlotCamera(firmware: "1.32") : nil) { cam in
+        var outcome = try await CLI.withCamera(o, transport: rehearse ? RehearsalSlotCamera(firmware: "1.33") : nil) { cam in
             try await USBQualification.run(cam, look: look, full: full, qualifyUnverifiedFirmware: qualify, host: host(rehearse),
                 keepBackup: { backup, data in
                     let fw = BLESlotWriter.normalizeFirmware(backup.firmware) ?? "unknown"

@@ -219,7 +219,7 @@ struct WriterTests {
         let cam = try await connected(fake)
         #expect(await cam.model == "X100VI")
         #expect(await cam.canEditSlots)
-        #expect(await cam.firmware == "1.32")
+        #expect(await cam.firmware == "1.33")
 
         let wrongMode = FakePTPCamera()
         await wrongMode.configure { $0.advertised = [0x5001, 0xD16E] }

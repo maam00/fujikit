@@ -539,7 +539,8 @@ enum CLI {
             let have = Dictionary(got.props.map { ($0.id, $0.hex) }, uniquingKeysWith: { a, _ in a })
             for p in want.props {
                 guard let h = have[p.id] else { diffs.append(String(format: "%04X missing", p.id)); continue }
-                let grainOff = p.id == Int(FujiProp.grain) && p.hex == "0100" && ["0600", "0700"].contains(h)
+                let grainOffValues = ["0100", "0600", "0700"]
+                let grainOff = p.id == Int(FujiProp.grain) && grainOffValues.contains(p.hex) && grainOffValues.contains(h)
                 if h != p.hex && !grainOff { diffs.append(String(format: "%04X ", p.id) + "\(h) (want \(p.hex))") }
             }
             allOK = allOK && diffs.isEmpty

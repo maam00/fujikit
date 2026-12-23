@@ -446,7 +446,10 @@ public enum USBQualification {
             if x.name != y.name { out.append("C\(x.slot) name") }
             let px = Dictionary(x.rawProps.map { ($0.id, $0.bytes) }, uniquingKeysWith: { first, _ in first })
             let py = Dictionary(y.rawProps.map { ($0.id, $0.bytes) }, uniquingKeysWith: { first, _ in first })
-            for id in Set(px.keys).union(py.keys).sorted() where px[id] != py[id] { out.append("C\(x.slot) \(hex16(id))") }
+            for id in Set(px.keys).union(py.keys).sorted() {
+                if let vx = px[id], let vy = py[id], FujiCamera.samePropValue(id, vx, vy) { continue }
+                if px[id] != py[id] { out.append("C\(x.slot) \(hex16(id))") }
+            }
         }
         return out
     }

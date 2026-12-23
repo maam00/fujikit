@@ -96,15 +96,35 @@ struct NewerFirmwareTests {
 
     @Test func usbSlotWritesNeedVerifiedFirmware() throws {
         #expect(CameraCompatibility.usbVerifiedFirmware == [
-            "X100VI": ["1.10", "1.31"], "X-E5": ["1.12"], "X100V": ["3.01"], "X-T4": ["2.12"],
+            "X100VI": ["1.10", "1.31", "1.32"],
+            "X-E5": ["1.12"],
+            "X-T50": ["1.32"],
+            "X-T30 III": ["1.10"],
+            "X100V": ["3.01"],
+            "X-T4": ["2.12"],
         ])
         #expect(CameraCompatibility.usbWriteStatus(model: "FUJIFILM X100VI", firmware: "Ver1.10") == .verified)
+        #expect(CameraCompatibility.usbWriteStatus(model: "FUJIFILM X100VI", firmware: "Ver1.32") == .verified)
+        #expect(try CameraCompatibility.requireUSBWrite(model: "X100VI", firmware: "1.32") == .verified)
         // X-E5: 1.12 only (#14, a native qualify-usb --full record with the restart check). Other X-E5 firmware stays read-only.
         // Every spelling the camera, a record or a user might use reaches the same entry (the key has a hyphen).
         for spelling in ["X-E5", "FUJIFILM X-E5", "XE5", "x-e5"] {
             #expect(CameraCompatibility.usbWriteStatus(model: spelling, firmware: "Ver1.12") == .verified, "\(spelling)")
         }
-        #expect(CameraCompatibility.verifiedFirmware(model: "FUJIFILM X100VI") == ["1.10", "1.31"])
+        // X-T50 1.32 (#26) and X-T30 III 1.10 (#29): verified across spelling variants, other firmware read-only.
+        for spelling in ["X-T50", "FUJIFILM X-T50", "XT50", "x-t50"] {
+            #expect(CameraCompatibility.usbWriteStatus(model: spelling, firmware: "Ver1.32") == .verified, "\(spelling)")
+            #expect(throws: Never.self) { try CameraCompatibility.requireRecipeModel(spelling) }
+        }
+        #expect(CameraCompatibility.usbWriteStatus(model: "X-T50", firmware: "1.31") == .readOnly)
+        #expect(CameraCompatibility.knownSlotCount(model: "X-T50") == 7)
+        for spelling in ["X-T30 III", "FUJIFILM X-T30 III", "XT30III", "x-t30 iii"] {
+            #expect(CameraCompatibility.usbWriteStatus(model: spelling, firmware: "Ver1.10") == .verified, "\(spelling)")
+            #expect(throws: Never.self) { try CameraCompatibility.requireRecipeModel(spelling) }
+        }
+        #expect(CameraCompatibility.usbWriteStatus(model: "X-T30 III", firmware: "1.00") == .readOnly)
+        #expect(CameraCompatibility.knownSlotCount(model: "X-T30 III") == 7)
+        #expect(CameraCompatibility.verifiedFirmware(model: "FUJIFILM X100VI") == ["1.10", "1.31", "1.32"])
         #expect(try CameraCompatibility.requireUSBWrite(model: "X-E5", firmware: "1.12") == .verified)
         for firmware in ["1.11", "1.13", "2.00", "1.12.1", ""] {
             #expect(CameraCompatibility.usbWriteStatus(model: "X-E5", firmware: firmware) == .readOnly, "X-E5 \(firmware)")
@@ -115,7 +135,7 @@ struct NewerFirmwareTests {
         #expect(CameraCompatibility.usbWriteStatus(model: "X-E4", firmware: "1.12") == .unsupported)
         #expect(CameraCompatibility.usbWriteStatus(model: "X100VI", firmware: "Ver1.31") == .verified)
         #expect(try CameraCompatibility.requireUSBWrite(model: "X100VI", firmware: "1.31") == .verified)
-        for firmware in ["1.11", "1.30", "1.32", "Ver1.32", "1.10.1", "1.31.1", ""] {
+        for firmware in ["1.11", "1.30", "1.33", "Ver1.33", "1.10.1", "1.31.1", ""] {
             #expect(CameraCompatibility.usbWriteStatus(model: "X100VI", firmware: firmware) == .readOnly, "\(firmware)")
         }
         // Other X-Processor 5 bodies: read-only until qualified, whatever the firmware. Older bodies: unsupported.
@@ -126,10 +146,10 @@ struct NewerFirmwareTests {
             #expect(CameraCompatibility.usbWriteStatus(model: older, firmware: "1.10") == .unsupported, "\(older)")
         }
         #expect(CameraCompatibility.readOnlyNotice(firmware: "Ver1.31") == "firmware 1.31 is not verified for writes; read-only")
-        let refused = #expect(throws: CameraError.self) { try CameraCompatibility.requireUSBWrite(model: "X100VI", firmware: "1.32") }
-        #expect(refused?.reason.contains("X100VI firmware 1.32 is not verified for writes; read-only") == true)
+        let refused = #expect(throws: CameraError.self) { try CameraCompatibility.requireUSBWrite(model: "X100VI", firmware: "1.33") }
+        #expect(refused?.reason.contains("X100VI firmware 1.33 is not verified for writes; read-only") == true)
         #expect(refused?.reason.contains("qualify-usb --qualify-unverified-firmware") == true)
-        #expect(try CameraCompatibility.requireUSBWrite(model: "X100VI", firmware: "1.32", qualifying: true) == .readOnly)
+        #expect(try CameraCompatibility.requireUSBWrite(model: "X100VI", firmware: "1.33", qualifying: true) == .readOnly)
         #expect(try CameraCompatibility.requireUSBWrite(model: "X100VI", firmware: "1.10") == .verified)
         // An X-T5 writes nowhere except through the qualification bar; an older body not even there.
         let xt5 = #expect(throws: CameraError.self) { try CameraCompatibility.requireUSBWrite(model: "X-T5", firmware: "4.32") }
@@ -137,13 +157,14 @@ struct NewerFirmwareTests {
         #expect(try CameraCompatibility.requireUSBWrite(model: "X-T5", firmware: "4.32", qualifying: true) == .readOnly)
         let xe4 = #expect(throws: CameraError.self) { try CameraCompatibility.requireUSBWrite(model: "X-E4", firmware: "2.00", qualifying: true) }
         #expect(xe4?.reason.contains("qualify-usb doesn't run on it yet") == true && xe4?.reason.contains("Nothing was written") == true)
-        // Readiness reads the same tables: USB colour looks on 1.10 only; Bluetooth decoding on a mapped layout only.
+        // Readiness reads the same tables: USB colour looks on verified firmware; Bluetooth decoding on a mapped layout only.
         func looks(_ firmware: String, _ transport: CameraReadiness.Transport) -> CameraReadiness.Support? {
             CameraReadiness.capabilities(model: "X100VI", firmware: firmware, transport: transport).first { $0.feature == .savedColorLooks }?.support
         }
         #expect(looks("1.10", .usb) == .hardwareTestedPath && looks("1.10", .bluetooth) == .experimentalPath)
         #expect(looks("1.31", .usb) == .hardwareTestedPath && looks("1.31", .bluetooth) == .unavailable)
-        #expect(looks("1.30", .usb) == .unavailable && looks("1.32", .usb) == .unavailable && looks("1.32", .bluetooth) == .unavailable)
+        #expect(looks("1.32", .usb) == .hardwareTestedPath && looks("1.32", .bluetooth) == .unavailable)
+        #expect(looks("1.30", .usb) == .unavailable && looks("1.33", .usb) == .unavailable && looks("1.33", .bluetooth) == .unavailable)
     }
 
     // MARK: Qualification bar
@@ -180,7 +201,7 @@ struct NewerFirmwareTests {
         let error = await #expect(throws: CameraError.self) {
             try await USBQualification.run(cam, qualifyUnverifiedFirmware: false, host: "test", keepBackup: kept.keep)
         }
-        #expect(error?.reason.contains("firmware 1.32 is not verified for writes; read-only") == true)
+        #expect(error?.reason.contains("firmware 1.33 is not verified for writes; read-only") == true)
         let writes = await fake.writes, reads = await fake.reads
         #expect(writes.isEmpty && reads.isEmpty && kept.calls.value == 0)
     }
@@ -196,11 +217,11 @@ struct NewerFirmwareTests {
         #expect(r.result == .passedCurrentSession && outcome.ok && outcome.backupPath == "/private/test/qualify-backup.json")
         #expect(r.checks.write.result == .passed && r.checks.readback.result == .passed && r.checks.exactRestore.result == .passed)
         #expect(r.checks.restartPersistence.result == .notRun && !r.checks.allPassed)
-        #expect(r.model == "X100VI" && r.firmware == "1.32" && r.profile == "X100VI-1.32" && !r.verifiedBeforeRun && r.target == "C7")
+        #expect(r.model == "X100VI" && r.firmware == "1.33" && r.profile == "X100VI-1.33" && !r.verifiedBeforeRun && r.target == "C7")
         // The backup came first, complete, with identity; the record binds to its exact bytes.
         let backup = try #require(kept.backup.value)
         let data = try #require(kept.data.value)
-        #expect(backup.slots.map(\.slot) == Array(1...7) && backup.serial == "12345678" && backup.firmware == "1.32")
+        #expect(backup.slots.map(\.slot) == Array(1...7) && backup.serial == "12345678" && backup.firmware == "1.33")
         #expect(try SlotBackup.decode(data) == backup && r.backupSHA256 == USBQualification.sha256(data))
         let firstWrite = await fake.commands.first { $0.op == PTP.Op.setDevicePropValue && $0.params.first != UInt32(FujiProp.slot) }
         #expect(try #require(kept.at.value) < (try #require(firstWrite)).at)
@@ -527,12 +548,59 @@ struct NewerFirmwareTests {
             try await USBQualification.restartCheck(try await connected(fake), record: first.record, backup: backup,
                                                     backupData: data, qualifyUnverifiedFirmware: true)
         }
-        await fake.configure { $0.firmware = "1.32"; $0.seed(slot: 3, recipe: Recipe(name: "Changed", filmSim: .astia)) }
+        await fake.configure { $0.firmware = "1.33"; $0.seed(slot: 3, recipe: Recipe(name: "Changed", filmSim: .astia)) }
         await #expect(throws: CameraError.self) { // the camera drifted from the backup: run the whole bar again
             try await USBQualification.restartCheck(try await connected(fake), record: first.record, backup: backup,
                                                     backupData: data, qualifyUnverifiedFirmware: true)
         }
         #expect((await fake.writes).dropFirst(writes).allSatisfy { $0.propID == FujiProp.slot }) // cursor moves only
+    }
+
+    /// Issue #31 (X-T5 4.32): a slot backed up with Grain Off as 7 (Off-Large) reads back as 6 (Off-Small) after
+    /// `testLook` writes Weak Small and restore sends 1 (Off). Both 6 and 7 are Grain Off, so restore and
+    /// exact_restore must pass; a real grain mismatch (e.g. Weak Small vs Off-Large) must still fail.
+    @Test func grainOffSixVsSevenCountsAsRestoredInFullQualification() async throws {
+        let fake = FakePTPCamera()
+        await fake.configure {
+            $0.model = "X-T5"
+            $0.firmware = "4.32"
+            $0.grainOffFollowsLastSize = true
+            $0.slots[7]?[FujiProp.colorTemperature] = PTPPack.u16(5600)
+            $0.slots[7]?[FujiProp.grain] = PTPPack.u16(7) // Off-Large before the test
+        }
+        let kept = Kept()
+        let outcome = try await USBQualification.run(try await connected(fake), full: true, qualifyUnverifiedFirmware: true,
+                                                     host: "test", keepBackup: kept.keep)
+        #expect(outcome.record.result == .passedCurrentSession)
+        #expect(outcome.record.checks.exactRestore.result == .passed)
+        #expect(outcome.record.coverage?.result == .passed && outcome.record.coverage?.passedCount == 40)
+        // Confirm the fake actually read back 6 (Off-Small) after restoring 1 over Weak Small.
+        #expect(await fake.slots[7]?[FujiProp.grain] == PTPPack.u16(6))
+
+        // Restart check also passes when C7 starts as 6 (Off-Small) and restores to 6 or 7.
+        let backup = try #require(kept.backup.value), data = try #require(kept.data.value)
+        let armed = try await USBQualification.restartCheck(try await connected(fake), record: outcome.record, backup: backup,
+                                                            backupData: data, qualifyUnverifiedFirmware: true)
+        #expect(armed.record.result == .restartPending)
+        let done = try await USBQualification.restartCheck(try await connected(fake), record: armed.record, backup: backup,
+                                                           backupData: data, qualifyUnverifiedFirmware: true)
+        #expect(done.record.result == .qualified && done.record.checks.exactRestore.result == .passed)
+
+        // A real grain mismatch (Weak Small backed up, Off-Large after restore) is still caught.
+        let bad = FakePTPCamera()
+        await bad.configure {
+            $0.model = "X-T5"
+            $0.firmware = "4.32"
+            $0.slots[7]?[FujiProp.grain] = PTPPack.u16(2) // Weak Small
+            $0.ignoreWrites = [FujiProp.grain]
+        }
+        let cam = try await connected(bad)
+        let snap = try await cam.backup()
+        await bad.configure { $0.slots[7]?[FujiProp.grain] = PTPPack.u16(7) } // Off-Large, not Weak Small
+        let restoreReports = try await cam.restore([snap.slots[6]])
+        #expect(!restoreReports[0].mismatched.isEmpty)
+        let after = try await cam.readExistingSlots()
+        #expect(USBQualification.differences(snap.slots, after).contains("C7 0xd195"))
     }
 
     // MARK: Firmware the camera actually reported

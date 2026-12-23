@@ -8,14 +8,19 @@ FujiKit refuses to guess wire encodings on untested camera bodies or firmware. R
 | --- | --- | --- | --- | --- | --- | --- |
 | **X100VI** | `1.10` | Verified | **Verified** | Verified (basic profile) | Verified (full-size JPEG `--last`) | Lab-only (`--lab-single-slot-trial`) |
 | **X100VI** | `1.31` | Verified | **Verified** (2026-12-02) | Secure pairing implemented (needs HW check) | Hidden-SSID WPA2 implemented (needs HW check) | Blocked |
-| **X100VI** | `1.30`, `1.32` and later | Read-only | Qualify via `fuji qualify-usb` | Secure pairing implemented (needs HW check) | Hidden-SSID WPA2 implemented (needs HW check) | Blocked |
+| **X100VI** | `1.32` | Verified | **Verified** (2026-12-20, owner's camera, [#32](https://github.com/maam00/fujikit/issues/32)) | Secure pairing implemented (needs HW check) | Hidden-SSID WPA2 implemented (needs HW check) | Blocked |
+| **X100VI** | `1.30`, `1.33` and later | Read-only | Qualify via `fuji qualify-usb` | Secure pairing implemented (needs HW check) | Hidden-SSID WPA2 implemented (needs HW check) | Blocked |
 | **X-E5** | `1.12` | Verified | **Verified** (2026-12-03, owner's camera, [#14](https://github.com/maam00/fujikit/issues/14)) | Untested | **Verified** (secure BLE wake + hidden-SSID WPA2 + full-size JPEG `--last`, [#21](https://github.com/maam00/fujikit/issues/21)) | Blocked |
 | **X-E5** | Other firmware | Read-only | Qualify via `fuji qualify-usb` | Untested | Untested | Blocked |
+| **X-T50** | `1.32` | Verified | **Verified** (2026-12-11, owner's camera, [#26](https://github.com/maam00/fujikit/issues/26)) | Untested | Untested | Blocked |
+| **X-T50** | Other firmware | Read-only | Qualify via `fuji qualify-usb` | Untested | Untested | Blocked |
+| **X-T30 III** | `1.10` | Verified | **Verified** (2026-12-19, owner's camera, [#29](https://github.com/maam00/fujikit/issues/29)) | Untested | Untested | Blocked |
+| **X-T30 III** | Other firmware | Read-only | Qualify via `fuji qualify-usb` | Untested | Untested | Blocked |
 | **X-T5** | `4.32` | Read-only | Qualify via `fuji qualify-usb`. Community-reported: the same test passed in a third-party port (see below) | Untested | Untested | Blocked |
-| **X-H2, X-H2S, X-S20, X-T50, X-M5, X-T30 III, GFX100 II, GFX100S II, GFX100RF** | Any | Read-only | Qualify via `fuji qualify-usb` | Untested | Untested | Blocked |
-| **X100V** | `3.01` | Verified | **Verified** (2026-12-19, owner's camera) | Untested | Untested | Blocked |
+| **X-H2, X-H2S, X-S20, X-M5, GFX100 II, GFX100S II, GFX100RF** | Any | Read-only | Qualify via `fuji qualify-usb` | Untested | Untested | Blocked |
+| **X100V** | `3.01` | Verified | **Verified** (2026-12-19, owner's camera, [#30](https://github.com/maam00/fujikit/pull/30)) | Untested | Untested | Blocked |
 | **X100V** | Other firmware | Read-only | Qualify via `fuji qualify-usb` | Untested | Untested | Blocked |
-| **X-T4** | `2.12` | Verified | **Verified** (2026-12-13, owner's camera; Smooth Skin skipped, no Reala Ace / Nostalgic Neg) | Untested | Untested | Blocked |
+| **X-T4** | `2.12` | Verified | **Verified** (2026-12-13, owner's camera, [#28](https://github.com/maam00/fujikit/pull/28); Smooth Skin skipped, no Reala Ace / Nostalgic Neg) | Untested | Untested | Blocked |
 | **X-T4** | Other firmware | Read-only | Qualify via `fuji qualify-usb` | Untested | Untested | Blocked |
 | **Other older bodies (X-Trans IV and earlier)** | Any | Read-only (`fuji info`, `fuji settings-probe`) | Blocked | Untested | Untested | Blocked |
 
@@ -25,7 +30,9 @@ FujiKit refuses to guess wire encodings on untested camera bodies or firmware. R
 - **White balance:** Auto, Daylight, and Kelvin verified on hardware; remaining presets use cited PTP codes and strict readback.
 - **Hardware session 2026-12-02 (`fuji` 0.2.2 and the fixes after it):** `qualify-usb --full` with the restart check passed; all 20 film simulations, all 9 white balances including Kelvin, 5 grain and 6 chrome values were written into `C7` and read back. A slot with D-Range Priority on Weak was restored exactly. Restore now also puts back two values a slot keeps out of sight: the black-and-white tint (`D193`/`D194`) of a slot on a colour simulation, and the Kelvin number (`D19C`) of a slot on another white balance. The camera refuses both directly, so restore selects Acros, or the Kelvin white balance, for that one write and returns to the saved setting.
 - **Firmware 1.31 (2026-12-02, same camera after the update):** the seven slots read back identical to the backup taken on 1.10. `qualify-usb --full` with the restart check passed with the same 40 values, and restore needed the same Acros and Kelvin steps for the two hidden values.
+- **Firmware 1.32 (2026-12-20, owner's camera, [#32](https://github.com/maam00/fujikit/issues/32)):** `qualify-usb --full` (`fuji` 0.2.6 on macOS 15.6.1) with the restart check passed cleanly: all 40 values (20 film simulations, 9 white balances including Kelvin 5600, 5 grain, 6 chrome) written and read back, and all seven slots matched the backup byte for byte after restore.
 - **A slot with no name (2026-12-02, [#14](https://github.com/maam00/fujikit/issues/14)):** the camera reports an unnamed slot's name as one null character (`01 00 00`), not as text. Up to 0.2.3 FujiKit read that as a different name after a restore, so `qualify-usb` and `fuji restore` reported a failure on a slot they had put back exactly. First reported from an X-E5 on firmware 1.12, reproduced on this X100VI on 1.31, fixed in 0.2.4. Records now also carry the `fuji` version that made them.
+- **Grain Off restore equivalence (`0xD195`, [#31](https://github.com/maam00/fujikit/issues/31)):** a slot backed up with Grain Off stored as `6` (Off-Small) or `7` (Off-Large) can read back as the other Off code after a grain-size change (for example `testLook` writing `Weak Small`) and restore sending `1` (Off). Up to 0.2.6 `restore()` and `qualify-usb` compared raw bytes on `0xD195` unless the backup byte itself was `1`; fixed in 0.2.7 so `1`, `6`, and `7` all count as Grain Off on restore and comparison.
 - **Tones & effects:** DR100/200/400, Highlight/Shadow (including half-steps), Color, Sharpness, Clarity, Grain (with `1 → 6/7` readback equivalence), Color Chrome, Color Chrome FX Blue, and High ISO NR `-4` verified on hardware.
 
 ### Verified USB Value Coverage (X-E5 1.12)
@@ -35,6 +42,22 @@ The first body verified by someone other than the maintainer, on their own camer
 Wi-Fi photo import was also verified on an X-E5 on 1.12 ([#21](https://github.com/maam00/fujikit/issues/21), 2026-12-06): secure BLE wake, hidden-SSID 20-character WPA2 join, and full-size JPEG download via `GetObjectInfo` fallback (`--last 10`, fixed in [#22](https://github.com/maam00/fujikit/pull/22)). Fujifilm's Wi-Fi gallery mode serves JPEGs only; `fuji import-usb` is used for `.RAF` files (also confirmed working on X-E5 1.12 in [#21](https://github.com/maam00/fujikit/issues/21)).
 
 Not covered on the X-E5: any other firmware, and BLE settings backup/restore.
+
+### Verified USB Value Coverage (X-T50 1.32)
+
+Verified on the owner's camera ([#26](https://github.com/maam00/fujikit/issues/26), 2026-12-11, `fuji` 0.2.6 on macOS 26.6.2). `qualify-usb --full` with the restart check passed: all 40 values (20 film simulations, 9 white balances including Kelvin 5600, 5 grain, 6 chrome) written into `C7` and read back, kept through a power cycle, and all seven slots matched the backup byte for byte after restore.
+
+- **Never-saved factory slot (`D18F` image quality):** On an untouched factory slot, the first save stamps the camera's live image quality into `D18F` (e.g., `2` → `4` RAW+FINE). Because FujiKit intentionally never writes `D18F`, `qualify-usb` reports an `exact_restore` mismatch on a never-saved `C7` if live image quality differs from the factory slot code. Saving/initializing `C7` once (or matching live image quality to `C7`) resolves it cleanly.
+
+Not covered on the X-T50: other firmware, BLE backup/restore, and Wi-Fi import.
+
+### Verified USB Value Coverage (X-T30 III 1.10)
+
+Verified on the owner's camera ([#29](https://github.com/maam00/fujikit/issues/29), 2026-12-19, `fuji` 0.2.6 on macOS 26.7.3). Advertises all 26 slot-block properties (`D18C`–`D1A5`) and all 23 live look properties. `qualify-usb --full` with the restart check passed cleanly on an initialized `C7`: all 40 values written and read back, kept through a power cycle, and all seven slots matched the backup byte for byte after restore.
+
+- Independently confirmed the same never-saved factory slot `D18F` initialization behavior as the X-T50 ([#26](https://github.com/maam00/fujikit/issues/26)) by diffing local `.dat` backups before/after first write (7-byte initialized-slot flag array at `0x00BC0..0x00BC6`, 70,524-byte file, 16-bit additive checksum at `0x00120`, slot records at `0xF77C` with names at `+0x23C`).
+
+Not covered on the X-T30 III: other firmware, BLE backup/restore, and Wi-Fi import.
 
 ### Verified USB Value Coverage (X100V 3.01)
 
@@ -79,7 +102,8 @@ Qualification tests **only the last custom slot** (`C7` on most bodies; a body w
 
 1. Set **MENU → NETWORK/USB SETTING → CONNECTION MODE → USB RAW CONV./BACKUP RESTORE**.
 2. Set drive mode to **Single Shot** (Clarity writes can be refused in burst/bracketing modes).
-3. Connect the camera to your Mac with a USB-C **data** cable.
+3. If your last custom slot (`C7`) has never been saved in the camera menu, save it once (or match the camera's live image quality to `C7`): on some bodies (confirmed on X-T50 [#26](https://github.com/maam00/fujikit/issues/26) and X-T30 III [#29](https://github.com/maam00/fujikit/issues/29)), the first write to a never-saved slot initializes `D18F` (Image Quality) from live shooting state, which FujiKit intentionally never writes back.
+4. Connect the camera to your Mac with a USB-C **data** cable.
 
 ### Step 2: Run the qualification bar
 

@@ -18,7 +18,7 @@ struct ConformanceTraceTests {
         var feature: String
         var about: String
         var model = "X100VI"
-        var firmware = "1.32"
+        var firmware = "1.33"
         var full = false
         var slotCount = 7
         var rejectProps: [UInt16] = []

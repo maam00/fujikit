@@ -67,6 +67,17 @@ public actor FujiCamera {
         return read == PTPPack.u16(6) || read == PTPPack.u16(7)
     }
 
+    /// Grain Off is written as 1 and reads back as 1, 6 (Off-Small), or 7 (Off-Large) depending on the last grain
+    /// size written to the slot; writing 6 or 7 directly is refused (docs/FUJIFILM-PROTOCOL.md §2.7).
+    static func isGrainOff(_ data: Data) -> Bool {
+        data == PTPPack.u16(1) || data == PTPPack.u16(6) || data == PTPPack.u16(7)
+    }
+
+    /// True when two slot-property snapshots represent the same setting (byte-identical, or both Grain Off 1/6/7).
+    static func samePropValue(_ id: UInt16, _ a: Data, _ b: Data) -> Bool {
+        a == b || (id == FujiProp.grain && isGrainOff(a) && isGrainOff(b))
+    }
+
     public let transport: any PTPTransport
     public let timing: Timing
     public private(set) var deviceInfo = PTPDeviceInfo()
@@ -364,7 +375,7 @@ public actor FujiCamera {
                     continue
                 }
                 let wanted = PropWrite(propID: p.id, bytes: p.bytes)
-                if got.bytes != p.bytes, !Self.equivalentReadBack(wanted, got.bytes) {
+                if !Self.samePropValue(p.id, p.bytes, got.bytes) {
                     // The look writer never sends the black-and-white tint; put it back here, where a difference shows.
                     if FujiProp.monoTint.contains(p.id), try await restoreMonoTint(wanted, slot: s, report: &report) { continue }
                     // Nor the stored Kelvin number of a slot that is on another white balance.

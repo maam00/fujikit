@@ -45,7 +45,7 @@ public enum CameraCompatibility {
 
     /// Bodies whose custom slots take the X100VI slot encoding (`SlotEncoder`), checked on hardware. USB discovery can
     /// remain generic, but another body must not receive recipes merely because it advertises or answers for D18C.
-    public static let slotRecipeModels: Set<String> = ["X100VI", "X100V", "X-T4"]
+    public static let slotRecipeModels: Set<String> = ["X100VI", "X-E5", "X-T50", "X-T30 III", "X100V", "X-T4"]
 
     /// Slot loading (C1–C7): the bodies in `slotRecipeModels`.
     public static func requireRecipeModel(_ model: String) throws {
@@ -118,7 +118,12 @@ public enum CameraCompatibility {
     /// Firmware with verified USB slot writes, per model key (`modelKey`). Adding a firmware here is a reviewed change
     /// after a native `fuji qualify-usb` record (docs/COMPATIBILITY.md), never automatic.
     public static let usbVerifiedFirmware: [String: Set<String>] = [
-        "X100VI": ["1.10", "1.31"], "X-E5": ["1.12"], "X100V": ["3.01"], "X-T4": ["2.12"],
+        "X100VI": ["1.10", "1.31", "1.32"],
+        "X-E5": ["1.12"],
+        "X-T50": ["1.32"],
+        "X-T30 III": ["1.10"],
+        "X100V": ["3.01"],
+        "X-T4": ["2.12"],
     ]
 
     /// The verified firmware for a model, matched through `modelKey` on both sides: "X-E5" is keyed as written but
@@ -140,7 +145,9 @@ public enum CameraCompatibility {
 
     /// Custom slots a body is known to have (hardware evidence only). For these, a camera that answers for fewer
     /// slots is a fault, never a smaller body. Other bodies are counted as they answer (`FujiCamera.readExistingSlots`).
-    public static let knownSlotCounts: [String: Int] = ["X100VI": 7, "X-T5": 7, "X-E5": 7, "X100V": 7, "X-T4": 7]
+    public static let knownSlotCounts: [String: Int] = [
+        "X100VI": 7, "X-T5": 7, "X-E5": 7, "X-T50": 7, "X-T30 III": 7, "X100V": 7, "X-T4": 7,
+    ]
 
     public static func knownSlotCount(model: String?) -> Int? {
         let key = modelKey(model)
@@ -155,7 +162,7 @@ public enum CameraCompatibility {
     public enum USBWriteStatus: String, Sendable, Equatable {
         /// A verified writer for this exact model and firmware.
         case verified
-        /// A body the qualification bar runs on, on firmware without verified writes (X100VI 1.32, X-T5 4.32, …):
+        /// A body the qualification bar runs on, on firmware without verified writes (X100VI 1.33, X-T5 4.32, …):
         /// reads and backups only, until it is qualified.
         case readOnly = "read_only"
         /// A body the qualification bar doesn't run on yet: reads and backups only.

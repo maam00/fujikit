@@ -6,7 +6,7 @@
       "camera" : {
         "disconnect_on_write" : 0,
         "empty_name_is_one_null" : false,
-        "firmware" : "1.32",
+        "firmware" : "1.33",
         "ignore_writes" : [
 
         ],
@@ -3662,7 +3662,7 @@
       "camera" : {
         "disconnect_on_write" : 0,
         "empty_name_is_one_null" : false,
-        "firmware" : "1.32",
+        "firmware" : "1.33",
         "ignore_writes" : [
 
         ],
@@ -5496,7 +5496,7 @@
       "camera" : {
         "disconnect_on_write" : 0,
         "empty_name_is_one_null" : false,
-        "firmware" : "1.32",
+        "firmware" : "1.33",
         "ignore_writes" : [
 
         ],
@@ -7326,7 +7326,7 @@
       "camera" : {
         "disconnect_on_write" : 0,
         "empty_name_is_one_null" : false,
-        "firmware" : "1.32",
+        "firmware" : "1.33",
         "ignore_writes" : [
 
         ],
@@ -10992,7 +10992,7 @@
       "camera" : {
         "disconnect_on_write" : 0,
         "empty_name_is_one_null" : false,
-        "firmware" : "1.32",
+        "firmware" : "1.33",
         "ignore_writes" : [
 
         ],
@@ -11822,7 +11822,7 @@
       "camera" : {
         "disconnect_on_write" : 0,
         "empty_name_is_one_null" : false,
-        "firmware" : "1.32",
+        "firmware" : "1.33",
         "ignore_writes" : [
           "d19d"
         ],
@@ -12654,7 +12654,7 @@
       "camera" : {
         "disconnect_on_write" : 20,
         "empty_name_is_one_null" : false,
-        "firmware" : "1.32",
+        "firmware" : "1.33",
         "ignore_writes" : [
 
         ],
@@ -14776,7 +14776,7 @@
       "camera" : {
         "disconnect_on_write" : 0,
         "empty_name_is_one_null" : false,
-        "firmware" : "1.32",
+        "firmware" : "1.33",
         "ignore_writes" : [
 
         ],

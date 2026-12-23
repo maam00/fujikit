@@ -71,7 +71,7 @@ actor FakePTPCamera: PTPTransport {
 
     var model = "X100VI"
     /// GetDeviceInfo's version: a newer-firmware body by default; tests set "1.10" for the verified path.
-    var firmware = "1.32"
+    var firmware = "1.33"
     var advertised: [UInt16] = [FujiProp.usbMode] + Array(0xD18C...0xD1A5).map { UInt16($0) }
     var slots: [Int: [UInt16: Data]] = [:]
     var global: [UInt16: Data] = [FujiProp.usbMode: PTPPack.u16(6)]
@@ -94,6 +94,10 @@ actor FakePTPCamera: PTPTransport {
     var slotCount = 7
     /// An X-E5 on 1.12 (issue #14): a slot with no name holds one null character (01 00 00), whatever empty form was sent.
     var emptyNameIsOneNull = false
+    /// Hardware grain-Off behavior (issue #31): writing Grain Off (1) stores 6 (Off-Small) or 7 (Off-Large)
+    /// depending on the last grain size written (2/3 = Small, 4/5 = Large).
+    var grainOffFollowsLastSize = false
+    private var lastGrainSizeLarge = false
     /// Refuse the next N selects of any slot (a glitch, not a missing slot).
     var refuseNextSelects = 0
     /// Hardware-observed conditional refusal: D19F cannot be written while a monochrome simulation is selected.
@@ -196,6 +200,14 @@ actor FakePTPCamera: PTPTransport {
             if id == FujiProp.name, emptyNameIsOneNull, bytes == Data([0]) {
                 store(id, Data([1, 0, 0]))
                 return PTPResult(code: PTP.Response.ok)
+            }
+            if id == FujiProp.grain, grainOffFollowsLastSize {
+                if bytes == PTPPack.u16(2) || bytes == PTPPack.u16(3) { lastGrainSizeLarge = false }
+                else if bytes == PTPPack.u16(4) || bytes == PTPPack.u16(5) { lastGrainSizeLarge = true }
+                else if bytes == PTPPack.u16(1) {
+                    store(id, PTPPack.u16(lastGrainSizeLarge ? 7 : 6))
+                    return PTPResult(code: PTP.Response.ok)
+                }
             }
             store(id, bytes)
             for (k, v) in writeSideEffects[id] ?? [:] { store(k, v) }

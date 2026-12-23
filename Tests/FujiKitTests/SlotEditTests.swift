@@ -181,7 +181,7 @@ struct SlotEditRunTests {
 
     @Test("Firmware without verified writes is refused before anything is read; so is a body without verified writes")
     func verifiedFirmwareOnly() async throws {
-        let (fake, cam) = try await camera { $0.firmware = "1.32" }
+        let (fake, cam) = try await camera { $0.firmware = "1.33" }
         let sink = BackupSink()
         let m = await refusal(cam, ["white_balance=Auto"], sink: sink)
         #expect(m.contains("not verified for writes") && m.contains("Nothing was written."))
