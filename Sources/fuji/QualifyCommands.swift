@@ -135,6 +135,10 @@ enum QualifyCLI {
         case .qualified:
             print("next: \(r.next)")
         case .notQualified:
+            if USBQualification.looksLikeUninitializedSlotImageQuality(r.checks, slot: r.targetSlot) {
+                print("tip: 0xd18f (image quality) is never written by FujiKit and often shifts on a never-saved factory \(r.target) (docs/COMPATIBILITY.md).")
+                print("     Save \(r.target) once in the camera menu (or match live image quality to \(r.target)) and re-run qualify-usb.")
+            }
             print("put \(r.target) back if it differs: fuji restore \(backupPath) --slot \(r.targetSlot)\(r.verifiedBeforeRun ? "" : " \(flag)")")
         }
     }

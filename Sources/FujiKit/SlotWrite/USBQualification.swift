@@ -276,7 +276,7 @@ public enum USBQualification {
             stopped(&record, error)
         }
         record.result = record.checks.currentSessionPassed ? .passedCurrentSession : .notQualified
-        record.next = next(record.result, slot: slot)
+        record.next = next(record.result, slot: slot, checks: record.checks)
         return Outcome(record: record, backupPath: path)
     }
 
@@ -389,7 +389,7 @@ public enum USBQualification {
             stopped(&record, error)
         }
         record.result = record.checks.allPassed ? .qualified : .notQualified
-        record.next = next(record.result, slot: slot)
+        record.next = next(record.result, slot: slot, checks: record.checks)
         return Outcome(record: record)
     }
 
@@ -478,16 +478,32 @@ public enum USBQualification {
         if record.checks.restartPersistence.result != .passed { record.checks.restartPersistence = Check(.notRun, why) }
     }
 
-    static func next(_ result: Result, slot: Int) -> String {
+    /// True when `0xd18f` (image quality — never written by FujiKit) is the only mismatch after a clean write.
+    /// Confirmed on X-T50 (#26) and X-T30 III (#29): the first write to a never-saved factory slot initializes
+    /// `D18F` from the camera's live shooting quality, which restore intentionally never overwrites.
+    public static func looksLikeUninitializedSlotImageQuality(_ checks: Checks, slot: Int) -> Bool {
+        let d18f = hex16(FujiProp.imageQuality)
+        guard checks.write.result == .passed,
+              checks.readback.result == .failed,
+              checks.exactRestore.result == .failed else { return false }
+        return checks.readback.detail == "C\(slot) read back differently: \(d18f) changed although the look doesn't write it."
+            && checks.exactRestore.detail.contains("differs at C\(slot) \(d18f).")
+    }
+
+    static func next(_ result: Result, slot: Int, checks: Checks? = nil) -> String {
         switch result {
         case .passedCurrentSession:
-            "For the restart check run fuji qualify-usb --restart-check --record <this record> --backup <backup file>; it leaves the test look in C\(slot), you switch the camera off and on, and you run the same command with the record it writes."
+            return "For the restart check run fuji qualify-usb --restart-check --record <this record> --backup <backup file>; it leaves the test look in C\(slot), you switch the camera off and on, and you run the same command with the record it writes."
         case .restartPending:
-            "Switch the camera off and on now (C\(slot) holds the test look), set USB RAW CONV./BACKUP RESTORE again, then run fuji qualify-usb --restart-check --record <this record> --backup <backup file>."
+            return "Switch the camera off and on now (C\(slot) holds the test look), set USB RAW CONV./BACKUP RESTORE again, then run fuji qualify-usb --restart-check --record <this record> --backup <backup file>."
         case .qualified:
-            "Check that it holds nothing private, then post it in an Add Camera issue at https://github.com/maam00/fujikit/issues/new?template=add_camera.yml (docs/COMPATIBILITY.md). This record authorizes nothing by itself."
+            return "Check that it holds nothing private, then post it in an Add Camera issue at https://github.com/maam00/fujikit/issues/new?template=add_camera.yml (docs/COMPATIBILITY.md). This record authorizes nothing by itself."
         case .notQualified:
-            "Not qualified. Keep the backup. If C\(slot) or any slot differs from it, put it back with fuji restore <backup file> --slot \(slot) \(flag) (omit --slot for every slot)."
+            let base = "Not qualified. Keep the backup. If C\(slot) or any slot differs from it, put it back with fuji restore <backup file> --slot \(slot) \(flag) (omit --slot for every slot)."
+            if let checks, looksLikeUninitializedSlotImageQuality(checks, slot: slot) {
+                return base + " Tip: 0xd18f (image quality, never written by FujiKit) often changes on a never-saved factory C\(slot) when the camera initializes it from live shooting state (docs/COMPATIBILITY.md). Save C\(slot) once in the camera menu (or match live image quality to C\(slot)) and re-run qualify-usb."
+            }
+            return base
         }
     }
 }

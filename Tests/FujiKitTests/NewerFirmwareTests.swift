@@ -603,6 +603,43 @@ struct NewerFirmwareTests {
         #expect(USBQualification.differences(snap.slots, after).contains("C7 0xd195"))
     }
 
+    /// Issues #26 (X-T50) and #29 (X-T30 III): on a never-saved factory slot, the first USB write initializes
+    /// 0xd18f (image quality, never written by FujiKit) from live shooting state. Qualification must still report
+    /// `not_qualified` (never hide a change), and surface the actionable fresh-slot tip.
+    @Test func uninitializedSlotImageQualityShiftReportsNotQualifiedWithActionableTip() async throws {
+        let fake = FakePTPCamera()
+        await fake.configure {
+            $0.model = "X-T50"
+            $0.firmware = "1.33"
+            $0.slots[7]?[FujiProp.imageQuality] = PTPPack.u16(2) // factory FINE
+            $0.writeSideEffects = [FujiProp.name: [FujiProp.imageQuality: PTPPack.u16(4)]] // initialized to RAW+FINE
+        }
+        let kept = Kept()
+        let outcome = try await USBQualification.run(try await connected(fake), qualifyUnverifiedFirmware: true,
+                                                     host: "test", keepBackup: kept.keep)
+        #expect(outcome.record.result == .notQualified)
+        #expect(outcome.record.checks.write.result == .passed)
+        #expect(outcome.record.checks.readback.result == .failed)
+        #expect(outcome.record.checks.exactRestore.result == .failed)
+        #expect(USBQualification.looksLikeUninitializedSlotImageQuality(outcome.record.checks, slot: 7))
+        #expect(outcome.record.next.contains("never-saved factory C7"))
+
+        // If another property also moved, do not falsely diagnose it as only a fresh-slot D18F shift.
+        let both = FakePTPCamera()
+        await both.configure {
+            $0.model = "X-T50"
+            $0.firmware = "1.33"
+            $0.slots[7]?[FujiProp.imageQuality] = PTPPack.u16(2)
+            $0.writeSideEffects = [FujiProp.name: [FujiProp.imageQuality: PTPPack.u16(4)]]
+            $0.ignoreWrites = [FujiProp.highlight]
+        }
+        let bothOutcome = try await USBQualification.run(try await connected(both), qualifyUnverifiedFirmware: true,
+                                                         host: "test", keepBackup: Kept().keep)
+        #expect(bothOutcome.record.result == .notQualified)
+        #expect(!USBQualification.looksLikeUninitializedSlotImageQuality(bothOutcome.record.checks, slot: 7))
+        #expect(!bothOutcome.record.next.contains("never-saved factory"))
+    }
+
     // MARK: Firmware the camera actually reported
 
     @Test func trialRestoreTakesItsFirmwareFromTheTrialRecord() throws {
