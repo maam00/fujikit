@@ -41,3 +41,81 @@ jobs:
           files: |
             dist/*.tar.gz
             dist/*.sha256
+
+      - name: Sync Formula/fuji.rb on main
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Skipping Formula sync for non-stable tag $TAG"
+            exit 0
+          fi
+          ARCH="$(uname -m)"
+          if [[ "$ARCH" != "arm64" ]]; then
+            echo "Skipping arm64 Formula sync on $ARCH"
+            exit 0
+          fi
+          VERSION="${TAG#v}"
+          SHA256="$(awk '{print $1}' "dist/fuji-${TAG}-macos-arm64.tar.gz.sha256")"
+          URL="https://github.com/maam00/fujikit/releases/download/${TAG}/fuji-${TAG}-macos-arm64.tar.gz"
+          echo "Syncing Formula/fuji.rb to v${VERSION} (${SHA256})"
+
+          git fetch origin main --depth=1
+          git checkout -B main origin/main
+          python3 - "$VERSION" "$URL" "$SHA256" <<'PY'
+          import re, sys
+          version, url, sha = sys.argv[1:4]
+          path = "Formula/fuji.rb"
+          text = open(path, "r", encoding="utf-8").read()
+          text, n1 = re.subn(r'(?m)^  version "[^"]+"$', f'  version "{version}"', text)
+          text, n2 = re.subn(r'(?m)^      url "https://github\.com/maam00/fujikit/releases/download/[^"]+"$', f'      url "{url}"', text)
+          text, n3 = re.subn(r'(?m)^      sha256 "[0-9a-f]{64}"$', f'      sha256 "{sha}"', text)
+          assert (n1, n2, n3) == (1, 1, 1), f"Unexpected match counts: {(n1, n2, n3)}"
+          open(path, "w", encoding="utf-8").write(text)
+          PY
+          ruby -c Formula/fuji.rb
+
+          if git diff --quiet Formula/fuji.rb; then
+            echo "Formula/fuji.rb already up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/fuji.rb
+          git commit -m "Sync Formula/fuji.rb to the ${TAG} release [skip ci]"
+          git push origin main
+
+      - name: Sync maam00/homebrew-tap (optional instant push when HOMEBREW_TAP_TOKEN is set)
+        env:
+          TAG: ${{ github.ref_name }}
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [[ -z "$TAP_TOKEN" ]]; then
+            echo "HOMEBREW_TAP_TOKEN not set; maam00/homebrew-tap sync-fuji.yml will pick up Formula/fuji.rb automatically."
+            exit 0
+          fi
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            exit 0
+          fi
+          GH_TOKEN="$TAP_TOKEN" python3 - "$TAG" <<'PY'
+          import base64, json, subprocess, sys
+          tag = sys.argv[1]
+          content = open("Formula/fuji.rb", "rb").read()
+          cur = json.loads(subprocess.check_output(
+              ["gh", "api", "repos/maam00/homebrew-tap/contents/Formula/fuji.rb"]
+          ))
+          if base64.b64decode(cur["content"]) == content:
+              print("maam00/homebrew-tap already up to date")
+              sys.exit(0)
+          payload = {
+              "message": f"Update fuji formula to {tag}",
+              "content": base64.b64encode(content).decode("ascii"),
+              "sha": cur["sha"],
+          }
+          subprocess.run(
+              ["gh", "api", "-X", "PUT", "repos/maam00/homebrew-tap/contents/Formula/fuji.rb", "--input", "-"],
+              input=json.dumps(payload).encode("utf-8"),
+              check=True,
+          )
+          print(f"Updated maam00/homebrew-tap to {tag}")
+          PY
