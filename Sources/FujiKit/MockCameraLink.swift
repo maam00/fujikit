@@ -15,9 +15,13 @@ public final class MockCameraLink: CameraLinking {
         case unplugged(atSlot: Int)
         /// The camera refuses this prop in every slot (e.g. clarity in burst mode); load still succeeds.
         case rejects(propID: UInt16)
+        /// Connected body running unverified firmware: `connect()` and `readSlots()` succeed, while `load` and
+        /// `restore` refuse with the same `CameraCompatibility.requireUSBWrite` error as real hardware.
+        case readOnlyFirmware(String)
     }
 
     public let model: String
+    public let firmware: String
     public let scenario: Scenario
     public let searchDelay: Duration
     public let perSlot: Duration
@@ -27,13 +31,23 @@ public final class MockCameraLink: CameraLinking {
     private let written = Mutex<[Int: Recipe]>([:])
 
     /// - Parameters:
+    ///   - firmware: Optional firmware string reported in `deviceInfo` and backups. Defaults to `"mock"` (always
+    ///     writable), or the scenario's firmware for `.readOnlyFirmware`. Passing an explicit non-`"mock"` firmware
+    ///     enforces `CameraCompatibility.requireUSBWrite(model:firmware:)` on `load` and `restore`.
     ///   - perSlot: time per slot; ~350 ms matches the real camera (100 ms settle + 17 writes 20 ms apart + read-back).
     public init(
-        scenario: Scenario = .success, model: String = "X100VI", searchDelay: Duration = .milliseconds(800),
-        perSlot: Duration = .milliseconds(350)
+        scenario: Scenario = .success, model: String = "X100VI", firmware: String? = nil,
+        searchDelay: Duration = .milliseconds(800), perSlot: Duration = .milliseconds(350)
     ) {
         self.scenario = scenario
         self.model = model
+        if let firmware {
+            self.firmware = firmware
+        } else if case .readOnlyFirmware(let fw) = scenario {
+            self.firmware = fw
+        } else {
+            self.firmware = "mock"
+        }
         self.searchDelay = searchDelay
         self.perSlot = perSlot
     }
@@ -50,9 +64,19 @@ public final class MockCameraLink: CameraLinking {
             var info = PTPDeviceInfo()
             info.manufacturer = "FUJIFILM"
             info.model = model
-            info.deviceVersion = "mock"
+            info.deviceVersion = firmware
             info.serialNumber = "mock"
             return info
+        }
+    }
+
+    private func requireWritable() throws {
+        if case .readOnlyFirmware(let fw) = scenario {
+            try CameraCompatibility.requireUSBWrite(model: model, firmware: fw)
+            throw CameraError.invalid("\(model) \(CameraCompatibility.readOnlyNotice(firmware: fw)). Nothing was written.")
+        }
+        if firmware != "mock" {
+            try CameraCompatibility.requireUSBWrite(model: model, firmware: firmware)
         }
     }
 
@@ -63,7 +87,7 @@ public final class MockCameraLink: CameraLinking {
             let props = SlotEncoder.writes(for: recipe).map { RawProp(id: $0.propID, bytes: $0.bytes) }
             return SlotSnapshot(slot: slot, name: recipe.slotName, rawProps: props)
         }
-        return SlotBackup(model: model, serial: "mock", firmware: "mock", slots: snapshots)
+        return SlotBackup(model: model, serial: "mock", firmware: firmware, slots: snapshots)
     }
 
     public func connect() async throws {
@@ -104,13 +128,14 @@ public final class MockCameraLink: CameraLinking {
             throw e
         }
         if !connectedFlag.withLock({ $0 }) { try await connect() }
+        try requireWritable()
         var reports: [FujiCamera.WriteReport] = []
         let before = placements.map { p in
             let recipe = written.withLock { $0[p.slot] } ?? Recipe(name: "C\(p.slot)", filmSim: .provia)
             let props = SlotEncoder.writes(for: recipe).map { RawProp(id: $0.propID, bytes: $0.bytes) }
             return SlotSnapshot(slot: p.slot, name: recipe.slotName, rawProps: props)
         }
-        let backup = SlotBackup(model: model, serial: "mock", firmware: "mock", slots: before)
+        let backup = SlotBackup(model: model, serial: "mock", firmware: firmware, slots: before)
         try onBackup(backup)
         for p in placements {
             let slot = p.slot, look = p.recipe
@@ -151,7 +176,9 @@ public final class MockCameraLink: CameraLinking {
     public func restore(_ backup: SlotBackup, protectedSlots: Set<Int> = [],
                         onBackup: @Sendable (SlotBackup) throws -> Void) async throws -> LoadReport {
         try SlotBackup.validateTargets(backup.slots.map(\.slot), protected: protectedSlots)
-        try backup.requireSameCamera(as: SlotBackup(model: model, serial: "mock", firmware: "mock", slots: []))
+        if !connectedFlag.withLock({ $0 }) { try await connect() }
+        try requireWritable()
+        try backup.requireSameCamera(as: SlotBackup(model: model, serial: "mock", firmware: firmware, slots: []))
         let placements = try backup.slots.map { slot -> FujiSettingsFile.LookPlacement in
             guard !slot.props.isEmpty, let recipe = slot.recipe else { throw CameraError.invalid("The saved look is incomplete.") }
             return .init(slot: slot.slot, recipe: recipe)
@@ -199,7 +226,7 @@ public final class MockCameraLink: CameraLinking {
         let plan = LiveLook.plan(for: recipe, only: codes)
         guard !plan.isEmpty else { throw CameraError.invalid("Nothing to write: --only matched none of this look's codes.") }
         if !connectedFlag.withLock({ $0 }) { try await connect() }
-        let snapshot = LiveSnapshot(model: model, firmware: "mock", usbMode: 6, values: liveState, touched: plan.map(\.propID))
+        let snapshot = LiveSnapshot(model: model, firmware: firmware, usbMode: 6, values: liveState, touched: plan.map(\.propID))
         try onSnapshot(snapshot)
         try await Task.sleep(for: perSlot)
         if case .unplugged = scenario {

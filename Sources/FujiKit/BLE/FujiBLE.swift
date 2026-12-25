@@ -500,7 +500,7 @@ public enum SettingsFileNames {
 
 // MARK: - Errors
 
-public enum FujiBLEError: Error, Equatable, CustomStringConvertible, Sendable {
+public enum FujiBLEError: Error, LocalizedError, Equatable, CustomStringConvertible, Sendable {
     case bluetoothOff
     case unauthorized
     case bluetoothUnsupported
@@ -552,4 +552,6 @@ public enum FujiBLEError: Error, Equatable, CustomStringConvertible, Sendable {
         case .profileChanged: "Your camera's firmware changed how it pairs. Pair it again."
         }
     }
+
+    public var errorDescription: String? { description }
 }

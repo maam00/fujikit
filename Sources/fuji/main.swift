@@ -618,6 +618,11 @@ enum CLI {
                 // Recovery after a qualification run only: the backup must name this camera and this firmware.
                 try backup.requireSameCamera(as: SlotBackup(model: info.model, serial: info.serialNumber, firmware: info.deviceVersion, slots: []))
             }
+            // Save current slots before overwriting so even `fuji restore` is reversible (docs/SAFETY.md).
+            let t = ContinuousClock.now
+            let before = try await cam.backup()
+            let beforePath = try save(before, to: "\(o.backupsDir)/slots-before-restore-\(SlotBackup.fileStamp()).json", o)
+            print("backed up \(before.slots.count) current slots in \(ms(since: t)) → \(beforePath)")
             let reports = try await cam.restore(backup.slots)
             print(reports.allSatisfy(\.isClean) ? "restored cleanly" : "restored with notes (see above)")
         }

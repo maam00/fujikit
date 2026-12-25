@@ -298,7 +298,7 @@ public struct ImportSummary: Sendable {
 }
 
 /// Errors from the import paths, in words to show the photographer.
-public enum ImportError: Error, Equatable, CustomStringConvertible, Sendable {
+public enum ImportError: Error, LocalizedError, Equatable, CustomStringConvertible, Sendable {
     case noCamera(String)
     case link(String)
     case timeout(String)
@@ -339,4 +339,6 @@ public enum ImportError: Error, Equatable, CustomStringConvertible, Sendable {
         default: false
         }
     }
+
+    public var errorDescription: String? { description }
 }

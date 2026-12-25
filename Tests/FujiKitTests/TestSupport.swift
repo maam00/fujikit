@@ -174,7 +174,9 @@ actor FakePTPCamera: PTPTransport {
                     return PTPResult(code: PTP.Response.invalidDevicePropValue)
                 }
                 guard wanted <= slotCount else { return PTPResult(code: PTP.Response.invalidDevicePropValue) }
+                if ignoreWrites.contains(FujiProp.slot) { return PTPResult(code: PTP.Response.ok) }
                 selected = wanted
+                if global[FujiProp.slot] != nil { global[FujiProp.slot] = PTPPack.u16(wanted) }
                 eventLog?.append("select \(selected)")
                 return PTPResult(code: PTP.Response.ok)
             }
@@ -231,7 +233,13 @@ actor FakePTPCamera: PTPTransport {
 
     private func isSlotProp(_ id: UInt16) -> Bool { id == FujiProp.name || FujiProp.slotBlock.contains(id) }
 
-    private func value(_ id: UInt16) -> Data? { isSlotProp(id) ? slots[selected]?[id] : global[id] }
+    private func value(_ id: UInt16) -> Data? {
+        if id == FujiProp.slot {
+            if let explicit = global[FujiProp.slot] { return explicit }
+            return advertised.contains(FujiProp.slot) ? PTPPack.u16(selected) : nil
+        }
+        return isSlotProp(id) ? slots[selected]?[id] : global[id]
+    }
 
     private func store(_ id: UInt16, _ bytes: Data) {
         if isSlotProp(id) { slots[selected, default: [:]][id] = bytes } else { global[id] = bytes }

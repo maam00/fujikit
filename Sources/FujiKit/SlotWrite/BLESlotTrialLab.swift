@@ -11,10 +11,11 @@ import CryptoKit
 import Foundation
 
 public enum BLESlotTrialLab {
-    public struct Refusal: Error, Equatable, CustomStringConvertible, Sendable {
+    public struct Refusal: Error, LocalizedError, Equatable, CustomStringConvertible, Sendable {
         public var reason: String
         public init(_ reason: String) { self.reason = reason }
         public var description: String { reason }
+        public var errorDescription: String? { description }
     }
 
     /// One changed byte (absolute offset in the expanded settings file).

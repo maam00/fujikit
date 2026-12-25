@@ -60,7 +60,7 @@ public enum BLESlotWriter {
         return (names.isEmpty ? "" : names + ": ") + sentence + " Nothing was sent."
     }
 
-    public enum WriteError: Error, Equatable, CustomStringConvertible, Sendable {
+    public enum WriteError: Error, LocalizedError, Equatable, CustomStringConvertible, Sendable {
         /// A look needs a value whose camera code isn't confirmed. Refused before the camera is contacted (nothing read,
         /// nothing written) unless allowInferred, the developer switch.
         case unverified([UnverifiedLook])
@@ -91,6 +91,8 @@ public enum BLESlotWriter {
                 }.joined(separator: "; ") + " (codes not verified on this camera)"
             }
         }
+
+        public var errorDescription: String? { description }
     }
 
     /// Pauses between steps. A real camera gets ~3 s after the subscriptions before a backup or restore; the fake needs none.

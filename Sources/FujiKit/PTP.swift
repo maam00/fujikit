@@ -68,7 +68,7 @@ public enum PTP {
 
 // MARK: - Container
 
-public enum PTPError: Error, CustomStringConvertible, Equatable {
+public enum PTPError: Error, LocalizedError, CustomStringConvertible, Equatable, Sendable {
     case containerTooShort(Int)
     case badLength(Int)
     case unexpectedContainer(UInt16)
@@ -82,6 +82,8 @@ public enum PTPError: Error, CustomStringConvertible, Equatable {
         case .truncated(let what): "PTP dataset ended early while reading \(what)"
         }
     }
+
+    public var errorDescription: String? { description }
 }
 
 /// One PTP container: `u32 length, u16 type, u16 code, u32 transactionID, ≤5×u32 params | payload` (LE).

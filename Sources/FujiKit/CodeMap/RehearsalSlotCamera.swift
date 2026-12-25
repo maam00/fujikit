@@ -131,6 +131,7 @@ public actor RehearsalSlotCamera: PTPTransport {
         case PTP.Op.getDevicePropValue:
             let id = UInt16(params.first ?? 0)
             if id == FujiProp.usbMode { return PTPResult(code: PTP.Response.ok, data: PTPPack.u16(6)) }
+            if id == FujiProp.slot { return PTPResult(code: PTP.Response.ok, data: PTPPack.u16(selected)) }
             guard let v = slots[selected]?[id] else { return PTPResult(code: PTP.Response.devicePropNotSupported) }
             return PTPResult(code: PTP.Response.ok, data: v)
         case PTP.Op.setDevicePropValue:
