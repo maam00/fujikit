@@ -63,7 +63,7 @@ struct USBTransactionTests {
     let look = Recipe(name: "New C3", filmSim: .classicChrome, noiseReduction: -4)
 
     @Test func failedBackupPreventsEveryWrite() async throws {
-        let fake = FakePTPCamera()
+        let fake = FakePTPCamera(firmware: "1.32")
         let link = CameraLink(transport: fake, timing: .immediate)
         await #expect(throws: CocoaError.self) {
             try await link.load(placements: [.init(slot: 3, recipe: look)], protectedSlots: [],
@@ -74,7 +74,7 @@ struct USBTransactionTests {
     }
 
     @Test func exactTargetsAndSameCameraRestore() async throws {
-        let fake = FakePTPCamera()
+        let fake = FakePTPCamera(firmware: "1.32")
         let link = CameraLink(transport: fake, timing: .immediate)
         let before = try await link.load(placements: [.init(slot: 3, recipe: look)], protectedSlots: [1, 2],
                                         onBackup: { #expect($0.slots.map(\.slot) == [3]) }, onSlot: { _ in }).backup

@@ -19,12 +19,13 @@ public final class PhotoLibrarySource: PhotoSource, @unchecked Sendable {
     public let route = ImportRoute.photos
     /// Check the EXIF of every image of the day, not only Fujifilm-named files.
     public var deepScan: Bool
-    public var model: String
+    /// Optional model filter (e.g. `"X100VI"`). When nil, matches any Fujifilm camera (`ExifInfo.isFujifilm`).
+    public var model: String?
     private let log: @Sendable (String) -> Void
     private let lock = NSLock()
     private var resources: [String: PHAssetResource] = [:]
 
-    public init(model: String = "X100VI", deepScan: Bool = false, log: @escaping @Sendable (String) -> Void = { _ in }) {
+    public init(model: String? = nil, deepScan: Bool = false, log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.model = model
         self.deepScan = deepScan
         self.log = log
@@ -70,13 +71,20 @@ public final class PhotoLibrarySource: PhotoSource, @unchecked Sendable {
             let head = await Self.head(of: r, bytes: 65_536)
             let exif = head.flatMap(ExifReader.read)
             let isRAF = r.originalFilename.uppercased().hasSuffix(".RAF")
-            guard isRAF || exif.map({ $0.isFujifilm && ($0.model ?? "").replacingOccurrences(of: " ", with: "").uppercased() == model.uppercased() }) == true else { continue }
+            let matchesModel: Bool
+            if let filter = model, !filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let want = CameraCompatibility.modelKey(filter)
+                matchesModel = exif.map { $0.isFujifilm && CameraCompatibility.modelKey($0.model) == want } == true
+            } else {
+                matchesModel = exif?.isFujifilm == true
+            }
+            guard isRAF || matchesModel else { continue }
             let id = "photos:\(asset.localIdentifier):\(r.type.rawValue)"
             lock.withLock { resources[id] = r }
             let captured = exif?.captured ?? asset.creationDate.map { CaptureTime(date: $0) }
             out.append(ImportItem(id: id, name: r.originalFilename, size: nil, captured: captured, camera: exif?.model ?? model))
         }
-        log("Photos: \(out.count) \(model) files")
+        log("Photos: \(out.count) \(model ?? "Fujifilm") files")
         return out
     }
 

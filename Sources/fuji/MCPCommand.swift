@@ -1,5 +1,6 @@
 // MCPCommand: `fuji mcp` stdio Model Context Protocol server for Claude Code, Codex, Claude Desktop, and Cursor.
 #if os(macOS)
+import Darwin
 import Foundation
 import FujiKit
 
@@ -235,10 +236,26 @@ struct LiveMCPExecutor: MCPToolExecutor {
         }
     }
 
+    static func resolvedExecutableURL() -> URL {
+        var size: UInt32 = 0
+        _ = _NSGetExecutablePath(nil, &size)
+        if size > 0 {
+            var buf = [CChar](repeating: 0, count: Int(size))
+            if _NSGetExecutablePath(&buf, &size) == 0 {
+                let nul = buf.firstIndex(of: 0) ?? buf.count
+                let path = String(decoding: buf[..<nul].map { UInt8(bitPattern: $0) }, as: UTF8.self)
+                return URL(fileURLWithPath: path).resolvingSymlinksInPath()
+            }
+        }
+        if let url = Bundle.main.executableURL {
+            return url.resolvingSymlinksInPath()
+        }
+        return URL(fileURLWithPath: ProcessInfo.processInfo.arguments[0])
+    }
+
     private func runSelfCLI(_ args: [String]) throws -> MCPToolResult {
-        let exe = ProcessInfo.processInfo.arguments[0]
         let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: exe)
+        proc.executableURL = Self.resolvedExecutableURL()
         proc.arguments = args
         // One pipe for stdout and stderr, drained BEFORE waiting: a child that prints more than the pipe buffer
         // (a long import log) would otherwise block forever on write while we block on waitUntilExit.

@@ -254,6 +254,19 @@ Writing to camera settings carries real risk if done carelessly. FujiKit enforce
 
 ---
 
+## Built with FujiKit
+
+Projects using the `FujiKit` Swift SDK, recipe schema, or qualification spec:
+
+- **[Koma](https://github.com/danielzmeow/Koma)** — Minimalist iOS 18+ Fujifilm companion app (BLE GPS geotagging with Live Activities, Wi-Fi & USB-C transfer, C1–C7 studio, and in-camera RAW conversion via `FujiKit`).
+- **[FujiTone](https://github.com/AbdulDavids/fujitone-site)** — iPhone app for building film recipes and syncing them to Fujifilm custom slots over USB.
+- **[FilmKit Studio](https://github.com/stefanovazzocell/filmkit)** — Browser/PWA darkroom over WebUSB (Linux, Windows, Android) implementing FujiKit's USB qualification flow.
+- **[OpenFugaku / Fujimod](https://github.com/openfugaku/openfugaku-tools)** — Rust camera tools and firmware emulator supporting FujiKit's recipe JSON format.
+
+Building something on `FujiKit`? Open a PR to add it here.
+
+---
+
 ## Development
 
 ```sh

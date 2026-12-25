@@ -219,10 +219,13 @@ public actor CameraLink: CameraLinking {
     public func load(placements: [FujiSettingsFile.LookPlacement], protectedSlots: Set<Int> = [],
                      onBackup: @Sendable (SlotBackup) throws -> Void, onSlot: @Sendable (SlotReport) -> Void = { _ in }) async throws -> LoadReport {
         try SlotBackup.validateTargets(placements.map(\.slot), protected: protectedSlots)
+        for p in placements { try p.recipe.validate() }
         if !connected { try await connect() }
-        let model = await camera.model
+        let info = await camera.deviceInfo
+        let model = info.model
+        try CameraCompatibility.requireUSBWrite(model: model, firmware: info.deviceVersion)
         try CameraCompatibility.requireRecipeModel(model)
-        for p in placements { try CameraCompatibility.requireRecipe(p.recipe, model: model) }
+        for p in placements { try p.recipe.validate(for: model) }
         let targets = placements.sorted { $0.slot < $1.slot }
         let backup = try await snapshot(targets.map(\.slot))
         lastBackup = backup
@@ -267,7 +270,9 @@ public actor CameraLink: CameraLinking {
                         onBackup: @Sendable (SlotBackup) throws -> Void) async throws -> LoadReport {
         try SlotBackup.validateTargets(backup.slots.map(\.slot), protected: protectedSlots)
         if !connected { try await connect() }
-        try CameraCompatibility.requireRecipeModel(await camera.model)
+        let info = await camera.deviceInfo
+        try CameraCompatibility.requireUSBWrite(model: info.model, firmware: info.deviceVersion)
+        try CameraCompatibility.requireRecipeModel(info.model)
         let fresh = try await snapshot(backup.slots.map(\.slot))
         try backup.requireSameCamera(as: fresh)
         guard backup.slots.allSatisfy({ !$0.props.isEmpty && $0.rawProps.count == $0.props.count }) else {

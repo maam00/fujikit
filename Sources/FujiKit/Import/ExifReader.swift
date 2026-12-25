@@ -109,8 +109,8 @@ public struct FujiMakerNote: Sendable, Equatable {
         first(0x102E).map { ($0 & 0xF, $0 >> 4 & 0xF, $0 >> 8 & 0xF) }
     }
     /// ShadowTone (0x1040) and HighlightTone (0x1041): the setting times -16.
-    public var shadow: Double? { first(0x1040).map { -Double($0) / 16 } }
-    public var highlight: Double? { first(0x1041).map { -Double($0) / 16 } }
+    public var shadow: Double? { first(0x1040).map { $0 == 0 ? 0 : -Double($0) / 16 } }
+    public var highlight: Double? { first(0x1041).map { $0 == 0 ? 0 : -Double($0) / 16 } }
     /// GrainEffectRoughness (0x1047), ColorChromeEffect (0x1048), ColorChromeFXBlue (0x104E): 0 Off, 32 Weak, 64 Strong.
     public var grainStrength: String? { first(0x1047).flatMap { Self.strength[$0] } }
     public var colorChrome: String? { first(0x1048).flatMap { Self.strength[$0] } }

@@ -243,7 +243,8 @@ public struct Recipe: Codable, Hashable, Sendable {
         colorChrome = try c.decode(Effect.self, forKey: .colorChrome)
         colorChromeFxBlue = try c.decode(Effect.self, forKey: .colorChromeFxBlue)
         whiteBalance = try c.decode(WhiteBalance.self, forKey: .whiteBalance)
-        kelvin = try c.decode(Int.self, forKey: .kelvin)
+        // Optional when white_balance != "Kelvin"; defaults to 0 for terse/external JSON.
+        kelvin = try c.decodeIfPresent(Int.self, forKey: .kelvin) ?? 0
         wbShiftR = try c.decode(Int.self, forKey: .wbShiftR)
         wbShiftB = try c.decode(Int.self, forKey: .wbShiftB)
         dynamicRange = try c.decode(DynamicRange.self, forKey: .dynamicRange)
@@ -259,6 +260,38 @@ public struct Recipe: Codable, Hashable, Sendable {
 
     /// The name the camera will show: ASCII only, max 14 characters (recipe.ts `slotName`).
     public var slotName: String { Self.slotName(name) }
+
+    /// Checks every numeric field range and, when `model` is given, enforces that model's hardware-verified
+    /// compatibility rules (`CameraCompatibility.requireRecipe`). Throws `CameraError.invalid` on any violation.
+    public func validate(for model: String? = nil) throws {
+        func fail(_ detail: String) -> CameraError {
+            CameraError.invalid("\"\(slotName)\": \(detail). Nothing was written.")
+        }
+        guard (-9...9).contains(wbShiftR) else { throw fail("wb_shift_r \(wbShiftR) is out of range (-9…+9)") }
+        guard (-9...9).contains(wbShiftB) else { throw fail("wb_shift_b \(wbShiftB) is out of range (-9…+9)") }
+        guard highlight.isFinite, highlight >= -2, highlight <= 4, (highlight * 2).rounded() == highlight * 2 else {
+            throw fail("highlight \(highlight) must be -2.0…+4.0 in 0.5 steps")
+        }
+        guard shadow.isFinite, shadow >= -2, shadow <= 4, (shadow * 2).rounded() == shadow * 2 else {
+            throw fail("shadow \(shadow) must be -2.0…+4.0 in 0.5 steps")
+        }
+        guard (-4...4).contains(color) else { throw fail("color \(color) is out of range (-4…+4)") }
+        guard (-4...4).contains(sharpness) else { throw fail("sharpness \(sharpness) is out of range (-4…+4)") }
+        guard (-4...4).contains(noiseReduction) else { throw fail("noise_reduction \(noiseReduction) is out of range (-4…+4)") }
+        guard (-5...5).contains(clarity) else { throw fail("clarity \(clarity) is out of range (-5…+5)") }
+        if whiteBalance == .kelvin {
+            guard (2500...10000).contains(kelvin), kelvin % 10 == 0 else {
+                throw fail("kelvin \(kelvin) must be 2500…10000 in steps of 10 when white_balance is Kelvin")
+            }
+        } else if kelvin != 0 {
+            guard (2500...10000).contains(kelvin), kelvin % 10 == 0 else {
+                throw fail("kelvin \(kelvin) must be 0 or 2500…10000 in steps of 10")
+            }
+        }
+        if let model {
+            try CameraCompatibility.requireRecipe(self, model: model)
+        }
+    }
 
     /// Camera-safe slot name: NFKD, keep printable ASCII, trim, first 14 characters, else "AI Look".
     public static func slotName(_ name: String) -> String {

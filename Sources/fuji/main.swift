@@ -94,6 +94,10 @@ enum CLI {
 
     static func run(_ args: [String]) async -> Int32 {
         let o = Options(args)
+        if o.command == "version" || (o.command == "help" && (o.flags.contains("--version") || o.flags.contains("-V"))) {
+            print("fuji \(MCPServer.serverVersion)")
+            return 0
+        }
         do {
             switch o.command {
             case "info": try await info(o)
@@ -139,6 +143,7 @@ enum CLI {
 
     static let usage = """
         fuji <command> [options]
+          --version, -V              print the fuji version
           info [--json]              model, firmware, USB mode, slot editing yes/no
           show [--json]              print C1-C7, each with the image quality it stores (says so when slots differ)
           diff [fileA] [fileB] [--json]
@@ -374,8 +379,9 @@ enum CLI {
         guard (1...7).contains(slot) else { throw CameraError.invalid("--slot must be 1–7") }
         var look = testLook
         if let file = o.values["--recipe"] {
-            look = try JSONDecoder().decode(Recipe.self, from: Data(contentsOf: URL(fileURLWithPath: file)))
+            look = try Recipe.single(from: Data(contentsOf: URL(fileURLWithPath: file)), pathLabel: file)
         }
+        try look.validate()
         print("test look for C\(slot): \"\(look.slotName)\" — \(look.filmSim.rawValue), \(look.dynamicRange.rawValue), WB \(look.whiteBalance.rawValue) R\(look.wbShiftR) B\(look.wbShiftB), H\(look.highlight) S\(look.shadow) C\(look.color)")
         try await withCamera(o) { cam in
             try await requireVerifiedWrites(cam)
@@ -408,18 +414,15 @@ enum CLI {
         }
     }
 
-    /// Write a whole day plan ({"plan":{"looks":[…]}}, a {"looks":[…]} object, or a bare array of recipes) into C1…CN.
+    /// Write a whole day plan (a single recipe, bare array, {"looks":[…]}, or {"plan":{"looks":[…]}}) into C1…CN.
     static func load(_ o: Options) async throws {
         try rejectUnknownFlags(o, allowed: ["--dry-run"])
         guard let file = o.positional.first else { throw CameraError.invalid("load needs a plan .json") }
-        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file)))
-        let lookObjects: [Any]
-        if let arr = json as? [Any] { lookObjects = arr }
-        else if let obj = json as? [String: Any], let plan = obj["plan"] as? [String: Any], let arr = plan["looks"] as? [Any] { lookObjects = arr }
-        else if let obj = json as? [String: Any], let arr = obj["looks"] as? [Any] { lookObjects = arr }
-        else { throw CameraError.invalid("no looks found in \(file)") }
-        let looks = try lookObjects.prefix(7).map { try JSONDecoder().decode(Recipe.self, from: JSONSerialization.data(withJSONObject: $0)) }
-        guard !looks.isEmpty else { throw CameraError.invalid("plan has no looks") }
+        let parsed = try SlotDiff.parseRecipes(from: Data(contentsOf: URL(fileURLWithPath: file)), pathLabel: file)
+        guard !parsed.isEmpty else { throw CameraError.invalid("plan has no looks") }
+        guard parsed.count <= 7 else { throw CameraError.invalid("plan has \(parsed.count) looks; at most 7 custom slots exist. Nothing was written.") }
+        let looks = parsed
+        for look in looks { try look.validate() }
         for (i, l) in looks.enumerated() {
             print("C\(i + 1) \"\(l.slotName)\" — \(l.filmSim.rawValue), \(l.dynamicRange.rawValue), WB \(l.whiteBalance.rawValue) R\(l.wbShiftR) B\(l.wbShiftB), H\(l.highlight) S\(l.shadow) C\(l.color)")
         }

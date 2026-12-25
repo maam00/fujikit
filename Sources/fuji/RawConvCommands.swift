@@ -17,8 +17,8 @@ enum RawConvCLI {
             (default ~/Pictures/Dial In/colorlab/<photo>/renders). Never touches C1–C7.
           --unchanged              re-render with the camera's own profile, untouched (fidelity test vs the camera JPEG);
                                    the default when no recipe/variants are given
-          --recipe look.json       a whole look (Recipe JSON)
-          --variants v.json        candidates from tools/colorlab/propose.py (its "raf" is used when no RAF is given)
+          --recipe look.json       one recipe or a recipe pack (Recipe JSON: object, array, {"looks":[…]}, or {"plan":{"looks":[…]}})
+          --variants v.json        variants JSON file (its "raf" is used when no RAF is given)
           --start 0|1|both         D183 value that starts a render: 0 = preview conversion (the shot's own
                                    size; default), 1 = full conversion (honours image_size, e.g. "M" = 5472 px)
           --thumb                  download only the camera's small preview of each render (GetThumb), falls back to full
@@ -101,9 +101,12 @@ enum RawConvCLI {
         var variants: [RenderVariant] = []
         let wantUnchanged = a.flags.contains("--unchanged")
         if let r = a.values["--recipe"] {
-            let recipe = try Recipe.single(from: Data(contentsOf: URL(fileURLWithPath: r)), pathLabel: r)
-            variants.append(RenderVariant(name: RenderVariant.slug(recipe.name), label: recipe.name, kind: "recipe",
-                                          why: recipe.why.isEmpty ? nil : recipe.why, settings: RenderSettings(recipe: recipe)))
+            let recipes = try SlotDiff.parseRecipes(from: Data(contentsOf: URL(fileURLWithPath: r)), pathLabel: r)
+            for recipe in recipes {
+                try recipe.validate()
+                variants.append(RenderVariant(name: RenderVariant.slug(recipe.name), label: recipe.name, kind: "recipe",
+                                              why: recipe.why.isEmpty ? nil : recipe.why, settings: RenderSettings(recipe: recipe)))
+            }
         }
         variants += variantsFile?.variants ?? []
         if wantUnchanged || variants.isEmpty {
@@ -151,7 +154,7 @@ enum RawConvCLI {
         let manifestURL = out.appendingPathComponent("renders.json")
 
         print("\(name).RAF · \(rafModel) · \(String(format: "%.1f", Double(rafBytes) / 1_048_576)) MB · \(variants.count) variant(s) × \(starts.count) start value(s) × \(passes) pass(es)")
-        if let photo { print("camera JPEG: \(photo.path)") } else { print("camera JPEG: not found (pass --photo for compare.py)") }
+        if let photo { print("camera JPEG: \(photo.path)") } else { print("camera JPEG: not found") }
         print("out: \(out.path)")
 
         if dryRun {
@@ -276,11 +279,6 @@ enum RawConvCLI {
                          t.deterministic.map { $0 ? " · repeats byte-identical" : " · repeats DIFFER byte-wise" } ?? ""))
         }
         print("wrote \(manifestURL.path)")
-        let colorlab = "tools/colorlab"
-        if let photo, let f = manifest.variants.first(where: { $0.name == "unchanged" && $0.file != nil })?.file {
-            print("next: python3 \(colorlab)/diff.py \(photo.path) \(out.appendingPathComponent(f).path)   (fidelity)")
-        }
-        print("      python3 \(colorlab)/compare.py \(manifestURL.path)")
     }
 
     // MARK: Pieces

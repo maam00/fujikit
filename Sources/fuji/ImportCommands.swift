@@ -23,7 +23,7 @@ enum ImportCLI {
             --include-secrets  (print the camera's Wi-Fi password in the by-hand join line; redacted otherwise)
             Bluetooth stays connected until the import ends: a body that loses its app on both radios gives up (~77 s).
         fuji import-folder <dir> [--since …]    an SD card in a reader (/Volumes/…/DCIM) or an Image Capture folder
-        fuji import-photos [--since …] [--deep]  X100VI photos already in this Mac's Photos library
+        fuji import-photos [--model NAME] [--since …] [--deep]  Fujifilm photos already in this Mac's Photos library
         common: --dest <dir> (default ~/Pictures/Dial In)  --no-raw  --movies  --no-thumbs  --dry-run  --limit N
                 --last N (only the newest N files on the card, any date; RAF and JPEG count separately)
                 --reimport  --timeout <s> (wait for the camera, default 60)  --catalog <s> (USB card listing, default 180)
@@ -38,7 +38,7 @@ enum ImportCLI {
 
         static let valued: Set<String> = [
             "--since", "--dest", "--ssid", "--password", "--interface", "--host", "--port", "--name", "--timeout",
-            "--catalog", "--client-state", "--function", "--limit", "--local-ip", "--last",
+            "--catalog", "--client-state", "--function", "--limit", "--local-ip", "--last", "--model",
         ]
 
         init(_ argv: [String]) {
@@ -306,8 +306,10 @@ enum ImportCLI {
 
     static func photos(_ a: Args) async throws {
         let library = try library(a)
-        print("Photos library: looking for X100VI photos (EXIF Make FUJIFILM, Model X100VI). macOS may ask to allow Photos access for your terminal.")
-        let src = PhotoLibrarySource(deepScan: a.flags.contains("--deep"), log: { print("  · \($0)") })
+        let model = a.values["--model"].flatMap { $0.isEmpty ? nil : $0 }
+        let label = model.map { "EXIF Make FUJIFILM, Model \($0)" } ?? "EXIF Make FUJIFILM"
+        print("Photos library: looking for \(model ?? "Fujifilm") photos (\(label)). macOS may ask to allow Photos access for your terminal.")
+        let src = PhotoLibrarySource(model: model, deepScan: a.flags.contains("--deep"), log: { print("  · \($0)") })
         try report(try await importRun(src, a, library))
     }
 

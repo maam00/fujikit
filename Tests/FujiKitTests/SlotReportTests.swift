@@ -29,7 +29,7 @@ struct SlotReportTests {
     @Test("onSlot fires once per slot, in order, right after that slot's read-back and before the next slot starts")
     func liveOrdering() async throws {
         let events = EventLog()
-        let fake = FakePTPCamera()
+        let fake = FakePTPCamera(firmware: "1.32")
         await fake.configure { $0.eventLog = events }
         let link = CameraLink(transport: fake, timing: .immediate)
         let sink = ReportSink(log: events)
@@ -49,7 +49,7 @@ struct SlotReportTests {
 
     @Test("A refused prop → partial with the plain hint; the rest of the load continues")
     func partialRefusal() async throws {
-        let fake = FakePTPCamera()
+        let fake = FakePTPCamera(firmware: "1.32")
         await fake.configure { $0.rejectProps = [FujiProp.clarity] }
         let link = CameraLink(transport: fake, timing: .immediate)
         let sink = ReportSink()
@@ -61,7 +61,7 @@ struct SlotReportTests {
 
     @Test("DR step-down and a prop that didn't stick are partial, in plain words")
     func partialPlainWords() async throws {
-        let fake = FakePTPCamera()
+        let fake = FakePTPCamera(firmware: "1.32")
         await fake.configure { f in
             f.rejectDRAbove = 200
             f.ignoreWrites = [FujiProp.highlight]
@@ -83,7 +83,7 @@ struct SlotReportTests {
 
     @Test("Grain Off reading back as 7 (X100VI Off-Large) still confirms")
     func grainOffReadBack() async throws {
-        let fake = FakePTPCamera()
+        let fake = FakePTPCamera(firmware: "1.32")
         await fake.configure { $0.readBackOverride = [FujiProp.grain: PTPPack.u16(7)] }
         let link = CameraLink(transport: fake, timing: .immediate)
         let sink = ReportSink()
@@ -92,7 +92,7 @@ struct SlotReportTests {
         #expect(sink.reports.first?.detail?.mismatched.isEmpty == true)
 
         // Any other read-back of grain is still a difference.
-        let other = FakePTPCamera()
+        let other = FakePTPCamera(firmware: "1.32")
         await other.configure { $0.readBackOverride = [FujiProp.grain: PTPPack.u16(2)] }
         let sink2 = ReportSink()
         try await CameraLink(transport: other, timing: .immediate)
@@ -102,7 +102,7 @@ struct SlotReportTests {
 
     @Test("Unplugged mid-load: earlier slots confirmed, the broken slot failed(reason), then load throws")
     func failedSlot() async throws {
-        let fake = FakePTPCamera()
+        let fake = FakePTPCamera(firmware: "1.32")
         await fake.configure { $0.disconnectOnWrite = 25 }
         let link = CameraLink(transport: fake, timing: .immediate)
         let sink = ReportSink()
@@ -117,7 +117,7 @@ struct SlotReportTests {
 
     @Test("load(looks:) is unchanged: same result, no callback needed")
     func wrapper() async throws {
-        let report = try await CameraLink(transport: FakePTPCamera(), timing: .immediate).load(looks: looks)
+        let report = try await CameraLink(transport: FakePTPCamera(firmware: "1.32"), timing: .immediate).load(looks: looks)
         #expect(report.slots.count == 4 && report.slotReports.allSatisfy { $0.isConfirmed })
     }
 

@@ -5,7 +5,7 @@ import Testing
 @Suite("USB recovery from real monochrome round-trip failure")
 struct USBRecoveryTests {
     func setup() async throws -> (FakePTPCamera, CameraLink, SlotBackup) {
-        let fake = FakePTPCamera()
+        let fake = FakePTPCamera(firmware: "1.32")
         await fake.configure { f in
             f.seed(slot: 7, recipe: Recipe(name: "Old mono", filmSim: .acrosYe, grain: .strongLarge,
                                          highlight: 2, shadow: 3, sharpness: 1, noiseReduction: -4))

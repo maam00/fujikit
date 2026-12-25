@@ -241,9 +241,15 @@ public actor FujiCamera {
         return SlotSnapshot(slot: slot, name: name, rawProps: props)
     }
 
-    /// C1–C7 as a backup file (same JSON as `npm run cam backup`).
+    /// C1–C7 as a backup file (same JSON as `npm run cam backup`, with camera identity for same-camera restore).
     public func backup() async throws -> SlotBackup {
-        SlotBackup(model: model, slots: try await readAll())
+        let info = deviceInfo
+        return SlotBackup(
+            model: model,
+            serial: info.serialNumber.isEmpty ? nil : info.serialNumber,
+            firmware: info.deviceVersion.isEmpty ? nil : info.deviceVersion,
+            slots: try await readAll()
+        )
     }
 
     /// Write a recipe into a slot with the camera-safe name (`recipe.slotName`).

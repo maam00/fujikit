@@ -119,7 +119,8 @@ actor FakePTPCamera: PTPTransport {
     /// After an accepted write to the key, also store these into ANOTHER slot (a fault: a write must never do this).
     var otherSlotSideEffects: [UInt16: [Int: [UInt16: Data]]] = [:]
 
-    init() {
+    init(firmware: String = "1.33") {
+        self.firmware = firmware
         for slot in 1...7 {
             let recipe = Recipe(name: "C\(slot)", filmSim: .provia)
             var values: [UInt16: Data] = [FujiProp.name: PTPPack.string(recipe.slotName)]

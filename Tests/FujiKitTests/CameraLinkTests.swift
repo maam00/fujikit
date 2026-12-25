@@ -28,7 +28,7 @@ struct CameraLinkTests {
 
     @Test("load: searching → connected → writing(1…n of n) → done, with each look in its slot and an undo backup")
     func loadStates() async throws {
-        let fake = FakePTPCamera()
+        let fake = FakePTPCamera(firmware: "1.32")
         for s in 1...4 { await fake.seed(slot: s, recipe: Recipe(name: "Old \(s)", filmSim: .provia)) }
         let link = CameraLink(transport: fake, timing: .immediate)
         let states = collect(link.state) { if case .done = $0 { true } else { false } }
@@ -59,7 +59,7 @@ struct CameraLinkTests {
 
     @Test("Unplugged mid-load → failed(reason) and the error is thrown")
     func unplugged() async throws {
-        let fake = FakePTPCamera()
+        let fake = FakePTPCamera(firmware: "1.32")
         await fake.configure { $0.disconnectOnWrite = 25 }
         let link = CameraLink(transport: fake, timing: .immediate)
         await #expect(throws: CameraError.disconnected("camera unplugged")) { try await link.load(looks: looks) }

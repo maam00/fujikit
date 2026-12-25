@@ -16,7 +16,7 @@ Use `fuji` (or the `fuji mcp` MCP tools) whenever the user wants to inspect a Fu
 
 ## Recipe JSON Schema
 
-Save recipes to a JSON file before running `fuji diff <file.json>` or `fuji load <file.json>` (an array of 1-7 recipes, as below). `fuji look-live <file.json>` and `fuji rawconv --recipe <file.json>` take a file holding ONE recipe: a single object, or an array with one item.
+Save recipes to a JSON file before running `fuji diff <file.json>`, `fuji load <file.json>`, or `fuji rawconv --recipe <file.json>` (a single recipe object, an array of 1-7 recipes, `{"looks":[...]}`, or `{"plan":{"looks":[...]}}`). `fuji look-live <file.json>` takes a file holding ONE recipe.
 
 ```json
 [
@@ -48,7 +48,7 @@ Save recipes to a JSON file before running `fuji diff <file.json>` or `fuji load
 - `film_sim`: `Provia`, `Velvia`, `Astia`, `Pro Neg Hi`, `Pro Neg Std`, `Monochrome`, `Monochrome+Ye`, `Monochrome+R`, `Monochrome+G`, `Sepia`, `Classic Chrome`, `Acros`, `Acros+Ye`, `Acros+R`, `Acros+G`, `Eterna`, `Classic Neg`, `Eterna Bleach Bypass`, `Nostalgic Neg`, `Reala Ace`
 - `grain`: `Off`, `Weak Small`, `Strong Small`, `Weak Large`, `Strong Large`
 - `color_chrome` / `color_chrome_fx_blue`: `Off`, `Weak`, `Strong` (skipped for monochrome simulations)
-- `white_balance`: `Auto`, `Daylight`, `Kelvin`, `Shade`, `Incandescent`, `Fluorescent 1` to `3`, `Underwater` (set `kelvin` 2500 to 10000 in steps of 10 when `Kelvin`, otherwise `0`)
+- `white_balance`: `Auto`, `Auto Ambience`, `Daylight`, `Kelvin`, `Shade`, `Incandescent`, `Fluorescent 1` to `3` (set `kelvin` 2500 to 10000 in steps of 10 when `Kelvin`; optional or `0` otherwise)
 - `wb_shift_r` / `wb_shift_b`: integers `-9` to `+9`
 - `dynamic_range`: `DR100`, `DR200`, `DR400`
 - `highlight` / `shadow`: `-2.0` to `+4.0` in `0.5` steps
@@ -96,7 +96,7 @@ fuji look-restore before.json
 # ends. Ask the user before running it. USB must be unplugged.
 fuji import-wifi --last 10
 
-# Render a RAF using the camera's real X-Processor (look.json holds ONE recipe object)
+# Render a RAF using the camera's real X-Processor (single recipe or multi-recipe pack)
 fuji rawconv DSCF0001.RAF --recipe look.json
 
 # Offline, read-only: frames shot per film simulation in a folder of camera files, overall and per shooting day
