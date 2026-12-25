@@ -45,7 +45,7 @@ public enum JSONValue: Codable, Equatable, Sendable {
     public var intValue: Int? {
         switch self {
         case .int(let i): return i
-        case .double(let d) where d.rounded() == d: return Int(d)
+        case .double(let d): return Int(exactly: d)
         default: return nil
         }
     }
@@ -121,7 +121,7 @@ public protocol MCPToolExecutor: Sendable {
 /// Pure Swift JSON-RPC 2.0 MCP server handling initialize, ping, tools/list, and tools/call.
 public struct MCPServer: Sendable {
     public static let serverName = "fujikit"
-    public static let serverVersion = "0.3.1"
+    public static let serverVersion = "0.4.0"
     public static let supportedProtocolVersions: Set<String> = ["2024-11-05", "2025-03-26", "2025-06-18"]
     public static let defaultProtocolVersion = "2024-11-05"
 
@@ -131,6 +131,24 @@ public struct MCPServer: Sendable {
     public init(tools: [MCPToolDefinition] = MCPServer.defaultTools, executor: any MCPToolExecutor) {
         self.tools = tools
         self.executor = executor
+    }
+
+    /// Dispatch and discovery share this allowlist. No camera mutation tool is callable here.
+    public static let proposalOnlyTools = defaultTools.filter { $0.readOnly }
+
+    private static func proposalTool(_ name: String, _ description: String, _ fields: [String: JSONValue],
+                                     required: [String] = []) -> MCPToolDefinition {
+        let integer: JSONValue = .object(["type": .string("integer")])
+        let common: [String: JSONValue] = [
+            "backup_path": .object(["type": .string("string"), "description": .string("Offline backup. Omit to read USB slots.")]),
+            "protected_slots": .object(["type": .string("array"), "items": integer]),
+            "timeout_seconds": integer,
+        ]
+        return MCPToolDefinition(name: name, description: description, readOnly: true, destructive: false, inputSchema: .object([
+            "type": .string("object"), "required": .array(required.map(JSONValue.string)),
+            "additionalProperties": .bool(false),
+            "properties": .object(common.merging(fields) { _, new in new }),
+        ]))
     }
 
     /// Standard Fujifilm camera tool catalog exposed to MCP clients.
@@ -179,7 +197,7 @@ public struct MCPServer: Sendable {
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
-                    "out_path": .object(["type": .string("string"), "description": .string("Optional destination path for the backup JSON (defaults to ./backups/slots-<timestamp>.json).")]),
+                    "out_path": .object(["type": .string("string"), "description": .string("New JSON filename under backups/ (defaults to slots-<timestamp>.json).")]),
                     "timeout_seconds": .object(["type": .string("integer"), "description": .string("Seconds to wait for USB camera (default 15).")]),
                 ]),
             ])
@@ -223,6 +241,30 @@ public struct MCPServer: Sendable {
                 ]),
             ])
         ),
+        MCPToolDefinition(
+            name: "fuji_project",
+            description: "Offline look projection from source_path (JPEG, RAF, backup or recipes) or one inline recipe. Reports fidelity and write authorization separately.",
+            readOnly: true, destructive: false,
+            inputSchema: .object([
+                "type": .string("object"), "required": .array([.string("target")]),
+                "properties": .object([
+                    "source_path": .object(["type": .string("string")]), "recipe": .object(["type": .string("object")]),
+                    "target": .object(["enum": .array(["slot", "rawconv", "live", "recipe"].map(JSONValue.string))]),
+                    "model": .object(["type": .string("string")]), "firmware": .object(["type": .string("string")]),
+                    "existing_backup_path": .object(["type": .string("string")]), "slot": .object(["type": .string("integer")]),
+                    "base_dr": .object(["enum": .array([.int(100), .int(200), .int(400)])]),
+                ]),
+            ])
+        ),
+        proposalTool("fuji_propose_load", "Prepare a strict USB load for independent approval from recipes_path or inline recipes. Never applies it.", [
+            "recipes_path": .object(["type": .string("string")]),
+            "recipes": .object(["description": .string("Recipe object, array or plan with 1–7 looks.")]),
+            "slots": .object(["type": .string("array"), "items": .object(["type": .string("integer")])]),
+        ]),
+        proposalTool("fuji_propose_set", "Prepare a strict one-slot edit from changes or key=value assignments. Never applies it.", [
+            "slot": .object(["type": .string("integer")]), "changes": .object(["type": .string("object")]),
+            "assignments": .object(["type": .string("array"), "items": .object(["type": .string("string")])]),
+        ], required: ["slot"]),
         MCPToolDefinition(
             name: "fuji_load",
             description: "Write 1-7 recipes into custom slots over USB (defaults to C1-CN, or target specific slots with `slots` while guarding others with `protected_slots`). Accepts either `recipes_path` or inline `recipes` JSON. Always backs up all slots first, enforces the verified-firmware allowlist, and verifies every written property on readback. Undo with `fuji_restore`. Use dry_run=true first.",

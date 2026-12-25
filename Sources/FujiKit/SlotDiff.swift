@@ -248,7 +248,7 @@ public struct PairwiseSlotDiff: Codable, Equatable, Sendable {
 public enum SlotDiff {
     /// Compare slots C1-C7 against each other to identify shared settings vs. drift.
     public static func acrossSlots(_ fields: [SlotFields]) -> CrossSlotDiff {
-        let sorted = fields.sorted { $0.slot < $1.slot }
+        let sorted = indexed(fields).values.sorted { $0.slot < $1.slot }
         guard let first = sorted.first else {
             return CrossSlotDiff(slotCount: 0, slots: [], shared: [:], varying: [])
         }
@@ -277,10 +277,15 @@ public enum SlotDiff {
         acrossSlots(snapshots.map(SlotFields.init(snapshot:)))
     }
 
+    // Direct, nonthrowing callers get the first occurrence. File input rejects ambiguity.
+    private static func indexed(_ fields: [SlotFields]) -> [Int: SlotFields] {
+        Dictionary(fields.map { ($0.slot, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
     /// Compare two slot sets field-by-field for every slot present in `after`.
     public static func compare(before: [SlotFields], after: [SlotFields], sourceA: String, sourceB: String) -> PairwiseSlotDiff {
-        let beforeMap = Dictionary(uniqueKeysWithValues: before.map { ($0.slot, $0) })
-        let sortedAfter = after.sorted { $0.slot < $1.slot }
+        let beforeMap = indexed(before)
+        let sortedAfter = indexed(after).values.sorted { $0.slot < $1.slot }
         var comparisons: [PairwiseSlotDiff.SlotComparison] = []
 
         for target in sortedAfter {
@@ -316,6 +321,7 @@ public enum SlotDiff {
     /// Parse any supported FujiKit slot file (SlotBackup JSON, [Recipe], {"looks": [...]}, or {"plan": {"looks": [...]}}).
     public static func loadSlotFields(from data: Data, pathLabel: String) throws -> [SlotFields] {
         if let backup = try? SlotBackup.decode(data), !backup.slots.isEmpty {
+            try SlotBackup.validateTargets(backup.slots.map(\.slot), protected: [])
             return backup.slots.map(SlotFields.init(snapshot:))
         }
         let recipes = try parseRecipes(from: data, pathLabel: pathLabel)
@@ -324,6 +330,11 @@ public enum SlotDiff {
 
     /// Parse recipes from a bare array, single Recipe object, {"looks": [...]}, or {"plan": {"looks": [...]}}.
     public static func parseRecipes(from data: Data, pathLabel: String) throws -> [Recipe] {
+        try parseRecipes(from: data, pathLabel: pathLabel, rejectOverflow: false)
+    }
+
+    /// A reviewed proposal must never silently truncate its input to the first seven looks.
+    public static func parseRecipes(from data: Data, pathLabel: String, rejectOverflow: Bool) throws -> [Recipe] {
         let decoder = JSONDecoder()
         if let single = try? decoder.decode(Recipe.self, from: data) {
             return [single]
@@ -339,8 +350,11 @@ public enum SlotDiff {
         } else {
             throw CameraError.invalid("no slots or recipes found in \(pathLabel)")
         }
+        if rejectOverflow && lookObjects.count > 7 {
+            throw CameraError.invalid("At most seven recipes fit in a proposal.")
+        }
         let looks = try lookObjects.prefix(7).map {
-            try decoder.decode(Recipe.self, from: JSONSerialization.data(withJSONObject: $0))
+            try decoder.decode(Recipe.self, from: JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed))
         }
         guard !looks.isEmpty else {
             throw CameraError.invalid("file \(pathLabel) has no recipes")

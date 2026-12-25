@@ -182,7 +182,7 @@ public struct RenderSettings: Codable, Hashable, Sendable {
         int("d_range_priority", dRangePriority, 0, 2)
         int("mono_wc", monoWarmCool, -18, 18)
         int("mono_mg", monoMagentaGreen, -18, 18)
-        if let e = exposure, e < -2 || e > 3 { bad.append("exposure \(e) (−2…+3 EV)") }
+        if let e = exposure, !e.isFinite || e < -2 || e > 3 { bad.append("exposure \(e) (−2…+3 EV)") }
         if case .mode(let wb)? = whiteBalance, wb != .kelvin, kelvin != nil { bad.append("kelvin given with white_balance \(wb.rawValue)") }
         for k in (raw ?? [:]).keys where Int(k) == nil { bad.append("raw key \"\(k)\" is not an index") }
         if let sz = imageSize, D185ImageSize.code(sz) == nil { bad.append("image_size \"\(sz)\" (L/M/S, optionally with 3:2, 16:9, 1:1, 4:3, 5:4)") }
@@ -247,18 +247,28 @@ public enum D185Patch {
         public var to: Int32
     }
 
+    public struct FieldNote: Codable, Sendable, Equatable {
+        public enum Kind: String, Codable, Sendable, Equatable { case skipped, coerced, overridden }
+        public var field: String
+        public var kind: Kind
+        public var requested: String?
+        public var effective: String?
+        public var reason: String
+    }
+
     public struct Result: Sendable, Equatable {
         public var profile: D185Profile
         public var changes: [Change]
         /// Things skipped or worth knowing ("DR400 skipped: shot at DR200 …").
         public var notes: [String]
+        public var fieldNotes: [FieldNote] = []
         public var exposureIndex: D185Layout.ExposureIndexGuess
     }
 
     /// milli-EV for an EV value, snapped to thirds: 0.33 → 333, −0.67 → −667, 1 → 1000 (libfuji fp.h:35-53).
     public static func milliEV(_ ev: Double) -> Int32 {
         let thirds = (ev * 3).rounded()
-        return Int32((thirds * 1000 / 3).rounded())
+        return Int32(exactly: (thirds * 1000 / 3).rounded()) ?? 0
     }
 
     /// FilmKit `GRAIN_TO_NATIVE` (d185.ts:63-69).
@@ -273,14 +283,39 @@ public enum D185Patch {
     }
 
     public static func apply(_ s: RenderSettings, to base: D185Profile, layout: D185Layout = .filmKit) throws -> Result {
+        var fields: [FieldNote] = []
+        var notes: [String] = []
+        func note(_ field: String, _ kind: FieldNote.Kind, _ requested: String?, _ effective: String?, _ reason: String) {
+            fields.append(.init(field: field, kind: kind, requested: requested, effective: effective, reason: reason))
+            if notes.last != reason { notes.append(reason) }
+        }
+        var s = s
+        if let k = s.kelvin, let wb = s.whiteBalance, wb != .mode(.kelvin) {
+            note("kelvin", .skipped, String(k), nil, "Kelvin skipped because WB is \(wb.name)")
+            s.kelvin = nil
+        }
         try s.validate()
         var p = base
         var changes: [Change] = []
-        var notes: [String] = []
         let ev = layout.exposureIndex(for: base)
+        let indices: [Int?] = [
+            ev.index, layout.dynamicRange, layout.dRangePriority, layout.filmSimulation, layout.grain,
+            layout.colorChrome, layout.whiteBalance, layout.wbShiftR, layout.wbShiftB, layout.kelvin,
+            layout.highlight, layout.shadow, layout.color, layout.sharpness, layout.noiseReduction,
+            layout.colorChromeFxBlue, layout.clarity, layout.monoWarmCool, layout.monoMagentaGreen,
+            layout.wbShootCondition, layout.shootCondition, layout.fileType, layout.imageSize, layout.imageQuality,
+            layout.lensModulation, layout.colorSpace, layout.smoothSkin, layout.digitalTeleConv,
+        ]
+        for case let index? in indices where !(1..<base.count).contains(index) {
+            throw RawConvError.invalidSettings("Layout index \(index) is outside the D185 parameter block.")
+        }
+        guard let wbOff = Int32(exactly: layout.wbShootConditionOff),
+              let blueBase = Int32(exactly: layout.colorChromeFxBlueBase), blueBase <= Int32.max - 2 else {
+            throw RawConvError.invalidSettings("D185 layout constants exceed the signed 32-bit field range.")
+        }
 
         func set(_ index: Int, _ field: String, _ value: Int32) throws {
-            guard p.contains(index: index) else {
+            guard index > 0, p.contains(index: index) else {
                 throw RawConvError.invalidSettings("\(field): index \(index) is outside this \(p.count)-parameter profile")
             }
             if base[index] != value { changes.append(Change(index: index, field: field, from: base[index], to: value)) }
@@ -300,32 +335,39 @@ public enum D185Patch {
             let want = Int32(dr.level == 1 ? 100 : dr.level == 2 ? 200 : 400)
             let shot = base[layout.dynamicRange]
             if [100, 200, 400].contains(shot), want > shot {
-                notes.append("\(dr.rawValue) skipped: the RAF was shot at DR\(shot) and RAW conversion can't go higher")
+                note("dynamic_range", .skipped, dr.rawValue, "DR\(shot)", "\(dr.rawValue) skipped: the RAF was shot at DR\(shot) and RAW conversion can't go higher")
             } else {
                 try set(layout.dynamicRange, "DR %", want)
             }
         }
         if drpOn && (s.highlight != nil || s.shadow != nil || s.dynamicRange != nil) {
-            notes.append("D-Range Priority is on in this profile: the camera may ignore DR, highlight and shadow")
+            let reason = "D-Range Priority is on in this profile: the camera may ignore DR, highlight and shadow"
+            if let dr = s.dynamicRange { note("dynamic_range", .overridden, dr.rawValue, nil, reason) }
+            if let h = s.highlight { note("highlight", .overridden, jsNumber(h), nil, reason) }
+            if let v = s.shadow { note("shadow", .overridden, jsNumber(v), nil, reason) }
         }
 
         if let g = s.grain { try set(layout.grain, "grain", nativeGrain(g)) }
 
         // Color-only settings. The slot writer skips these for B&W sims (camera.ts MONO_SKIP); do the same here.
-        let colorOnly: [(String, Bool)] = [
-            ("color", s.color != nil), ("color chrome", s.colorChrome != nil), ("CC FX Blue", s.colorChromeFxBlue != nil),
-            ("WB shift", s.wbShiftR != nil || s.wbShiftB != nil),
-        ]
         if mono {
-            let skipped = colorOnly.filter(\.1).map(\.0)
-            if !skipped.isEmpty { notes.append("B&W sim: skipped \(skipped.joined(separator: ", "))") }
+            let colorOnly: [(String, String?, String)] = [
+                ("color", s.color.map(String.init), "color"), ("color_chrome", s.colorChrome?.rawValue, "color chrome"),
+                ("color_chrome_fx_blue", s.colorChromeFxBlue?.rawValue, "CC FX Blue"),
+                ("wb_shift_r", s.wbShiftR.map(String.init), "WB shift"), ("wb_shift_b", s.wbShiftB.map(String.init), "WB shift"),
+            ]
+            let skipped = colorOnly.filter { $0.1 != nil }
+            var labels: [String] = []
+            for entry in skipped where !labels.contains(entry.2) { labels.append(entry.2) }
+            let reason = "B&W sim: skipped \(labels.joined(separator: ", "))"
+            for (key, value, _) in skipped { note(key, .skipped, value, nil, reason) }
             if s.filmSim != nil && !FujiFilmSim.monochromeCodes.contains(baseSim) && base[layout.color] != 0 {
                 try set(layout.color, "color ×10", 0)
-                notes.append("switched to B&W: color set to 0 (a B&W shot's profile carries no color setting)")
+                note("color", .coerced, jsNumber(Double(base[layout.color]) / 10), "0", "switched to B&W: color set to 0 (a B&W shot's profile carries no color setting)")
             }
         } else {
             if let c = s.colorChrome { try set(layout.colorChrome, "color chrome", Int32(c.level + 1)) }
-            if let c = s.colorChromeFxBlue { try set(layout.colorChromeFxBlue, "CC FX Blue", Int32(c.level + layout.colorChromeFxBlueBase)) }
+            if let c = s.colorChromeFxBlue { try set(layout.colorChromeFxBlue, "CC FX Blue", blueBase + Int32(c.level)) }
             if let r = s.wbShiftR { try set(layout.wbShiftR, "WB shift R", Int32(r)) }
             if let b = s.wbShiftB { try set(layout.wbShiftB, "WB shift B", Int32(b)) }
             if let c = s.color { try set(layout.color, "color ×10", Int32(c * 10)) }
@@ -341,7 +383,7 @@ public enum D185Patch {
             } else {
                 try set(layout.whiteBalance, "WB mode", Int32(wb.code))
                 if wb == .mode(.kelvin) { try set(layout.kelvin, "Kelvin", Int32(s.kelvin ?? 5500)) }
-                if let i = layout.wbShootCondition { try set(i, "WB shoot condition", Int32(layout.wbShootConditionOff)) }
+                if let i = layout.wbShootCondition { try set(i, "WB shoot condition", wbOff) }
             }
         }
 
@@ -363,7 +405,9 @@ public enum D185Patch {
                 if let m = s.monoMagentaGreen { try set(layout.monoMagentaGreen, "mono magenta/green ×10 (experimental)", Int32(m * 10)) }
                 notes.append("B&W toning is experimental (libfuji indices 23/26; FilmKit says it isn't in D185)")
             } else {
-                notes.append("B&W toning skipped: the film sim isn't B&W")
+                let reason = "B&W toning skipped: the film sim isn't B&W"
+                if let w = s.monoWarmCool { note("mono_wc", .skipped, String(w), nil, reason) }
+                if let m = s.monoMagentaGreen { note("mono_mg", .skipped, String(m), nil, reason) }
             }
         }
 
@@ -385,8 +429,9 @@ public enum D185Patch {
 
         for (k, v) in (s.raw ?? [:]).sorted(by: { (Int($0.key) ?? 0) < (Int($1.key) ?? 0) }) {
             guard let i = Int(k) else { continue }
-            try set(i, "raw[\(i)]", Int32(truncatingIfNeeded: v))
+            guard let value = Int32(exactly: v) else { throw RawConvError.invalidSettings("raw[\(i)] exceeds Int32.") }
+            try set(i, "raw[\(i)]", value)
         }
-        return Result(profile: p, changes: changes, notes: notes, exposureIndex: ev)
+        return Result(profile: p, changes: changes, notes: notes, fieldNotes: fields, exposureIndex: ev)
     }
 }

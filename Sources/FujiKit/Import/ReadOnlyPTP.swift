@@ -32,7 +32,7 @@ extension PTP.Op {
 }
 
 public final class ReadOnlyPTP: PTPTransport, Sendable {
-    public let inner: any PTPTransport
+    private let inner: any PTPTransport
     private let blockedLog = Mutex<[String]>([])
 
     /// Wraps `transport` unless it is already guarded.
@@ -51,7 +51,7 @@ public final class ReadOnlyPTP: PTPTransport, Sendable {
         PTP.Op.fujiGetExtensionThumb,
     ]
 
-    /// Property → the only u16 values allowed (nil = any value of `anyValueLength` bytes: the DF28 echo).
+    /// Property → the only u16 values allowed (nil = any four-byte value: the DF28 echo).
     public static let allowedPropWrites: [UInt16: Set<Int>?] = [
         FujiWifiProp.forceCompression: [0, 1, 2],
         FujiWifiProp.realSizeInfo: [0, 1],
@@ -74,11 +74,11 @@ public final class ReadOnlyPTP: PTPTransport, Sendable {
     public static func refusal(_ op: UInt16, params: [UInt32], dataOut: Data?) -> String? {
         if let name = neverOps[op] { return "\(name) could change what's on the card" }
         if op == PTP.Op.setDevicePropValue {
-            guard let prop = params.first.map({ UInt16(truncatingIfNeeded: $0) }), let rule = allowedPropWrites[prop] else {
+            guard params.count == 1, let prop = UInt16(exactly: params[0]), let rule = allowedPropWrites[prop] else {
                 return String(format: "SetDevicePropValue 0x%04X isn't one the transfer needs", params.first ?? 0)
             }
             guard let data = dataOut, !data.isEmpty else { return "a property write without a value" }
-            guard let values = rule else { return data.count <= 4 ? nil : "a property value longer than 4 bytes" }
+            guard let values = rule else { return data.count == 4 ? nil : "DF28 requires a four-byte version" }
             let b = [UInt8](data)
             guard b.count == 2, values.contains(Int(LE.u16(b, 0))) else {
                 return String(format: "0x%04X = ", prop) + data.hexString + " isn't a value the transfer uses"

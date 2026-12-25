@@ -22,7 +22,7 @@ let package = Package(
         ),
         .testTarget(
             name: "FujiKitTests",
-            dependencies: ["FujiKit"],
+            dependencies: ["FujiKit", .target(name: "fuji", condition: .when(platforms: [.macOS]))],
             resources: [.copy("Fixtures")]
         ),
     ],

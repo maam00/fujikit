@@ -14,6 +14,14 @@ Use `fuji` (or the `fuji mcp` MCP tools) whenever the user wants to inspect a Fu
 3. **Never commit raw `.dat` backups:** Keep backups in `./backups/` (gitignored) or outside repositories because `.dat` files contain camera serial numbers and network credentials.
 4. **Never use experimental Bluetooth restore flags** (`--i-understand-this-is-experimental`) unless the user explicitly asks for an experimental lab test.
 
+## Projection and proposal-only sessions
+
+Use `fuji project <file> --to slot --model X100VI --firmware <version> --strict --json` or `fuji_project` to flag losses before proposing a look. Check unresolved fields and write authorization separately. RAW projection needs the shot DR as `--base-dr` for a meaningful ceiling. The default synthetic base is DR100.
+
+With `fuji mcp --proposal-only`, use `fuji_propose_load` (recipes and slots) or `fuji_propose_set` (slot and changes). Pass protected slots and a fresh `backup_path` for offline work. Both tools return the proposal and review summary inline. Show the operator the plan, digest, policy and expiry. Stop there.
+
+The trusted operator saves just the `proposal` object, reviews it with `fuji apply-proposal <file> --dry-run` and records the approved digest separately. Live application requires `fuji apply-proposal <file> --expect-digest <SHA256>`. Use the independently approved digest. DR step-down also requires the proposal to permit it and the operator to supply `--allow-dr-step-down`. Never switch servers to get around an omitted tool. If a proposal expires or slots drift, prepare a new proposal for review.
+
 ## Recipe JSON Schema
 
 Save recipes to a JSON file before running `fuji diff <file.json>`, `fuji load <file.json>`, or `fuji rawconv --recipe <file.json>` (a single recipe object, an array of 1-7 recipes, `{"looks":[...]}`, or `{"plan":{"looks":[...]}}`). `fuji look-live <file.json>` takes a file holding ONE recipe.
@@ -117,4 +125,4 @@ fuji look-counts ~/Pictures/shoot --kept ~/Pictures/shoot-picks --json
 
 ## MCP Server Mode
 
-If the host agent supports MCP, configure `fuji mcp` (stdio JSON-RPC 2.0) to call `fuji_info`, `fuji_show`, `fuji_diff`, `fuji_backup`, `fuji_settings_probe`, `fuji_extract`, `fuji_look_counts`, `fuji_load`, `fuji_set`, `fuji_restore`, `fuji_look_live`, `fuji_look_restore`, `fuji_import_wifi`, and `fuji_rawconv` directly with structured schemas. `fuji_load`, `fuji_diff`, `fuji_look_live`, and `fuji_rawconv` accept inline recipe JSON as well as file paths, and `fuji_load` supports `slots` and `protected_slots`.
+For the full catalog, configure `fuji mcp` (stdio JSON-RPC 2.0) to call `fuji_info`, `fuji_show`, `fuji_diff`, `fuji_backup`, `fuji_settings_probe`, `fuji_extract`, `fuji_look_counts`, `fuji_project`, `fuji_propose_load`, `fuji_propose_set`, `fuji_load`, `fuji_set`, `fuji_restore`, `fuji_look_live`, `fuji_look_restore`, `fuji_import_wifi`, and `fuji_rawconv` directly with structured schemas. `fuji_load`, `fuji_diff`, `fuji_look_live`, and `fuji_rawconv` accept inline recipe JSON as well as file paths, and `fuji_load` supports `slots` and `protected_slots`.

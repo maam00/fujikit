@@ -7,10 +7,9 @@ extension Recipe {
     /// A file with several recipes (what `fuji load` takes) is refused with a message that says what to do,
     /// instead of surfacing a raw `DecodingError`.
     public static func single(from data: Data, pathLabel: String) throws -> Recipe {
-        let json = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
-        guard let list = json as? [Any] else {
-            return try JSONDecoder().decode(Recipe.self, from: data)
-        }
+        let decoder = JSONDecoder()
+        if let recipe = try? decoder.decode(Recipe.self, from: data) { return recipe }
+        let list = try decoder.decode([Recipe].self, from: data)
         guard list.count == 1 else {
             throw CameraError.invalid(
                 "\(pathLabel) holds \(list.count) recipes; this command takes one. "
@@ -18,6 +17,6 @@ extension Recipe {
                     + "Files with several recipes are for `fuji load`."
             )
         }
-        return try JSONDecoder().decode(Recipe.self, from: JSONSerialization.data(withJSONObject: list[0]))
+        return list[0]
     }
 }
