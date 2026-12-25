@@ -12,6 +12,29 @@ private let day = "2026-10-09"
 struct ImportWifiTests {
     // MARK: Joining the camera's network
 
+    @Test("On the camera's network: the same /24 whatever the netmask, or the netmask covers both (X-T30 II)")
+    func cameraNetworkByNetmask() throws {
+        let camera = try #require(FujiPTPIP.ipv4(FujiPTPIP.defaultHost))
+        func near(_ address: String, _ netmask: String) throws -> Bool {
+            CameraNetwork.InterfaceAddress(interface: "en0", address: try #require(FujiPTPIP.ipv4(address)),
+                                           netmask: try #require(FujiPTPIP.ipv4(netmask))).isOnNetwork(of: camera)
+        }
+        for netmask in ["255.255.255.0", "255.255.0.0", "255.255.255.252", "255.255.255.255", "0.0.0.0"] {
+            #expect(try near("192.168.0.2", netmask))         // X100VI, X-E5: always accepted, as before
+        }
+        #expect(try near("192.168.48.2", "255.255.0.0"))      // X-T30 II
+        #expect(try !near("192.168.11.44", "255.255.255.0"))  // still on a home network
+        #expect(try !near("169.254.10.2", "255.255.0.0"))     // no answer from DHCP yet
+        #expect(try !near("192.168.48.2", "0.0.0.0"))
+    }
+
+    @Test("Interface addresses come with their netmask")
+    func interfaceAddresses() throws {
+        let loopback = try #require(CameraNetwork.interfaceAddresses("lo0").first { $0.address == 0x7F00_0001 })
+        #expect(loopback.description == "127.0.0.1/8")
+        #expect(CameraNetwork.allAddresses(interface: "lo0").contains("127.0.0.1"))
+    }
+
     @Test("The by-hand join line never prints the Wi-Fi password unless asked; a hidden network says to type its name")
     func manualJoinRedactsPassword() {
         let secure = CameraWifiCredentials(ssid: "FUJIFILM-X100VI-1D7B8", password: "s3cretpass")

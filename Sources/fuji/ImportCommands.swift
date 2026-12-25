@@ -213,7 +213,7 @@ enum ImportCLI {
                 if let got = await CameraNetwork.waitForAddress(near: host, interface: iface, changedFrom: before, timeout: waitFor) {
                     print("on the camera's network: \(got.sorted().joined(separator: ", "))")
                 } else if !before.isEmpty {
-                    print("  ! this Mac already had a 192.168.0.x address before joining; trying the camera anyway")
+                    print("  ! this Mac already had an address on the camera's network before joining; trying the camera anyway")
                 } else {
                     throw ImportError.wifiJoin("This Mac never got an address on \(creds.ssid). Is the camera still showing its Wi-Fi screen? Run again, or use USB.")
                 }

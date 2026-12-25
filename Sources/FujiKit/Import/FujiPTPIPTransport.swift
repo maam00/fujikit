@@ -116,7 +116,7 @@ public actor FujiPTPIPTransport: PTPTransport {
         public var readTimeout: Duration
         public var initAttempts: Int
         public var settle: Duration
-        /// Our IPv4 for the init packet's bytes 24–27. nil (default) = the address the TCP socket is bound to, falling back to this device's address in the camera's /24; "0.0.0.0" = zeros (libfuji/fuji-bridge).
+        /// Our IPv4 for the init packet's bytes 24–27. nil (default) = the address the TCP socket is bound to, falling back to this device's address on the camera's network; "0.0.0.0" = zeros (libfuji/fuji-bridge).
         public var localIP: String?
 
         public init(host: String = FujiPTPIP.defaultHost, port: UInt16 = FujiPTPIP.commandPort, clientName: String = "Dial In",
@@ -418,8 +418,8 @@ public actor FujiPTPIPTransport: PTPTransport {
 
     // MARK: Packets
 
-    /// Bytes 24–27 of the init: a fixed `localIP`, else the socket's own local address, else our address next to the
-    /// camera, else 0.
+    /// Bytes 24–27 of the init: a fixed `localIP`, else the socket's own local address, else our address on the
+    /// camera's network, else 0.
     private func localIPv4(for l: TCPLink) -> UInt32 {
         if let fixed = config.localIP { return FujiPTPIP.ipv4(fixed) ?? 0 }
         if let bound = l.localIPv4 { return bound }

@@ -17,44 +17,52 @@ import NetworkExtension
 #endif
 
 public enum CameraNetwork {
-    /// IPv4 addresses on Wi-Fi-like interfaces (en*) in the same /24 as `host` (the camera hands out 192.168.0.x).
-    /// fuji-bridge WifiJoin.swift `addresses(near:)`.
-    public static func addresses(near host: String = FujiPTPIP.defaultHost, interface: String? = nil) -> Set<String> {
-        let prefix = host.split(separator: ".").prefix(3).joined(separator: ".") + "."
+    /// An interface's IPv4 address and netmask, both as one big-endian number (192.168.0.2 = 0xC0A80002).
+    struct InterfaceAddress: Equatable {
+        var interface: String
+        var address: UInt32
+        var netmask: UInt32
+
+        /// In the same /24 as `host`, or on the same IP network going by the netmask. The /24 alone is not enough: an
+        /// X-T30 II is 192.168.0.1 too, but gave its clients 192.168.42.2, 192.168.48.2 and 192.168.60.2.
+        func isOnNetwork(of host: UInt32) -> Bool {
+            address >> 8 == host >> 8 || (netmask != 0 && address & netmask == host & netmask)
+        }
+
+        /// "192.168.48.2/16"
+        var description: String { "\(FujiPTPIP.ipv4String(address))/\(netmask.nonzeroBitCount)" }
+    }
+
+    /// Every IPv4 address of this device, or of one interface.
+    static func interfaceAddresses(_ interface: String? = nil) -> [InterfaceAddress] {
         var list: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&list) == 0, let first = list else { return [] }
         defer { freeifaddrs(list) }
-        var found: Set<String> = []
-        for p in sequence(first: first, next: { $0.pointee.ifa_next }) {
+        func ipv4(_ p: UnsafeMutablePointer<sockaddr>) -> UInt32 {
+            p.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) }
+        }
+        return sequence(first: first, next: { $0.pointee.ifa_next }).compactMap { p in
             let e = p.pointee
             let name = String(cString: e.ifa_name)
-            guard let addr = e.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET), name.hasPrefix("en") else { continue }
-            if let interface, name != interface { continue }
-            var buf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-            getnameinfo(addr, socklen_t(addr.pointee.sa_len), &buf, socklen_t(buf.count), nil, 0, NI_NUMERICHOST)
-            let text = String(decoding: buf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-            if text.hasPrefix(prefix) { found.insert(text) }
+            guard let addr = e.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET), let mask = e.ifa_netmask,
+                  interface == nil || name == interface else { return nil }
+            return InterfaceAddress(interface: name, address: ipv4(addr), netmask: ipv4(mask))
         }
-        return found
+    }
+
+    /// IPv4 addresses on Wi-Fi-like interfaces (en*) on the same IP network as `host`, the camera.
+    public static func addresses(near host: String = FujiPTPIP.defaultHost, interface: String? = nil) -> Set<String> {
+        guard let host = FujiPTPIP.ipv4(host) else { return [] }
+        return Set(interfaceAddresses(interface).filter { $0.interface.hasPrefix("en") && $0.isOnNetwork(of: host) }
+            .map { FujiPTPIP.ipv4String($0.address) })
     }
 
     /// Every IPv4 address on `interface` (to say which other network macOS moved Wi-Fi to).
     public static func allAddresses(interface: String) -> Set<String> {
-        var list: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&list) == 0, let first = list else { return [] }
-        defer { freeifaddrs(list) }
-        var found: Set<String> = []
-        for p in sequence(first: first, next: { $0.pointee.ifa_next }) {
-            let e = p.pointee
-            guard let addr = e.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET), String(cString: e.ifa_name) == interface else { continue }
-            var buf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-            getnameinfo(addr, socklen_t(addr.pointee.sa_len), &buf, socklen_t(buf.count), nil, 0, NI_NUMERICHOST)
-            found.insert(String(decoding: buf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self))
-        }
-        return found
+        Set(interfaceAddresses(interface).map { FujiPTPIP.ipv4String($0.address) })
     }
 
-    /// Waits until an address next to `host` appears that wasn't there `before`.
+    /// Waits until an address on `host`'s network appears that wasn't there `before`.
     public static func waitForAddress(near host: String = FujiPTPIP.defaultHost, interface: String? = nil,
                                       changedFrom before: Set<String> = [], timeout: Duration) async -> Set<String>? {
         let deadline = ContinuousClock.now + timeout
@@ -272,10 +280,12 @@ public enum HotspotWifiJoiner {
                     }
                 }
                 try Task.checkCancellation()
+                log("on the camera's network; en0 has \(CameraNetwork.interfaceAddresses("en0").map(\.description))")
                 succeeded = true
                 return
             }
             try Task.checkCancellation()
+            log("no address on the camera's network; en0 has \(CameraNetwork.interfaceAddresses("en0").map(\.description))")
             lastError = .wifiJoin("This iPhone didn't end up on \(creds.ssid).")
         }
         throw lastError ?? .wifiJoin("Couldn't join \(creds.ssid).")

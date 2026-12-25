@@ -769,6 +769,7 @@ socket, and puts the camera in image-viewing ("gallery") mode. Our implementatio
 | SSID | `FUJIFILM-X100VI-XXXX` (4-character body-specific suffix) | `VERIFIED-HW 2026-10-15` |
 | Security | Open network on basic fw 1.10 | `VERIFIED-HW 2026-10-15` |
 | Addresses | Camera `192.168.0.1`; the client receives a `192.168.0.x` address by DHCP | `VERIFIED-HW 2026-10-15` |
+| Addresses, X-T30 II | The router is `192.168.0.1` as well, but the client's address leaves `192.168.0.x` and changes each time the access point starts: `192.168.60.2`, `192.168.42.2`, `192.168.48.2`. Compare with the netmask, not only the first three numbers | `VERIFIED-HW 2026-12-25` (firmware 2.04); that the netmask covers both (/16) is a `HYPOTHESIS` |
 | No internet | Pin sockets to the Wi-Fi interface; otherwise the OS may route around the camera network | `CITED fuji-bridge (MIT)`; `CODE` |
 | Drifting away | After a socket timeout the computer was no longer on the camera network, and a 15 s re-join failed. The OS auto-joining a known network is the suspected cause | Event `VERIFIED-HW 2026-10-15`; cause `HYPOTHESIS` |
 
