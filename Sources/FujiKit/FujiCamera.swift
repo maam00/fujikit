@@ -156,13 +156,19 @@ public actor FujiCamera {
         return r.isOK
     }
 
-    /// Point the slot edit cursor at C1–C7 and let it settle.
+    /// Point the slot edit cursor at C1–C7, let it settle, and verify by reading D18C back.
     public func selectSlot(_ slot: Int) async throws {
         guard (1...7).contains(slot) else { throw CameraError.invalid("Slot must be 1–7, got \(slot)") }
         guard try await writeProp(FujiProp.slot, PTPPack.u16(slot)) else {
             throw CameraError.refused("to select C\(slot)", code: PTP.Response.generalError)
         }
         try await Task.sleep(for: timing.slotSettle)
+        guard let confirmed = try await readProp(FujiProp.slot)?.intValue else {
+            throw CameraError.invalid("Could not verify slot cursor D18C after selecting C\(slot). Nothing was written.")
+        }
+        guard confirmed == slot else {
+            throw CameraError.refused("to select C\(slot) (camera stayed on C\(confirmed))", code: PTP.Response.generalError)
+        }
     }
 
     // MARK: Slots
@@ -232,6 +238,12 @@ public actor FujiCamera {
     private func readSlotIfPresent(_ slot: Int) async throws -> SlotSnapshot? {
         guard try await writeProp(FujiProp.slot, PTPPack.u16(slot)) else { return nil }
         try await Task.sleep(for: timing.slotSettle)
+        guard let confirmed = try await readProp(FujiProp.slot)?.intValue else {
+            throw CameraError.invalid("Could not verify slot cursor D18C after selecting C\(slot). Nothing was written.")
+        }
+        guard confirmed == slot else {
+            throw CameraError.refused("to select C\(slot) (camera stayed on C\(confirmed))", code: PTP.Response.generalError)
+        }
         guard let nameProp = try await readProp(FujiProp.name) else { return nil }
         let name = try Self.requireSlotName(nameProp, slot: slot)
         var props: [RawProp] = []

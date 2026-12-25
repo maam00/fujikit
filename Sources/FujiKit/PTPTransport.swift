@@ -51,7 +51,7 @@ extension PTPTransport {
 }
 
 /// Everything that can go wrong talking to the camera, in words the app can show.
-public enum CameraError: Error, Equatable, CustomStringConvertible, Sendable {
+public enum CameraError: Error, LocalizedError, Equatable, CustomStringConvertible, Sendable {
     /// No Fujifilm camera appeared on USB.
     case noCamera
     /// Camera found, but it isn't in USB RAW CONV./BACKUP RESTORE mode (no slot editing over USB).
@@ -87,6 +87,7 @@ public enum CameraError: Error, Equatable, CustomStringConvertible, Sendable {
 
     /// Short reason for `CameraLinkState.failed`.
     public var reason: String { description }
+    public var errorDescription: String? { description }
 }
 
 /// Resumes a continuation at most once (completion vs timeout races).

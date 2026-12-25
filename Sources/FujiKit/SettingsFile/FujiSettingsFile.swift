@@ -14,7 +14,7 @@
 // one-setting diff on the X100VI confirms them, so patching them needs `allowHypothesis`.
 import Foundation
 
-public enum SettingsFileError: Error, CustomStringConvertible, Equatable, Sendable {
+public enum SettingsFileError: Error, LocalizedError, CustomStringConvertible, Equatable, Sendable {
     case invalid(String)
 
     public var description: String {
@@ -22,6 +22,8 @@ public enum SettingsFileError: Error, CustomStringConvertible, Equatable, Sendab
         case .invalid(let why): "Settings file: \(why)"
         }
     }
+
+    public var errorDescription: String? { description }
 }
 
 public struct FujiSettingsFile: Sendable, Equatable {

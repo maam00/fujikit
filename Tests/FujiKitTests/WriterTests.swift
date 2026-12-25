@@ -109,15 +109,16 @@ struct WriterTests {
         #expect(selects == [PropWrite(propID: FujiProp.slot, bytes: PTPPack.u16(2)), PropWrite(propID: FujiProp.slot, bytes: PTPPack.u16(2))])
     }
 
-    @Test("readSlot selects the slot, reads the name, then D18E…D1A4 — never D1A5")
+    @Test("readSlot selects the slot, verifies D18C, reads the name, then D18E…D1A4 — never D1A5")
     func readSlotBlock() async throws {
         let fake = FakePTPCamera()
         await fake.seed(slot: 3, recipe: .testLook(name: "Seeded"))
         let cam = try await connected(fake)
         let snap = try await cam.readSlot(3)
         let reads = await fake.reads
-        #expect(reads.first == FujiProp.name)
-        #expect(Array(reads.dropFirst()) == Array(FujiProp.slotBlock))
+        #expect(reads.first == FujiProp.slot)
+        #expect(reads.dropFirst().first == FujiProp.name)
+        #expect(Array(reads.dropFirst(2)) == Array(FujiProp.slotBlock))
         #expect(!reads.contains(FujiProp.liveImageSize))
         #expect(snap.name == "Seeded")
         #expect(snap.recipe == .testLook(name: "Seeded"))

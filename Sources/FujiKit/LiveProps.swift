@@ -291,7 +291,7 @@ public struct LiveCapabilities: Sendable, Equatable {
 
 // MARK: - Codec
 
-public enum LiveCodecError: Error, Equatable, CustomStringConvertible, Sendable {
+public enum LiveCodecError: Error, LocalizedError, Equatable, CustomStringConvertible, Sendable {
     case outOfRange(String)
     case notOnStep(String)
     case badSize(expected: Int, got: Int)
@@ -305,6 +305,8 @@ public enum LiveCodecError: Error, Equatable, CustomStringConvertible, Sendable 
         case .notNumeric: "string property has no numeric value"
         }
     }
+
+    public var errorDescription: String? { description }
 }
 
 /// Little-endian encode/decode for a property's PTP datatype.

@@ -20,7 +20,7 @@
 // a wedge with power-cycle instructions (rawji __main__.py:419-424 observes that retrying makes it worse).
 import Foundation
 
-public enum RawConvError: Error, CustomStringConvertible, Equatable, Sendable {
+public enum RawConvError: Error, LocalizedError, CustomStringConvertible, Equatable, Sendable {
     case notRAF(String)
     case wrongModel(raf: String, camera: String)
     case badProfile(String)
@@ -49,6 +49,7 @@ public enum RawConvError: Error, CustomStringConvertible, Equatable, Sendable {
     }
 
     public var isWedge: Bool { if case .wedged = self { true } else { false } }
+    public var errorDescription: String? { description }
 }
 
 /// What the camera handed back.

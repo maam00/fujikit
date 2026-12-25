@@ -9,9 +9,10 @@
 import Foundation
 
 public enum RestoreGuard {
-    public struct Refusal: Error, Equatable, CustomStringConvertible, Sendable {
+    public struct Refusal: Error, LocalizedError, Equatable, CustomStringConvertible, Sendable {
         public var reason: String
         public var description: String { reason }
+        public var errorDescription: String? { description }
     }
 
     /// The bytes a restore of `slots` may change, besides the checksum.
