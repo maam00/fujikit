@@ -90,8 +90,7 @@ enum SetCLI {
                         path = "\(dir)/slots-\(stamp)-\(n).json"
                         n += 1
                     }
-                    try CLI.makeParentSync(path)
-                    try backup.jsonData().write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
+                    try savePrivateDurable(backup.jsonData(), to: path)
                     kept.value = path
                     return path
                 }, log: { print($0) })

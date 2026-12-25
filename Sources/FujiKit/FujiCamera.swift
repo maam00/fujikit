@@ -104,7 +104,7 @@ public actor FujiCamera {
     /// advertise slot editing (D18C), i.e. it isn't in USB RAW CONV./BACKUP RESTORE. Pass
     /// `requireSlotEditing: false` for read-only probes (`fuji info`) that must work on any body.
     public func connect(timeout: Duration = .seconds(30), requireSlotEditing: Bool = true) async throws {
-        slotCursorAnswered = false
+        clearSession()
         try await transport.open(timeout: timeout)
         let info: PTPResult
         do {
@@ -113,11 +113,12 @@ public actor FujiCamera {
             // Found, but it won't talk PTP: card-reader (mass storage) mode looks like this.
             throw CameraError.needsUSBMode("GetDeviceInfo failed: \(error)")
         }
-        if info.isOK, let parsed = try? PTPDeviceInfo(parsing: info.data) {
-            deviceInfo = parsed
-            properties = Set(parsed.properties)
+        guard info.isOK, let parsed = try? PTPDeviceInfo(parsing: info.data), !parsed.model.isEmpty else {
+            throw CameraError.needsUSBMode("GetDeviceInfo returned an invalid or unsuccessful response")
         }
-        isConnected = true
+        deviceInfo = parsed
+        properties = Set(parsed.properties)
+        defer { if !isConnected { clearSession() } }
         if !properties.isEmpty && !properties.contains(FujiProp.slot) {
             // Older bodies (X-T4 2.12) leave the slot block out of GetDeviceInfo but answer for it. A readable slot
             // cursor (read only, nothing written) counts as slot editing. Only PTP refusal or a transport refusal
@@ -131,11 +132,18 @@ public actor FujiCamera {
                 throw CameraError.needsUSBMode("\(model.isEmpty ? "Camera" : model) doesn't expose custom-slot editing over USB")
             }
         }
+        isConnected = true
+    }
+
+    private func clearSession() {
+        deviceInfo = PTPDeviceInfo()
+        properties = []
+        isConnected = false
+        slotCursorAnswered = false
     }
 
     public func disconnect() async {
-        isConnected = false
-        slotCursorAnswered = false
+        clearSession()
         await transport.close()
     }
 
@@ -191,7 +199,7 @@ public actor FujiCamera {
     /// sends as a lone 0 or as one null character (01 00 00: an X-E5 on 1.12, issue #14). Both are "". nil means the
     /// bytes are not a name FujiKit can read.
     static func slotName(_ p: RawProp) -> String? {
-        if let s = p.stringValue { return s }
+        if let s = p.stringValue, !s.isEmpty { return s }
         let b = [UInt8](p.bytes)
         if b.allSatisfy({ $0 == 0 }) || b == [1, 0, 0] { return "" }
         return nil
@@ -266,8 +274,8 @@ public actor FujiCamera {
 
     /// Write a recipe into a slot with the camera-safe name (`recipe.slotName`).
     @discardableResult
-    public func writeSlot(_ slot: Int, recipe: Recipe, base: [RawProp]? = nil, verify: Bool = true) async throws -> WriteReport {
-        try await writeSlot(slot, name: recipe.slotName, values: PresetValues(recipe: recipe), base: base, verify: verify)
+    public func writeSlot(_ slot: Int, recipe: Recipe, base: [RawProp]? = nil, verify: Bool = true, allowDRStepDown: Bool = true) async throws -> WriteReport {
+        try await writeSlot(slot, name: recipe.slotName, values: PresetValues(recipe: recipe), base: base, verify: verify, allowDRStepDown: allowDRStepDown)
     }
 
     /// camera.ts `writeSlot`: write a look into a slot in the camera's accepted order, then read every value back
@@ -276,7 +284,7 @@ public actor FujiCamera {
     @discardableResult
     public func writeSlot(
         _ slot: Int, name: String, values: PresetValues, base: [RawProp]? = nil, verify: Bool = true,
-        keepDrPriority: Bool = false
+        keepDrPriority: Bool = false, allowDRStepDown: Bool = true
     ) async throws -> WriteReport {
         let baseProps: [RawProp]
         if let base { baseProps = base } else { baseProps = try await readSlot(slot).rawProps }
@@ -298,6 +306,9 @@ public actor FujiCamera {
             }
             // DR400/DR200 are refused when the camera's current ISO is below their minimum: step down.
             if p.propID == FujiProp.dynamicRange {
+                guard allowDRStepDown else {
+                    throw CameraError.refused("dynamic range (step-down disabled by strict approval)", code: PTP.Response.invalidDevicePropValue)
+                }
                 let b = [UInt8](p.bytes)
                 let want = b.count >= 2 ? Int(LE.u16(b, 0)) : 0
                 var ok = 0

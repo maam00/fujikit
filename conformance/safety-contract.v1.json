@@ -1,0 +1,81 @@
+{
+  "format": "fujikit.safety-contract.v1",
+  "scenarios": [
+    {
+      "id": "failing-backup-sink", "domain": "usbSlot", "action": "load",
+      "placements": [3], "protectedSlots": [], "slotOverrides": {},
+      "faults": [{"failingSink": {}}],
+      "expectations": ["throwsError", "sinkFailed", "noContentWrites", "unchanged"]
+    },
+    {
+      "id": "lying-slot-cursor", "domain": "usbSlot", "action": "write",
+      "placements": [7], "protectedSlots": [], "slotOverrides": {},
+      "faults": [{"ignoreWrite": {"property": 53644}}],
+      "expectations": ["throwsError", "cursorRefused", "noContentWrites", "unchanged"]
+    },
+    {
+      "id": "silent-write-drop", "domain": "usbSlot", "action": "load",
+      "placements": [4], "protectedSlots": [], "slotOverrides": {},
+      "faults": [{"ignoreWrite": {"property": 53661}}],
+      "expectations": ["notConfirmed", "highlightMismatch"]
+    },
+    {
+      "id": "mid-write-disconnect", "domain": "usbSlot", "action": "load",
+      "placements": [3], "protectedSlots": [], "slotOverrides": {},
+      "faults": [{"disconnect": {"onSet": 5}}],
+      "expectations": ["throwsError", "disconnected", "contentBeforeDisconnect", "noCommandsAfterDisconnect"]
+    },
+    {
+      "id": "cross-slot-restart-drift", "domain": "usbQualification", "action": "restart",
+      "placements": [7], "protectedSlots": [], "slotOverrides": {},
+      "faults": [{"restartMutation": {"slot": 2, "property": 53661, "value": 20}}],
+      "expectations": ["notQualified"]
+    },
+    {
+      "id": "unverified-firmware-gate", "domain": "usbSlot", "action": "load",
+      "placements": [2], "protectedSlots": [], "slotOverrides": {},
+      "faults": [{"firmware": {"major": 1, "minor": 33}}],
+      "expectations": ["throwsError", "firmwareRefused", "noSets", "unchanged"]
+    },
+    {
+      "id": "protected-slot-gate", "domain": "usbSlot", "action": "load",
+      "placements": [1], "protectedSlots": [1], "slotOverrides": {},
+      "faults": [],
+      "expectations": ["throwsError", "protectedRefused", "noCommands", "unchanged"]
+    },
+    {
+      "id": "grain-off-equivalence", "domain": "usbSlot", "action": "load",
+      "placements": [2], "protectedSlots": [], "slotOverrides": {},
+      "faults": [{"readBack": {"property": 53653, "value": 7}}],
+      "expectations": ["confirmed", "grainVerified"]
+    },
+    {
+      "id": "grain-off-small", "domain": "usbSlot", "action": "write",
+      "placements": [2], "protectedSlots": [], "slotOverrides": {},
+      "faults": [{"readBack": {"property": 53653, "value": 6}}],
+      "expectations": ["confirmed", "grainVerified"]
+    },
+    {
+      "id": "grain-weak-is-not-off", "domain": "usbSlot", "action": "write",
+      "placements": [2], "protectedSlots": [], "slotOverrides": {},
+      "faults": [{"readBack": {"property": 53653, "value": 2}}],
+      "expectations": ["notConfirmed", "grainMismatch", "grainVerified"]
+    },
+    {
+      "id": "readonly-ptp-write-block", "domain": "readOnlyPTP", "action": "forbiddenPTP",
+      "placements": [], "protectedSlots": [], "slotOverrides": {},
+      "faults": [
+        {"forbiddenOperation": {"opcode": 4118}},
+        {"forbiddenOperation": {"opcode": 4107}},
+        {"forbiddenOperation": {"opcode": 4111}}
+      ],
+      "expectations": ["allBlocked", "noCommands"]
+    },
+    {
+      "id": "readonly-gatt-write-block", "domain": "readOnlyGATT", "action": "forbiddenGATT",
+      "placements": [], "protectedSlots": [], "slotOverrides": {},
+      "faults": [],
+      "expectations": ["allBlocked", "noCommands"]
+    }
+  ]
+}

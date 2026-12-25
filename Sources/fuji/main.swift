@@ -41,6 +41,7 @@ import Foundation
 @MainActor
 enum CLI {
     struct Options {
+        private(set) var parseError: CameraError?
         var command = "help"
         var positional: [String] = []
         var flags: Set<String> = []
@@ -52,10 +53,23 @@ enum CLI {
             let valued: Set<String> = [
                 "--slot", "--slots", "--protect", "--seconds", "--name", "--timeout", "--backups", "--recipe", "--catalog", "--profile", "--only", "--out",
                 "--record", "--backup", "--kept", "--settings", "--round",
+                "--codes", "--snapshot", "--plan", "--review", "--trial", "--variants", "--start", "--repeat",
+                "--exposure-index", "--layout", "--photo", "--render-timeout", "--poll-ms", "--since", "--dest",
+                "--ssid", "--password", "--interface", "--host", "--port", "--client-state", "--function", "--limit", "--local-ip", "--last",
+                "--to", "--model", "--firmware", "--existing", "--base-dr", "--expect-digest",
             ]
             while let a = it.next() {
-                if valued.contains(a) {
-                    values[a] = it.next() ?? ""
+                if valued.contains(a) || a == "--set" {
+                    guard let value = it.next(), !value.isEmpty, !value.hasPrefix("--"), value != "-h" else {
+                        parseError = .invalid("Missing value for \(a). Nothing was written.")
+                        return
+                    }
+                    if a == "--set" { flags.insert(a); continue } // Repeatable assignments parsed by LiveCLI.
+                    guard values[a] == nil else {
+                        parseError = .invalid("Duplicate option \(a).")
+                        return
+                    }
+                    values[a] = value
                 } else if a.hasPrefix("-") {
                     flags.insert(a == "-v" ? "--verbose" : a)
                 } else if first {
@@ -69,7 +83,7 @@ enum CLI {
 
         var verbose: Bool { flags.contains("--verbose") }
         var timeout: Duration { .seconds(Int(values["--timeout"] ?? "") ?? 30) }
-        var backupsDir: String { values["--backups"] ?? "backups" }
+        var backupsDir: String { ((values["--backups"] ?? "backups") as NSString).expandingTildeInPath }
         /// How long to let ImageCaptureCore list the camera after opening the session (default 15 s).
         var catalog: Duration { .seconds(Int(values["--catalog"] ?? "") ?? 15) }
     }
@@ -94,17 +108,27 @@ enum CLI {
 
     static func run(_ args: [String]) async -> Int32 {
         let o = Options(args)
-        if o.command == "version" || (o.command == "help" && (o.flags.contains("--version") || o.flags.contains("-V"))) {
-            print("fuji \(MCPServer.serverVersion)")
-            return 0
-        }
         do {
+            if let error = o.parseError { throw error }
+            guard !args.contains("--dry-run") || o.flags.contains("--dry-run") else {
+                throw CameraError.invalid("Ambiguous --dry-run. Nothing was written.")
+            }
+            if o.command == "version" || (o.command == "help" && (o.flags.contains("--version") || o.flags.contains("-V"))) {
+                print("fuji \(MCPServer.serverVersion)")
+                return 0
+            }
             switch o.command {
             case "info": try await info(o)
             case "show", "backup": try await showOrBackup(o)
             case "extract": try extract(o)
             case "diff": return try await diff(o)
-            case "mcp": return await MCPCLI.run()
+            case "project": return try project(o)
+            case "apply-proposal": return try await applyProposal(o)
+            case "mcp":
+                guard args == ["mcp"] || args == ["mcp", "--proposal-only"] else {
+                    throw CameraError.invalid("Usage: fuji mcp [--proposal-only]")
+                }
+                return await MCPCLI.run(proposalOnly: o.flags.contains("--proposal-only"))
             case "write-test": try await writeTest(o)
             case "load": try await load(o)
             case "restore": try await restore(o)
@@ -154,7 +178,11 @@ enum CLI {
           diff [fileA] [fileB] [--json]
                                      diff C1-C7 across banks, live camera vs. JSON, or two JSON files offline
           backup [file]              save C1-C7 as JSON (default backups/slots-<stamp>.json)
-          mcp                        run Model Context Protocol (MCP) stdio server for AI agents
+          mcp [--proposal-only]       run MCP over stdio, optionally expose only read-only tools
+          project <file> --to slot|rawconv|live|recipe [--strict] [--json]
+                                     preview look losses offline (project --help)
+          apply-proposal <proposal.json> (--dry-run | --expect-digest SHA256) [--allow-dr-step-down] [--json]
+                                     verify offline with --dry-run, otherwise apply reviewed USB writes
           write-test [--slot 7] [--recipe look.json]
                                      back up C1–C7, write a test look into C7, read it back
           load <plan.json> [--slot N | --slots 5,6,7] [--protect 1,2] [--dry-run] [--json]
@@ -603,28 +631,36 @@ enum CLI {
         }
     }
 
-    static func restore(_ o: Options) async throws {
+    static func restore(_ o: Options, transport: (any PTPTransport)? = nil) async throws {
         try rejectUnknownFlags(o, allowed: ["--slot", USBQualification.flag])
-        guard let file = o.positional.first else { throw CameraError.invalid("restore needs a backup file") }
-        var backup = try SlotBackup.decode(Data(contentsOf: URL(fileURLWithPath: file)))
-        if let only = o.values["--slot"].flatMap(Int.init) { backup.slots = backup.slots.filter { $0.slot == only } }
-        guard !backup.slots.isEmpty else { throw CameraError.invalid("no matching slots in \(file)") }
-        print("restoring \(backup.slots.map { "C\($0.slot)" }.joined(separator: ", ")) from \(file) (\(backup.model), \(backup.at))")
-        try await withCamera(o) { cam in
-            let info = await cam.deviceInfo
-            let status = try CameraCompatibility.requireUSBWrite(model: info.model, firmware: info.deviceVersion,
-                                                                 qualifying: o.flags.contains(USBQualification.flag))
-            if status == .readOnly {
-                // Recovery after a qualification run only: the backup must name this camera and this firmware.
-                try backup.requireSameCamera(as: SlotBackup(model: info.model, serial: info.serialNumber, firmware: info.deviceVersion, slots: []))
+        let only = try o.values["--slot"].map { raw in
+            guard let slot = Int(raw), (1...7).contains(slot) else {
+                throw CameraError.invalid("Invalid --slot '\(raw)' (expected 1–7). Nothing was written.")
             }
+            return slot
+        }
+        guard o.positional.count == 1, let file = o.positional.first else { throw CameraError.invalid("restore needs one backup file") }
+        let backup = try ProjectInput.backup(file)
+        try SlotBackup.validateTargets(backup.slots.map(\.slot), protected: [])
+        let slots = backup.slots.filter { only == nil || $0.slot == only }
+        guard !slots.isEmpty else { throw CameraError.invalid("no matching slots in \(file)") }
+        for slot in slots where !slot.isComplete(for: backup.model) {
+            throw CameraError.invalid("Incomplete backup for C\(slot.slot). Nothing was written.")
+        }
+        print("restoring \(slots.map { "C\($0.slot)" }.joined(separator: ", ")) from \(file) (\(backup.model), \(backup.at))")
+        try await withCamera(o, transport: transport) { cam in
+            let info = await cam.deviceInfo
+            try CameraCompatibility.requireUSBWrite(model: info.model, firmware: info.deviceVersion,
+                                                    qualifying: o.flags.contains(USBQualification.flag))
+            try backup.requireSameCamera(as: SlotBackup(model: info.model, serial: info.serialNumber, firmware: info.deviceVersion, slots: []))
             // Save current slots before overwriting so even `fuji restore` is reversible (docs/SAFETY.md).
             let t = ContinuousClock.now
             let before = try await cam.backup()
             let beforePath = try save(before, to: "\(o.backupsDir)/slots-before-restore-\(SlotBackup.fileStamp()).json", o)
             print("backed up \(before.slots.count) current slots in \(ms(since: t)) → \(beforePath)")
-            let reports = try await cam.restore(backup.slots)
-            print(reports.allSatisfy(\.isClean) ? "restored cleanly" : "restored with notes (see above)")
+            let reports = try await cam.restore(slots)
+            guard reports.allSatisfy(\.isClean) else { throw CameraError.invalid("Restore incomplete. See above and compare with \(beforePath).") }
+            print("restored cleanly")
         }
     }
 
@@ -885,8 +921,7 @@ enum CLI {
 
     static func save(_ backup: SlotBackup, to file: String?, _ o: Options) throws -> String {
         let path = file ?? "\(o.backupsDir)/slots-\(SlotBackup.fileStamp()).json"
-        try makeParent(path)
-        try backup.jsonData().write(to: URL(fileURLWithPath: path))
+        try savePrivateDurable(backup.jsonData(), to: path)
         return path
     }
 

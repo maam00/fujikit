@@ -246,7 +246,7 @@ public enum LiveProps {
 // MARK: - Capability check from GetDeviceInfo
 
 /// What a camera says it supports, judged against the catalog. Pure: feed it a parsed GetDeviceInfo.
-public struct LiveCapabilities: Sendable, Equatable {
+public struct LiveCapabilities: Codable, Sendable, Equatable {
     public let advertised: Set<UInt16>
     public let operations: Set<UInt16>
 

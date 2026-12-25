@@ -273,12 +273,12 @@ struct Release030Tests {
 
     // MARK: 4. Expanded MCP Server Catalog & Annotations
 
-    @Test("MCPServer v0.3.0 exposes all 14 tools with accurate annotations and inline JSON schemas")
+    @Test("MCPServer v0.4.0 exposes all 17 tools with accurate annotations and inline JSON schemas")
     func mcpCatalogAndAnnotations() {
         let byName = Dictionary(uniqueKeysWithValues: MCPServer.defaultTools.map { ($0.name, $0) })
         let expected: Set<String> = [
             "fuji_info", "fuji_show", "fuji_diff", "fuji_backup", "fuji_settings_probe",
-            "fuji_extract", "fuji_look_counts",
+            "fuji_extract", "fuji_look_counts", "fuji_project", "fuji_propose_load", "fuji_propose_set",
             "fuji_load", "fuji_set", "fuji_restore",
             "fuji_look_live", "fuji_look_restore",
             "fuji_import_wifi", "fuji_rawconv",
@@ -286,7 +286,7 @@ struct Release030Tests {
         #expect(Set(byName.keys) == expected)
 
         // Read-only annotations
-        for name in ["fuji_info", "fuji_show", "fuji_diff", "fuji_settings_probe", "fuji_extract", "fuji_look_counts"] {
+        for name in ["fuji_info", "fuji_show", "fuji_diff", "fuji_settings_probe", "fuji_extract", "fuji_look_counts", "fuji_project", "fuji_propose_load", "fuji_propose_set"] {
             #expect(byName[name]?.readOnly == true, "\(name) should be readOnly")
             #expect(byName[name]?.destructive == false, "\(name) should not be destructive")
         }

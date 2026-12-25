@@ -279,8 +279,8 @@ struct Release031Tests {
 
     // MARK: 5. Version bump
 
-    @Test("MCPServer reports v0.3.1")
-    func versionIs031() {
-        #expect(MCPServer.serverVersion == "0.3.1")
+    @Test("MCPServer reports v0.4.0")
+    func versionIsCurrent() {
+        #expect(MCPServer.serverVersion == "0.4.0")
     }
 }

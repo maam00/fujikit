@@ -5,8 +5,9 @@ import Foundation
 import FujiKit
 
 enum MCPCLI {
-    static func run() async -> Int32 {
-        let server = MCPServer(executor: LiveMCPExecutor())
+    static func run(proposalOnly: Bool) async -> Int32 {
+        let tools = proposalOnly ? MCPServer.proposalOnlyTools : MCPServer.defaultTools
+        let server = MCPServer(tools: tools, executor: LiveMCPExecutor())
         // Line-oriented JSON-RPC 2.0 over stdin/stdout; all diagnostics go to stderr.
         while let line = readLine(strippingNewline: true) {
             if let response = await server.handleLine(line) {
@@ -116,12 +117,9 @@ struct LiveMCPExecutor: MCPToolExecutor {
 
         case "fuji_backup":
             let timeout = Duration.seconds(arguments["timeout_seconds"]?.intValue ?? 15)
-            let outPath = arguments["out_path"]?.stringValue
+            let path = try Self.backupPath(arguments["out_path"])
             let backup = try await fetchBackup(timeout: timeout)
-            let path = outPath ?? "backups/slots-\(SlotBackup.fileStamp()).json"
-            let url = URL(fileURLWithPath: path)
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try backup.jsonData().write(to: url, options: .atomic)
+            try savePrivateDurable(backup.jsonData(), to: path)
             let summary: [String: JSONValue] = [
                 "path": .string(path),
                 "model": .string(backup.model),
@@ -154,6 +152,15 @@ struct LiveMCPExecutor: MCPToolExecutor {
             let kept = try arguments["kept"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }.map { try LookCounts.keptSet(at: $0) }
             let counts = try LookCounts.scan(folder: folder, kept: kept)
             return try MCPToolResult.json(counts)
+
+        case "fuji_project":
+            let input = try arguments.decoded(ProjectArguments.self)
+            return try .json(ProjectInput.compile(path: input.source_path, inline: input.recipe, target: input.target,
+                model: input.model, firmware: input.firmware, existingPath: input.existing_backup_path,
+                slot: input.slot ?? 1, baseDR: input.base_dr ?? 100))
+
+        case "fuji_propose_load", "fuji_propose_set":
+            return try await propose(name, arguments)
 
         case "fuji_load":
             var tempFile: URL?
@@ -198,32 +205,11 @@ struct LiveMCPExecutor: MCPToolExecutor {
             guard let slot = arguments["slot"]?.intValue, (1...7).contains(slot) else {
                 throw CameraError.invalid("fuji_set requires 'slot' (integer 1-7)")
             }
-            var pairs: [String] = []
-            if let changes = arguments["changes"]?.objectValue {
-                for key in changes.keys.sorted() {
-                    let val = changes[key]!
-                    let text: String
-                    switch val {
-                    case .string(let s): text = s
-                    case .int(let i): text = String(i)
-                    case .double(let d): text = d.rounded() == d ? String(Int(d)) : String(d)
-                    case .bool(let b): text = b ? "true" : "false"
-                    default: throw CameraError.invalid("fuji_set change '\(key)' must be a string or number")
-                    }
-                    pairs.append("\(key)=\(text)")
-                }
+            let pairs = try assignments(arguments)
+            guard !pairs.contains(where: { $0.hasPrefix("-") || $0.contains("\0") }) else {
+                throw CameraError.invalid("Expected key=value assignments, without flags.")
             }
-            if let list = arguments["assignments"]?.arrayValue {
-                for item in list {
-                    guard let s = item.stringValue, !s.isEmpty else {
-                        throw CameraError.invalid("fuji_set 'assignments' must contain key=value strings")
-                    }
-                    pairs.append(s)
-                }
-            }
-            guard !pairs.isEmpty else {
-                throw CameraError.invalid("fuji_set requires 'changes' or 'assignments'")
-            }
+            _ = try SlotEdit.parse(pairs)
             var args = ["set", "--slot", String(slot)] + pairs
             if arguments["dry_run"]?.boolValue == true { args.append("--dry-run") }
             if let backupsDir = arguments["backups_dir"]?.stringValue, !backupsDir.isEmpty {
@@ -239,7 +225,10 @@ struct LiveMCPExecutor: MCPToolExecutor {
                 throw CameraError.invalid("fuji_restore requires a 'backup_path' argument")
             }
             var args = ["restore", path]
-            if let slot = arguments["slot"]?.intValue {
+            if let value = arguments["slot"], value != .null {
+                guard case .int(let slot) = value, (1...7).contains(slot) else {
+                    throw CameraError.invalid("fuji_restore slot must be an integer from 1 to 7.")
+                }
                 args.append(contentsOf: ["--slot", String(slot)])
             }
             if let timeout = arguments["timeout_seconds"]?.intValue {
@@ -310,6 +299,109 @@ struct LiveMCPExecutor: MCPToolExecutor {
         default:
             throw CameraError.invalid("Unknown MCP tool: \(name)")
         }
+    }
+
+    static func backupPath(_ value: JSONValue?) throws -> String {
+        guard let value else { return "backups/slots-\(SlotBackup.fileStamp()).json" }
+        guard case .string(let path) = value else { throw CameraError.invalid("Expected a backup filename.") }
+        let name = path.hasPrefix("backups/") ? String(path.dropFirst("backups/".count)) : path
+        guard !name.utf8.contains(47), !name.utf8.contains(0), !name.hasPrefix("."), name.lowercased().hasSuffix(".json") else {
+            throw CameraError.invalid("Choose a new JSON filename inside backups/.")
+        }
+        return "backups/" + name
+    }
+
+    private struct ProjectArguments: Decodable {
+        var source_path: String?
+        var recipe: JSONValue?
+        var target: String
+        var model: String?
+        var firmware: String?
+        var existing_backup_path: String?
+        var slot: Int?
+        var base_dr: Int?
+    }
+
+    private struct ProposalArguments: Decodable {
+        var backup_path: String?
+        var protected_slots: [Int]?
+        var timeout_seconds: Int?
+        var recipes_path: String?
+        var recipes: JSONValue?
+        var slots: [Int]?
+        var slot: Int?
+    }
+
+    private struct Review: Encodable {
+        let proposal: LookProposal.Proposal
+        let summary: String
+    }
+
+    private func assignments(_ arguments: [String: JSONValue]) throws -> [String] {
+        var pairs: [String] = []
+        if let changes = arguments["changes"]?.objectValue {
+            for key in changes.keys.sorted() {
+                let val = changes[key]!
+                let text: String
+                switch val {
+                case .string(let s): text = s
+                case .int(let i): text = String(i)
+                case .double(let d): text = Int(exactly: d).map(String.init) ?? String(d)
+                case .bool(let b): text = b ? "true" : "false"
+                default: throw CameraError.invalid("fuji_set change '\(key)' must be a string or number")
+                }
+                pairs.append("\(key)=\(text)")
+            }
+        }
+        if let list = arguments["assignments"]?.arrayValue {
+            for item in list {
+                guard let s = item.stringValue, !s.isEmpty else {
+                    throw CameraError.invalid("fuji_set 'assignments' must contain key=value strings")
+                }
+                pairs.append(s)
+            }
+        }
+        guard !pairs.isEmpty else {
+            throw CameraError.invalid("fuji_set requires 'changes' or 'assignments'")
+        }
+        return pairs
+    }
+
+    private func propose(_ name: String, _ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let load = name == "fuji_propose_load"
+        let common: Set<String> = ["backup_path", "protected_slots", "timeout_seconds"]
+        let allowed = common.union(load ? ["recipes_path", "recipes", "slots"] : ["slot", "changes", "assignments"])
+        guard Set(arguments.keys).isSubset(of: allowed), !arguments.values.contains(.null) else {
+            throw CameraError.invalid("Unknown or null proposal argument.")
+        }
+        let input = try arguments.decoded(ProposalArguments.self)
+        let protected = Set(input.protected_slots ?? [])
+        guard protected.isSubset(of: Set(1...7)) else { throw CameraError.invalid("Invalid protected slot.") }
+        func snapshot() async throws -> SlotBackup {
+            if let path = input.backup_path { return try ProjectInput.backup(path) }
+            return try await fetchBackup(timeout: .seconds(input.timeout_seconds ?? 15))
+        }
+        let proposal: LookProposal.Proposal
+        if load {
+            let data: Data
+            if let path = input.recipes_path, input.recipes == nil {
+                data = try Data(contentsOf: URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
+            } else if let recipes = input.recipes, input.recipes_path == nil {
+                data = try JSONEncoder().encode(recipes)
+            } else { throw CameraError.invalid("Supply exactly one recipes_path or recipes.") }
+            let recipes = try SlotDiff.parseRecipes(from: data, pathLabel: input.recipes_path ?? "recipes", rejectOverflow: true)
+            let slots = input.slots ?? Array(1...recipes.count)
+            guard slots.count == recipes.count else { throw CameraError.invalid("Provide one target slot per recipe.") }
+            try SlotBackup.validateTargets(slots, protected: protected)
+            let placements = zip(slots, recipes).map { FujiSettingsFile.LookPlacement(slot: $0, recipe: $1) }
+            proposal = try await LookProposal.proposeLoad(placements: placements, protectedSlots: protected, against: snapshot())
+        } else {
+            guard let slot = input.slot else { throw CameraError.invalid("Supply a slot for the proposed edit.") }
+            try SlotBackup.validateTargets([slot], protected: protected)
+            let changes = try SlotEdit.parse(assignments(arguments))
+            proposal = try await LookProposal.proposeSet(slot: slot, changes: changes, against: snapshot(), protectedSlots: protected)
+        }
+        return try .json(Review(proposal: proposal, summary: proposal.review))
     }
 
     private func fetchInfo(timeout: Duration) async throws -> CameraInfoPayload {
@@ -405,6 +497,11 @@ struct LiveMCPExecutor: MCPToolExecutor {
         proc.waitUntilExit()
         let combined = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         return MCPToolResult(text: combined.isEmpty ? "(no output)" : combined, isError: proc.terminationStatus != 0)
+    }
+}
+private extension Dictionary where Key == String, Value == JSONValue {
+    func decoded<T: Decodable>(_ type: T.Type) throws -> T {
+        try JSONDecoder().decode(type, from: JSONEncoder().encode(self))
     }
 }
 #endif

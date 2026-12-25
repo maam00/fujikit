@@ -9,7 +9,7 @@ Back up, diff, and write custom film simulation slots (`C1`-`C7`) over USB, try 
 - **Zero third-party dependencies:** pure Swift 6 (`ImageCaptureCore`, `CoreBluetooth`, `Network`, `Foundation`)
 - **Agent-native out of the box:** built-in stdio MCP server (`fuji mcp`), `--json` output, and an installable [`SKILL.md`](skills/fujikit/SKILL.md) for Claude Code, Codex, Cursor, and Claude Desktop
 - **iOS 18+ & macOS 15+ Swift Package:** zero `.unsafeFlags`, ready for Xcode or SwiftPM by version tag
-- **Hardware-safe by architecture:** read-only PTP opcode allowlist for photo imports, mandatory fresh backups before every write, byte-diff `RestoreGuard`, and strict readback verification
+- **Camera safeguards** include an import-specific PTP allowlist, fresh undo backups for CLI slot changes, USB slot readback, and byte comparisons for guarded Bluetooth slot patches.
 - **Canonical wire spec included:** [FUJIFILM-PROTOCOL.md](docs/FUJIFILM-PROTOCOL.md) documents USB PTP, Bluetooth LE (basic and 1.30+ secure pairing), the `FUJIFILMX-BACKUP` binary format, checksums, and Wi-Fi PTP/IP with strict evidence labels
 
 ---
@@ -116,10 +116,29 @@ Add this to your MCP config (Claude Code, Codex, Claude Desktop, or Cursor):
 ```
 
 Exposed MCP tools (with `readOnlyHint` and `destructiveHint` annotations; `fuji_load`, `fuji_diff`, `fuji_look_live`, and `fuji_rawconv` accept inline recipe JSON as well as file paths):
-- **Read-only:** `fuji_info`, `fuji_show`, `fuji_diff`, `fuji_settings_probe`, `fuji_extract`, `fuji_look_counts`
-- **Read-only on camera, writes locally:** `fuji_backup`, `fuji_rawconv`, `fuji_import_wifi` (moves the Mac's Wi-Fi to the camera's network for the duration)
+- **Read-only:** `fuji_info`, `fuji_show`, `fuji_diff`, `fuji_settings_probe`, `fuji_extract`, `fuji_look_counts`, `fuji_project`
+- **Proposals:** `fuji_propose_load`, `fuji_propose_set` return a review summary and a digest-bound proposal inline. They read slots or an offline backup without saving files or changing slot contents.
+- **Local files** — `fuji_backup` creates a new private JSON file under `backups/`. `fuji_import_wifi` switches the Mac to the camera network for the transfer and copies photos locally.
+- **RAW conversion** — `fuji_rawconv` uploads a RAF, writes the D185 conversion profile and D183 trigger, downloads the result and requests deletion of the transient rendered object. It leaves C1–C7 alone.
 - **Guarded camera writes & undo:** `fuji_load` (supports `slots`, `protected_slots`, `dry_run: true`, mandatory fresh backup), `fuji_set`, `fuji_restore`
 - **Experimental (live C0):** `fuji_look_live`, `fuji_look_restore`
+
+### Offline projection and independent approval
+
+```sh
+fuji project examples/recipes/street-chrome.json --to rawconv --base-dr 100 --json
+fuji project examples/recipes/street-chrome.json --to slot --model X100VI --firmware 1.33 --strict
+```
+
+`project` accepts a JPEG, RAF, recipe pack (first look) or slot backup (`--slot` defaults to 1). Use `--existing backup.json` to see what a slot keeps or resets. RAW projection uses a synthetic DR100 base by default. In Swift, supply a real profile with `LookProjection.Target.rawConv(base:)`. Strict mode exits 2 for unresolved settings. A faithful translation can still be read-only on that firmware.
+
+For an agent that can prepare changes only, use `"args": ["mcp", "--proposal-only"]`. The server exposes nine tools and rejects direct calls to omitted tools. Give `fuji_propose_load` the usual `recipes` or `recipes_path`, `slots` and `protected_slots`, or give `fuji_propose_set` a `slot` and `changes`. Pass `backup_path` to work offline. The trusted host saves the response’s `proposal` object as `plan.json`. Keep the proposing agent separate from shell access and approval.
+
+Review the plan with `fuji apply-proposal plan.json --dry-run`. This checks integrity and expiry offline. Keep the approved SHA-256 independently of the file. The digest detects replacement but cannot authenticate a reviewer.
+
+Live execution requires `fuji apply-proposal plan.json --expect-digest <SHA256>`. The CLI rechecks camera identity, verified firmware and the entire bank, saves a private undo backup under `--backups` (default `backups/`), then checks expiry again. After writing, it compares the whole bank against the authorized changes, including untouched fields and slots. Default proposals expire after ten minutes. DR step-down requires both proposal permission and `--allow-dr-step-down`. If execution stops or reports drift, compare with the backup before retrying.
+
+The [executable safety contract](conformance/README.md#executable-safety-contract) tests simulated failures across USB, import and BLE. Hardware support still requires a qualification record.
 
 ### Option B: Install the Agent Skill
 
@@ -135,7 +154,7 @@ Add `FujiKit` via Swift Package Manager:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/maam00/fujikit.git", from: "0.3.0")
+    .package(url: "https://github.com/maam00/fujikit.git", from: "0.4.0")
 ]
 ```
 
@@ -206,7 +225,7 @@ Every fact in the spec is tagged with its exact evidence level (`VERIFIED-HW`, `
 
 ## Camera Compatibility & Adding Your Body
 
-**Read-only operations** (`info`, `show`, `diff`, `backup`, `settings-probe`, `props --read`) work safely without modifying camera state.
+**Inspection** with `info`, `show`, `diff`, `backup`, `settings-probe` and `props --read` leaves slot contents unchanged. Reading live slots moves the USB edit cursor (D18C).
 
 **Verified slot writes** are strictly allowlisted by exact model + firmware so FujiKit never guesses wire encodings on an untested body:
 
@@ -256,12 +275,12 @@ See **[`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)** and open an **[Add Came
 
 ## Safety Guarantees
 
-Writing to camera settings carries real risk if done carelessly. FujiKit enforces four non-negotiable invariants in code (not just docs). See **[`docs/SAFETY.md`](docs/SAFETY.md)**:
+The safeguards depend on the workflow. See [SAFETY.md](docs/SAFETY.md) for details.
 
-1. **Photos can never be modified or deleted:** All import transports are wrapped in `ReadOnlyPTP`, which throws before transmitting any destructive opcode (`DeleteObject`, `FormatStore`, `SendObject`, etc.).
-2. **Fresh backup before every write:** `load`, `set` and `qualify-usb` always snapshot all seven slots first and refuse to proceed if any slot fails to read.
-3. **Byte-level `RestoreGuard`:** Any settings-file restore verifies that *only* the chosen slot bytes and 16-bit checksum changed relative to a fresh backup from the same serial number.
-4. **Strict readback verification:** A `0x2001 OK` response from the camera is never trusted alone. Every written property is read back and verified (accounting for documented hardware quirks like Grain Off returning `6`/`7`).
+1. **Photo import** uses `ReadOnlyPTP` to block destructive operations before transmission. It permits specific transfer session switches. RAW conversion uses a separate protocol with the temporary object cleanup described above.
+2. **USB slot changes** via CLI `load`, `set`, `restore` and `apply-proposal` save a fresh slot bank before overwriting slot contents. `restore` requires a matching model, serial and firmware. These backups cover readable slot properties. They do not capture all camera settings. Low-level SDK callers must arrange their own persistence.
+3. **Bluetooth slot patches** use `RestoreGuard` to restrict byte differences to selected slot records and the 16-bit checksum. Whole-camera settings replacement has a separate workflow and can overwrite unrelated settings.
+4. **USB verification** compares accepted slot writes with readback, including the documented Grain Off equivalents 1, 6 and 7. Proposal execution adds a full-bank comparison. A failed or interrupted write can leave partial changes.
 
 ---
 

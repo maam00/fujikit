@@ -39,6 +39,19 @@ public struct SlotSnapshot: Codable, Equatable, Hashable, Sendable {
         }
     }
 
+    /// Structural checks shared by offline proposals and the CLI restore preflight.
+    /// Empty camera names are valid. A PTP string's one-byte length includes the terminator.
+    package func isComplete(for model: String) -> Bool {
+        guard !name.utf8.contains(0), name.utf16.count < 255,
+              FujiCamera.slotName(RawProp(id: FujiProp.name, bytes: PTPPack.string(name))) == name else { return false }
+        let raw = rawProps
+        let ids = Set(raw.map(\.id))
+        guard !raw.isEmpty, ids.count == props.count,
+              raw.allSatisfy({ FujiProp.slotBlock.contains($0.id) && $0.bytes.count == 2 }) else { return false }
+        let required = SlotEncoder.writes(for: PresetValues(props: raw), base: raw, model: model)
+        return required.allSatisfy { ids.contains($0.propID) }
+    }
+
     /// What the slot holds, decoded (FilmKit `translatePresetToUI`).
     public var values: PresetValues { PresetValues(props: rawProps) }
 
