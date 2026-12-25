@@ -50,7 +50,7 @@ enum CLI {
             var it = args.makeIterator()
             var first = true
             let valued: Set<String> = [
-                "--slot", "--seconds", "--name", "--timeout", "--backups", "--recipe", "--catalog", "--profile", "--only", "--out",
+                "--slot", "--slots", "--protect", "--seconds", "--name", "--timeout", "--backups", "--recipe", "--catalog", "--profile", "--only", "--out",
                 "--record", "--backup", "--kept", "--settings", "--round",
             ]
             while let a = it.next() {
@@ -102,6 +102,7 @@ enum CLI {
             switch o.command {
             case "info": try await info(o)
             case "show", "backup": try await showOrBackup(o)
+            case "extract": try extract(o)
             case "diff": return try await diff(o)
             case "mcp": return await MCPCLI.run()
             case "write-test": try await writeTest(o)
@@ -115,6 +116,7 @@ enum CLI {
             case "check": return try await check(o) ? 0 : 3
             case "map-codes": try await MapCodesCLI.run(args)                                   // MapCodesCommands.swift
             case "ble-scan": try await bleScan(o)
+            case "ble-check": try await bleCheck(o)
             case "ble-backup": try await bleBackup(o)
             case "ble-restore": try await bleRestore(o)
             case _ where ImportCLI.commands.contains(o.command): try await ImportCLI.run(args)   // ImportCommands.swift
@@ -145,14 +147,20 @@ enum CLI {
         fuji <command> [options]
           --version, -V              print the fuji version
           info [--json]              model, firmware, USB mode, slot editing yes/no
-          show [--json]              print C1-C7, each with the image quality it stores (says so when slots differ)
+          show [backup.json] [--recipes] [--json]
+                                     print C1-C7 (live or from a backup JSON), or export clean Recipe[] JSON with --recipes
+          extract <photo.jpg|raf> [--name "X"] [--json | --recipe]
+                                     OFFLINE, read-only: extract a Fujifilm Recipe from a SOOC JPEG or .RAF MakerNote
           diff [fileA] [fileB] [--json]
                                      diff C1-C7 across banks, live camera vs. JSON, or two JSON files offline
           backup [file]              save C1-C7 as JSON (default backups/slots-<stamp>.json)
           mcp                        run Model Context Protocol (MCP) stdio server for AI agents
           write-test [--slot 7] [--recipe look.json]
                                      back up C1–C7, write a test look into C7, read it back
-          load <plan.json>           back up C1–C7, then write the plan's looks into C1… in one session
+          load <plan.json> [--slot N | --slots 5,6,7] [--protect 1,2] [--dry-run] [--json]
+                                     back up C1–C7, then write looks into C1…CN (or the chosen slots) in one session
+          ble-check [--pair] [--name "FujiKit"] [--rehearse] [--json]
+                                     read-only Bluetooth GATT fingerprint and backup check (for compatibility reports)
           set --slot N key=value [key=value …] [--dry-run] [--rehearse]
                                      back up C1–C7, change only these settings of C<N> (recipe keys, e.g.
                                      white_balance=Auto), read back, print before → after and the undo (set --help)
@@ -318,12 +326,25 @@ enum CLI {
     }
 
     static func showOrBackup(_ o: Options) async throws {
-        let asJSON = o.flags.contains("--json") && o.command == "show"
-        let backup = try await withCamera(o, quiet: asJSON) { cam -> SlotBackup in
-            let t = ContinuousClock.now
-            let b = try await cam.backup()
-            if !asJSON { print("read 7 slots in \(ms(since: t))") }
-            return b
+        let isShow = o.command == "show"
+        let asRecipes = isShow && o.flags.contains("--recipes")
+        let asJSON = isShow && o.flags.contains("--json")
+        let quiet = asJSON || asRecipes
+        let backup: SlotBackup
+        if isShow, let file = o.positional.first {
+            let url = URL(fileURLWithPath: (file as NSString).expandingTildeInPath)
+            backup = try SlotBackup.decode(Data(contentsOf: url))
+        } else {
+            backup = try await withCamera(o, quiet: quiet) { cam -> SlotBackup in
+                let t = ContinuousClock.now
+                let b = try await cam.backup()
+                if !quiet { print("read \(b.slots.count) slots in \(ms(since: t))") }
+                return b
+            }
+        }
+        if asRecipes {
+            printJSON(backup.slots.compactMap(\.recipe))
+            return
         }
         if asJSON {
             printJSON(CameraShowPayload(backup))
@@ -336,6 +357,49 @@ enum CLI {
             let path = try save(backup, to: o.positional.first, o)
             print("saved \(path)")
         }
+    }
+
+    /// Offline, read-only: extract a Fujifilm Recipe from a SOOC JPEG or .RAF file's EXIF MakerNote.
+    static func extract(_ o: Options) throws {
+        guard let file = o.positional.first else {
+            throw CameraError.invalid("extract needs a Fujifilm JPEG or .RAF file")
+        }
+        let url = URL(fileURLWithPath: (file as NSString).expandingTildeInPath)
+        let extracted = try ExifReader.extractRecipe(from: url, name: o.values["--name"])
+        if o.flags.contains("--json") {
+            printJSON(extracted)
+            return
+        }
+        if o.flags.contains("--recipe") {
+            guard let recipe = extracted.recipe else {
+                throw CameraError.invalid("Could not build a Recipe from \(url.lastPathComponent): " + extracted.warnings.joined(separator: "; "))
+            }
+            for w in extracted.warnings {
+                if let d = "warning: \(w)\n".data(using: .utf8) { FileHandle.standardError.write(d) }
+            }
+            for u in extracted.unmappedTags {
+                if let d = "unmapped: \(u)\n".data(using: .utf8) { FileHandle.standardError.write(d) }
+            }
+            printJSON(recipe)
+            return
+        }
+        let meta = [extracted.cameraModel, extracted.captured].compactMap { $0 }.joined(separator: " · ")
+        if !meta.isEmpty { print("\(url.lastPathComponent) (\(meta))") }
+        if let r = extracted.recipe {
+            let wb = r.whiteBalance == .kelvin ? "Kelvin \(r.kelvin)K" : r.whiteBalance.rawValue
+            print("  \"\(r.slotName)\" — \(r.filmSim.rawValue), \(r.dynamicRange.rawValue), WB \(wb) R\(r.wbShiftR) B\(r.wbShiftB)")
+            print("  Grain \(r.grain.rawValue) · CC \(r.colorChrome.rawValue) · CC Blue \(r.colorChromeFxBlue.rawValue) · H\(r.highlight) S\(r.shadow) C\(r.color) Sh\(r.sharpness) NR\(r.noiseReduction) Cl\(r.clarity)")
+        } else {
+            print("  No complete Recipe could be extracted.")
+        }
+        if let wc = extracted.monoWarmCool, let mg = extracted.monoMagentaGreen, wc != 0 || mg != 0 {
+            print("  Mono tint: WC \(wc), MG \(mg)")
+        }
+        if let drp = extracted.dRangePriority {
+            print("  D-Range Priority: \(drp)")
+        }
+        for w in extracted.warnings { print("  warning: \(w)") }
+        for u in extracted.unmappedTags { print("  unmapped tag: \(u)") }
     }
 
     /// Diff C1-C7 across banks on camera, compare live camera vs. a JSON file, or diff two JSON files offline.
@@ -414,40 +478,128 @@ enum CLI {
         }
     }
 
-    /// Write a whole day plan (a single recipe, bare array, {"looks":[…]}, or {"plan":{"looks":[…]}}) into C1…CN.
+    private static func parseSlotList(_ raw: String, flag: String) throws -> [Int] {
+        let parts = raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard !parts.isEmpty else { throw CameraError.invalid("\(flag) needs one or more slot numbers (1–7)") }
+        var out: [Int] = []
+        for p in parts {
+            guard let n = Int(p), (1...7).contains(n) else {
+                throw CameraError.invalid("\(flag): \"\(p)\" is not a valid slot (1–7)")
+            }
+            out.append(n)
+        }
+        return out
+    }
+
+    private struct LoadJSONPayload: Codable {
+        struct SlotOutcome: Codable {
+            let slot: Int
+            let name: String
+            let filmSim: String
+            let clean: Bool?
+            let notes: [String]?
+
+            enum CodingKeys: String, CodingKey {
+                case slot, name, clean, notes
+                case filmSim = "film_sim"
+            }
+        }
+        let dryRun: Bool
+        let backupPath: String?
+        let model: String?
+        let protectedSlots: [Int]
+        let slots: [SlotOutcome]
+
+        enum CodingKeys: String, CodingKey {
+            case model, slots
+            case dryRun = "dry_run"
+            case backupPath = "backup_path"
+            case protectedSlots = "protected_slots"
+        }
+    }
+
+    /// Write a whole day plan (a single recipe, bare array, {"looks":[…]}, or {"plan":{"looks":[…]}}) into C1…CN
+    /// or specific target slots (`--slot` / `--slots`) while refusing to overwrite `--protect` slots.
     static func load(_ o: Options) async throws {
-        try rejectUnknownFlags(o, allowed: ["--dry-run"])
+        try rejectUnknownFlags(o, allowed: ["--dry-run", "--slot", "--slots", "--protect", "--json"])
         guard let file = o.positional.first else { throw CameraError.invalid("load needs a plan .json") }
         let parsed = try SlotDiff.parseRecipes(from: Data(contentsOf: URL(fileURLWithPath: file)), pathLabel: file)
         guard !parsed.isEmpty else { throw CameraError.invalid("plan has no looks") }
         guard parsed.count <= 7 else { throw CameraError.invalid("plan has \(parsed.count) looks; at most 7 custom slots exist. Nothing was written.") }
         let looks = parsed
         for look in looks { try look.validate() }
-        for (i, l) in looks.enumerated() {
-            print("C\(i + 1) \"\(l.slotName)\" — \(l.filmSim.rawValue), \(l.dynamicRange.rawValue), WB \(l.whiteBalance.rawValue) R\(l.wbShiftR) B\(l.wbShiftB), H\(l.highlight) S\(l.shadow) C\(l.color)")
+
+        let targetSlots: [Int]
+        if let raw = o.values["--slots"] ?? o.values["--slot"] {
+            targetSlots = try parseSlotList(raw, flag: o.values["--slots"] != nil ? "--slots" : "--slot")
+            guard targetSlots.count == looks.count else {
+                throw CameraError.invalid("got \(targetSlots.count) target slot(s) for \(looks.count) recipe(s); counts must match. Nothing was written.")
+            }
+        } else {
+            targetSlots = Array(1...looks.count)
         }
+        let protectedSlots: Set<Int>
+        if let rawProtect = o.values["--protect"] {
+            protectedSlots = Set(try parseSlotList(rawProtect, flag: "--protect"))
+        } else {
+            protectedSlots = []
+        }
+        try SlotBackup.validateTargets(targetSlots, protected: protectedSlots)
+        let placements = zip(targetSlots, looks).map { (slot: $0, look: $1) }
+        let asJSON = o.flags.contains("--json")
+
         if o.flags.contains("--dry-run") {
-            print("dry run: would back up C1–C7, then write C1–C\(looks.count). No camera contacted.")
+            if asJSON {
+                printJSON(LoadJSONPayload(
+                    dryRun: true, backupPath: nil, model: nil, protectedSlots: protectedSlots.sorted(),
+                    slots: placements.map { .init(slot: $0.slot, name: $0.look.slotName, filmSim: $0.look.filmSim.rawValue, clean: nil, notes: nil) }
+                ))
+            } else {
+                for p in placements {
+                    print("C\(p.slot) \"\(p.look.slotName)\" — \(p.look.filmSim.rawValue), \(p.look.dynamicRange.rawValue), WB \(p.look.whiteBalance.rawValue) R\(p.look.wbShiftR) B\(p.look.wbShiftB), H\(p.look.highlight) S\(p.look.shadow) C\(p.look.color)")
+                }
+                let list = targetSlots.map { "C\($0)" }.joined(separator: ", ")
+                print("dry run: would back up all slots, then write \(list). No camera contacted.")
+            }
             return
         }
-        try await withCamera(o) { cam in
+        if !asJSON {
+            for p in placements {
+                print("C\(p.slot) \"\(p.look.slotName)\" — \(p.look.filmSim.rawValue), \(p.look.dynamicRange.rawValue), WB \(p.look.whiteBalance.rawValue) R\(p.look.wbShiftR) B\(p.look.wbShiftB), H\(p.look.highlight) S\(p.look.shadow) C\(p.look.color)")
+            }
+        }
+        try await withCamera(o, quiet: asJSON) { cam in
             try await requireVerifiedWrites(cam)
             let model = await cam.model
-            for look in looks { try CameraCompatibility.requireRecipe(look, model: model) }
+            for look in looks { try look.validate(for: model) }
             let t = ContinuousClock.now
             let backup = try await cam.backup()
+            for p in placements where backup.slots.first(where: { $0.slot == p.slot }) == nil {
+                throw CameraError.invalid("\(model) does not have slot C\(p.slot) (read \(backup.slots.count) slots). Nothing was written.")
+            }
             let path = try save(backup, to: nil, o)
-            print("backed up C1–C7 in \(ms(since: t)) → \(path)")
+            if !asJSON { print("backed up \(backup.slots.count) slots in \(ms(since: t)) → \(path)") }
             let tw = ContinuousClock.now
             var clean = 0
-            for (i, look) in looks.enumerated() {
-                let slot = i + 1
-                let report = try await cam.writeSlot(slot, recipe: look, base: backup.slots[i].rawProps)
+            var outcomes: [LoadJSONPayload.SlotOutcome] = []
+            for p in placements {
+                let baseProps = backup.slots.first(where: { $0.slot == p.slot })?.rawProps
+                let report = try await cam.writeSlot(p.slot, recipe: p.look, base: baseProps)
                 if report.isClean { clean += 1 }
-                print("C\(slot) \(report.isClean ? "OK" : "NOTES: " + (report.rejected + report.mismatched).joined(separator: "; "))")
+                let notes = report.rejected + report.mismatched
+                outcomes.append(.init(slot: p.slot, name: p.look.slotName, filmSim: p.look.filmSim.rawValue,
+                                      clean: report.isClean, notes: notes.isEmpty ? nil : notes))
+                if !asJSON {
+                    print("C\(p.slot) \(report.isClean ? "OK" : "NOTES: " + notes.joined(separator: "; "))")
+                }
             }
-            print("wrote \(looks.count) slots in \(ms(since: tw)) · \(clean)/\(looks.count) clean")
-            print("\nUnplug, press Q, turn through C1–C\(looks.count). Undo everything: fuji restore \(path)")
+            if asJSON {
+                printJSON(LoadJSONPayload(dryRun: false, backupPath: path, model: model, protectedSlots: protectedSlots.sorted(), slots: outcomes))
+            } else {
+                let list = targetSlots.map { "C\($0)" }.joined(separator: ", ")
+                print("wrote \(placements.count) slot(s) in \(ms(since: tw)) · \(clean)/\(placements.count) clean")
+                print("\nUnplug, press Q, turn through \(list). Undo everything: fuji restore \(path)")
+            }
         }
     }
 
@@ -565,6 +717,59 @@ enum CLI {
         }
         for s in found {
             print("\(s.name)  rssi \(s.rssi) dBm  \(s.advert.kind.rawValue)  tag \(s.advert.tag)\(s.advert.token.map { "  token \($0.hexString)" } ?? "")  id \(s.id)")
+        }
+    }
+
+    static func bleCheck(_ o: Options) async throws {
+        let asJSON = o.flags.contains("--json")
+        let rehearse = o.flags.contains("--rehearse")
+        let pairing = o.flags.contains("--pair")
+        let camera: any FujiBLECamera
+        if rehearse {
+            camera = FakeFujiBLECamera()
+        } else {
+            camera = FujiBluetoothLink(clientName: o.values["--name"] ?? "FujiKit", log: { msg in
+                if !asJSON { print("  · \(msg)") }
+            })
+        }
+        if !asJSON {
+            if rehearse {
+                print("REHEARSAL: running read-only Camera Check against a simulated BLE body")
+            } else if pairing {
+                print("On camera: CONNECTION SETTING › Bluetooth SETTINGS › PAIRING REGISTRATION")
+            }
+        }
+        let report = try await CameraCheck.run(
+            on: camera,
+            pairing: pairing || rehearse,
+            timing: rehearse ? .immediate : .real,
+            onStep: { step in
+                guard !asJSON else { return }
+                switch step {
+                case .connecting: print("connecting over Bluetooth…")
+                case .identity: print("reading model & firmware…")
+                case .fingerprint: print("fingerprinting GATT table…")
+                case .backingUp(let bytes) where bytes == 0: print("downloading read-only settings backup…")
+                case .parsing: print("checking header & checksum…")
+                default: break
+                }
+            }
+        )
+        if asJSON {
+            printJSON(report)
+            return
+        }
+        print("model \(report.model ?? "?") · firmware \(report.firmware ?? "?") · BLE profile \(report.profile.rawValue)")
+        print("GATT: \(report.characteristicCount) characteristics · fingerprint \(report.fingerprint.prefix(16))… · backup=\(report.hasBackup) restore=\(report.hasRestore) file=\(report.hasFileService)")
+        if let size = report.fileSize {
+            print("backup: \(size) bytes · checksum \(report.transferChecksumOK == true ? "OK" : "BAD") · magicOK=\(report.magicOK) · modelOK=\(report.modelOK)")
+        }
+        if let problem = report.backupProblem { print("backup note: \(problem)") }
+        if let problem = report.layoutProblem { print("layout note: \(problem)") }
+        if let c1 = report.c1Sentence { print(c1) }
+        print(report.readinessText)
+        if !report.blockedWrites.isEmpty {
+            print("blocked writes: \(report.blockedWrites.joined(separator: ", "))")
         }
     }
 

@@ -400,7 +400,7 @@ extension LookCounts {
             var times = Set<String>()
             let ext = file.pathExtension.lowercased()
             if rawExtensions.contains(ext) || jpegExtensions.contains(ext),
-               let exif = head(file).flatMap(ExifReader.read), exif.isFujifilm, let t = exif.captured {
+               let exif = ExifReader.read(url: file), exif.isFujifilm, let t = exif.captured {
                 times.insert(t.iso)
             }
             names[stem, default: []].formUnion(times)
@@ -413,7 +413,7 @@ extension LookCounts {
         let folder = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         let (files, heif) = try cameraFiles(under: folder)
         let readings = files.map { url in
-            FileReading(name: url.lastPathComponent, directory: url.deletingLastPathComponent().path, exif: head(url).flatMap(ExifReader.read))
+            FileReading(name: url.lastPathComponent, directory: url.deletingLastPathComponent().path, exif: ExifReader.read(url: url))
         }
         let grouped = frames(from: readings)
         return count(folder: path, frames: grouped.frames, filesRead: files.count, notFujifilm: grouped.notFujifilm,

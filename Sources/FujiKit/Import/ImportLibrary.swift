@@ -165,6 +165,45 @@ public actor ImportLibrary {
         return (dest, e)
     }
 
+    /// Remove a single entry from `day`'s manifest (e.g. after deleting an imported file so it can be re-imported).
+    /// Returns true if a matching entry was removed.
+    @discardableResult
+    public func removeEntry(file: String, day: String) throws -> Bool {
+        var m = try manifest(for: day)
+        let before = m.files.count
+        m.files.removeAll { $0.file.caseInsensitiveCompare(file) == .orderedSame }
+        guard m.files.count != before else { return false }
+        try write(m)
+        return true
+    }
+
+    /// Prune entries from `day`'s manifest whose files are no longer on disk. Returns the number of entries removed.
+    @discardableResult
+    public func reconcile(day: String) throws -> Int {
+        let url = manifestURL(for: day)
+        guard fm.fileExists(atPath: url.path) else { return 0 }
+        var m = try manifest(for: day)
+        let dir = folder(for: day)
+        let before = m.files.count
+        m.files.removeAll { !fm.fileExists(atPath: dir.appendingPathComponent($0.file).path) }
+        let removed = before - m.files.count
+        if removed > 0 { try write(m) }
+        return removed
+    }
+
+    /// Reconcile every day folder under `root` that has a `manifest.json`. Returns total entries removed.
+    @discardableResult
+    public func reconcileAll() throws -> Int {
+        guard fm.fileExists(atPath: root.path) else { return 0 }
+        let entries = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])
+        var total = 0
+        for dir in entries {
+            guard (try? dir.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { continue }
+            total += try reconcile(day: dir.lastPathComponent)
+        }
+        return total
+    }
+
     // MARK: Helpers
 
     private func entry(file: String, item: ImportItem, size: Int, route: ImportRoute, captured: CaptureTime?) -> ImportManifest.Entry {

@@ -93,6 +93,10 @@ public protocol CameraLinking: AnyObject, Sendable {
     var currentState: CameraLinkState { get }
     /// Find the camera and open a session. Throws `CameraError`.
     func connect() async throws
+    /// Device info read on connect, or nil when disconnected.
+    var deviceInfo: PTPDeviceInfo? { get async }
+    /// Read all custom slots currently on the camera as a `SlotBackup`. Connects first if needed.
+    func readSlots() async throws -> SlotBackup
     /// Write looks into C1…C`looks.count` (max 7), in order. Connects first if needed.
     @discardableResult func load(looks: [Recipe]) async throws -> LoadReport
     /// Same as `load(looks:)`, plus `onSlot` right after each slot's write + read-back completes (in slot order, before
@@ -118,6 +122,10 @@ public protocol CameraLinking: AnyObject, Sendable {
 }
 
 extension CameraLinking {
+    public var deviceInfo: PTPDeviceInfo? { get async { nil } }
+    public func readSlots() async throws -> SlotBackup {
+        throw CameraError.invalid("This camera link does not support reading slots.")
+    }
     public func load(placements: [FujiSettingsFile.LookPlacement], protectedSlots: Set<Int> = [],
                      onBackup: @Sendable (SlotBackup) throws -> Void, onSlot: @Sendable (SlotReport) -> Void = { _ in }) async throws -> LoadReport {
         throw CameraError.invalid("This camera link does not support backed-up, targeted slot writes.")
@@ -186,6 +194,15 @@ public actor CameraLink: CameraLinking {
 
     public nonisolated var state: AsyncStream<CameraLinkState> { broadcaster.stream() }
     public nonisolated var currentState: CameraLinkState { broadcaster.current }
+
+    public var deviceInfo: PTPDeviceInfo? {
+        get async { connected ? await camera.deviceInfo : nil }
+    }
+
+    public func readSlots() async throws -> SlotBackup {
+        if !connected { try await connect() }
+        return try await camera.backup()
+    }
 
     /// Direct access for advanced use (backups, settings file, restore).
     public nonisolated var fujiCamera: FujiCamera { camera }

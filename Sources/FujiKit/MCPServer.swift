@@ -121,7 +121,7 @@ public protocol MCPToolExecutor: Sendable {
 /// Pure Swift JSON-RPC 2.0 MCP server handling initialize, ping, tools/list, and tools/call.
 public struct MCPServer: Sendable {
     public static let serverName = "fujikit"
-    public static let serverVersion = "0.2.8"
+    public static let serverVersion = "0.3.0"
     public static let supportedProtocolVersions: Set<String> = ["2024-11-05", "2025-03-26", "2025-06-18"]
     public static let defaultProtocolVersion = "2024-11-05"
 
@@ -159,21 +159,23 @@ public struct MCPServer: Sendable {
         ),
         MCPToolDefinition(
             name: "fuji_diff",
-            description: "Read-only: diff C1-C7 slots against each other to spot setting drift, compare live camera slots against a backup/recipe JSON file, or diff two JSON files offline.",
+            description: "Read-only: diff C1-C7 slots against each other to spot setting drift, compare live camera slots against a backup/recipe JSON file or inline recipes, or diff two JSON files offline.",
             readOnly: true,
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
                     "file_a": .object(["type": .string("string"), "description": .string("Optional backup or recipe JSON file. If provided alone, compares live camera against file_a. If file_b is also set, diffs file_a vs. file_b offline.")]),
                     "file_b": .object(["type": .string("string"), "description": .string("Optional second backup or recipe JSON file for offline diff against file_a.")]),
+                    "recipes": .object(["description": .string("Optional inline recipe object or array of 1-7 recipes to diff against the live camera (or against file_a offline) without writing a temp file.")]),
                     "timeout_seconds": .object(["type": .string("integer"), "description": .string("Seconds to wait for USB camera when reading live slots (default 15).")]),
                 ]),
             ])
         ),
         MCPToolDefinition(
             name: "fuji_backup",
-            description: "Read-only: save a full timestamped JSON backup of custom slots C1-C7 from the connected Fujifilm camera.",
-            readOnly: true,
+            description: "Read slots from the connected Fujifilm camera and save a full timestamped JSON backup of custom slots C1-C7 to disk (camera is read-only; writes backup file locally).",
+            readOnly: false,
+            destructive: false,
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -196,15 +198,43 @@ public struct MCPServer: Sendable {
             ])
         ),
         MCPToolDefinition(
-            name: "fuji_load",
-            description: "Write 1-7 recipes into custom slots C1-CN over USB. Always backs up all 7 slots first, enforces the verified-firmware allowlist, and verifies every written property on readback. Use dry_run=true to preview without touching the camera.",
-            readOnly: false,
-            destructive: false,
+            name: "fuji_extract",
+            description: "Offline, read-only: extract a Fujifilm Recipe JSON (with honest caveats for DR Auto, D-Range Priority, mono tint, or missing tags) from an unedited SOOC JPEG or .RAF file's EXIF MakerNote.",
+            readOnly: true,
             inputSchema: .object([
                 "type": .string("object"),
-                "required": .array([.string("recipes_path")]),
+                "required": .array([.string("path")]),
                 "properties": .object([
-                    "recipes_path": .object(["type": .string("string"), "description": .string("Path to a JSON file containing an array of recipes or a plan object with looks.")]),
+                    "path": .object(["type": .string("string"), "description": .string("Path to an unedited Fujifilm JPEG or .RAF file.")]),
+                    "name": .object(["type": .string("string"), "description": .string("Optional recipe name (defaults to the file's stem).")]),
+                ]),
+            ])
+        ),
+        MCPToolDefinition(
+            name: "fuji_look_counts",
+            description: "Offline, read-only: count how many frames in a photo folder were shot with each Fujifilm film simulation (overall and per shooting day), and optionally how many were kept.",
+            readOnly: true,
+            inputSchema: .object([
+                "type": .string("object"),
+                "required": .array([.string("folder")]),
+                "properties": .object([
+                    "folder": .object(["type": .string("string"), "description": .string("Path to a folder of Fujifilm JPEG and/or .RAF files.")]),
+                    "kept": .object(["type": .string("string"), "description": .string("Optional folder of kept files or path to a text/JSON list of kept file names.")]),
+                ]),
+            ])
+        ),
+        MCPToolDefinition(
+            name: "fuji_load",
+            description: "Write 1-7 recipes into custom slots over USB (defaults to C1-CN, or target specific slots with `slots` while guarding others with `protected_slots`). Accepts either `recipes_path` or inline `recipes` JSON. Always backs up all slots first, enforces the verified-firmware allowlist, and verifies every written property on readback. Undo with `fuji_restore`. Use dry_run=true first.",
+            readOnly: false,
+            destructive: true,
+            inputSchema: .object([
+                "type": .string("object"),
+                "properties": .object([
+                    "recipes_path": .object(["type": .string("string"), "description": .string("Path to a JSON file containing a single recipe, an array of 1-7 recipes, or a plan object with looks.")]),
+                    "recipes": .object(["description": .string("Inline recipe object, array of 1-7 recipe objects, or plan object (use instead of recipes_path when no filesystem access is available).")]),
+                    "slots": .object(["type": .string("array"), "items": .object(["type": .string("integer")]), "description": .string("Optional 1-based target slot numbers matching the recipes count (e.g. [7] to write only C7, or [5, 6]).")]),
+                    "protected_slots": .object(["type": .string("array"), "items": .object(["type": .string("integer")]), "description": .string("Optional 1-based slot numbers that must never be overwritten (e.g. [1, 2]).")]),
                     "dry_run": .object(["type": .string("boolean"), "description": .string("If true, validate recipes and preview slot assignments without contacting the camera.")]),
                     "backups_dir": .object(["type": .string("string"), "description": .string("Directory for the mandatory pre-write backup (default ./backups).")]),
                     "timeout_seconds": .object(["type": .string("integer"), "description": .string("Seconds to wait for USB camera (default 15).")]),
@@ -212,17 +242,64 @@ public struct MCPServer: Sendable {
             ])
         ),
         MCPToolDefinition(
-            name: "fuji_look_live",
-            description: "EXPERIMENTAL: apply one recipe JSON to the camera's current shooting state using the live property codes, not the C1-C7 slot codes. On the X100VI only the film simulation write has been run on real hardware, and whether the camera folds live changes into the selected C slot is unknown. Saves a snapshot of the live state before writing; undo by running `fuji look-restore <snapshot>` in a terminal. Use dry_run=true first.",
+            name: "fuji_set",
+            description: "Change one or a few settings of a single custom slot (C1-C7) over USB while leaving the rest of that slot intact. Always backs up all slots first, enforces the verified-firmware allowlist, and verifies readback. Undo with `fuji_restore`. Use dry_run=true to validate keys and values offline.",
             readOnly: false,
-            destructive: false,
+            destructive: true,
             inputSchema: .object([
                 "type": .string("object"),
-                "required": .array([.string("recipe_path")]),
+                "required": .array([.string("slot")]),
                 "properties": .object([
-                    "recipe_path": .object(["type": .string("string"), "description": .string("Path to a recipe JSON file.")]),
-                    "snapshot_path": .object(["type": .string("string"), "description": .string("Optional path to save the pre-change live state (default backups/live-before-<timestamp>.json). Undo with `fuji look-restore <path>`.")]),
+                    "slot": .object(["type": .string("integer"), "description": .string("Target custom slot number (1-7).")]),
+                    "changes": .object(["type": .string("object"), "description": .string("Map of recipe keys to values, e.g. {\"white_balance\": \"Auto\", \"wb_shift_r\": 2}.")]),
+                    "assignments": .object(["type": .string("array"), "items": .object(["type": .string("string")]), "description": .string("Alternative list of key=value strings, e.g. [\"white_balance=Auto\", \"wb_shift_r=2\"].")]),
+                    "dry_run": .object(["type": .string("boolean"), "description": .string("Validate keys and values without contacting the camera.")]),
+                    "backups_dir": .object(["type": .string("string"), "description": .string("Directory for the mandatory pre-write backup (default ./backups).")]),
+                    "timeout_seconds": .object(["type": .string("integer"), "description": .string("Seconds to wait for USB camera (default 15).")]),
+                ]),
+            ])
+        ),
+        MCPToolDefinition(
+            name: "fuji_restore",
+            description: "Restore custom slots (all slots in the backup, or one slot) over USB from a slot backup JSON previously saved by `fuji_backup`, `fuji_load`, or `fuji_set`.",
+            readOnly: false,
+            destructive: true,
+            inputSchema: .object([
+                "type": .string("object"),
+                "required": .array([.string("backup_path")]),
+                "properties": .object([
+                    "backup_path": .object(["type": .string("string"), "description": .string("Path to the slot backup JSON file.")]),
+                    "slot": .object(["type": .string("integer"), "description": .string("Optional single slot number (1-7) to restore instead of all slots in the backup.")]),
+                    "timeout_seconds": .object(["type": .string("integer"), "description": .string("Seconds to wait for USB camera (default 15).")]),
+                ]),
+            ])
+        ),
+        MCPToolDefinition(
+            name: "fuji_look_live",
+            description: "EXPERIMENTAL: apply one recipe JSON (via `recipe_path` or inline `recipe`) to the camera's current shooting state using live property codes, not C1-C7 slot codes. On the X100VI only the film simulation write has been run on real hardware, and whether the camera folds live changes into the selected C slot is unknown. Saves a snapshot before writing; undo with `fuji_look_restore`. Use dry_run=true first.",
+            readOnly: false,
+            destructive: true,
+            inputSchema: .object([
+                "type": .string("object"),
+                "properties": .object([
+                    "recipe_path": .object(["type": .string("string"), "description": .string("Path to a single-recipe JSON file.")]),
+                    "recipe": .object(["type": .string("object"), "description": .string("Inline recipe JSON object (use instead of recipe_path when no filesystem access is available).")]),
+                    "snapshot_path": .object(["type": .string("string"), "description": .string("Optional path to save the pre-change live state (default backups/live-before-<timestamp>.json). Undo with `fuji_look_restore`.")]),
                     "dry_run": .object(["type": .string("boolean"), "description": .string("Preview live writes without sending to camera.")]),
+                ]),
+            ])
+        ),
+        MCPToolDefinition(
+            name: "fuji_look_restore",
+            description: "Restore the camera's live shooting state (C0) from a snapshot JSON saved by `fuji_look_live`.",
+            readOnly: false,
+            destructive: true,
+            inputSchema: .object([
+                "type": .string("object"),
+                "required": .array([.string("snapshot_path")]),
+                "properties": .object([
+                    "snapshot_path": .object(["type": .string("string"), "description": .string("Path to the live snapshot JSON file saved by `fuji_look_live`.")]),
+                    "dry_run": .object(["type": .string("boolean"), "description": .string("Preview restore writes without contacting the camera.")]),
                 ]),
             ])
         ),
@@ -230,18 +307,19 @@ public struct MCPServer: Sendable {
             name: "fuji_import_wifi",
             description: "Photo import over the camera's own Wi-Fi. Read-only on the camera (delete/format opcodes are blocked in code), but NOT side-effect free on this Mac: it wakes the camera over Bluetooth LE, moves the Mac's Wi-Fi onto the camera's network for the duration (this Mac is offline until it hands Wi-Fi back), and writes photo files to dest. The USB cable must be unplugged.",
             readOnly: false,
+            destructive: false,
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
                     "last": .object(["type": .string("integer"), "description": .string("Download the newest N photos (recommended, e.g. 10).")]),
-                    "dest": .object(["type": .string("string"), "description": .string("Destination folder (default ~/Pictures/FujiKit).")]),
+                    "dest": .object(["type": .string("string"), "description": .string("Destination folder (default ~/Pictures/Dial In).")]),
                     "dry_run": .object(["type": .string("boolean"), "description": .string("List photos without downloading.")]),
                 ]),
             ])
         ),
         MCPToolDefinition(
             name: "fuji_rawconv",
-            description: "Render a .RAF file through the connected Fujifilm camera's own X-Processor over USB using a recipe JSON (never modifies C1-C7).",
+            description: "Render a .RAF file through the connected Fujifilm camera's own X-Processor over USB using a recipe JSON file or inline recipe/recipes (never modifies C1-C7).",
             readOnly: false,
             destructive: false,
             inputSchema: .object([
@@ -249,8 +327,10 @@ public struct MCPServer: Sendable {
                 "required": .array([.string("raf_path")]),
                 "properties": .object([
                     "raf_path": .object(["type": .string("string"), "description": .string("Path to the .RAF file.")]),
-                    "recipe_path": .object(["type": .string("string"), "description": .string("Optional recipe JSON path; omit to render unchanged.")]),
-                    "out_dir": .object(["type": .string("string"), "description": .string("Output directory for rendered JPEG.")]),
+                    "recipe_path": .object(["type": .string("string"), "description": .string("Optional single-recipe or multi-recipe pack JSON path; omit to render unchanged.")]),
+                    "recipe": .object(["type": .string("object"), "description": .string("Optional inline recipe JSON object.")]),
+                    "recipes": .object(["description": .string("Optional inline recipe array or pack object.")]),
+                    "out_dir": .object(["type": .string("string"), "description": .string("Output directory for rendered JPEGs.")]),
                 ]),
             ])
         ),

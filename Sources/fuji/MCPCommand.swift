@@ -85,15 +85,27 @@ struct LiveMCPExecutor: MCPToolExecutor {
         case "fuji_diff":
             let fileA = arguments["file_a"]?.stringValue
             let fileB = arguments["file_b"]?.stringValue
+            let inlineRecipes = arguments["recipes"]
             if let fileA, let fileB {
                 let a = try SlotDiff.loadSlotFields(from: Data(contentsOf: URL(fileURLWithPath: fileA)), pathLabel: fileA)
                 let b = try SlotDiff.loadSlotFields(from: Data(contentsOf: URL(fileURLWithPath: fileB)), pathLabel: fileB)
                 let diff = SlotDiff.compare(before: a, after: b, sourceA: fileA, sourceB: fileB)
                 return try MCPToolResult.json(diff)
             }
+            if let fileA, let inlineRecipes {
+                let a = try SlotDiff.loadSlotFields(from: Data(contentsOf: URL(fileURLWithPath: fileA)), pathLabel: fileA)
+                let b = try SlotDiff.loadSlotFields(from: try JSONEncoder().encode(inlineRecipes), pathLabel: "inline recipes")
+                let diff = SlotDiff.compare(before: a, after: b, sourceA: fileA, sourceB: "inline recipes")
+                return try MCPToolResult.json(diff)
+            }
             let timeout = Duration.seconds(arguments["timeout_seconds"]?.intValue ?? 15)
             let backup = try await fetchBackup(timeout: timeout)
             let liveFields = backup.slots.map(SlotFields.init(snapshot:))
+            if let inlineRecipes {
+                let target = try SlotDiff.loadSlotFields(from: try JSONEncoder().encode(inlineRecipes), pathLabel: "inline recipes")
+                let diff = SlotDiff.compare(before: liveFields, after: target, sourceA: "\(backup.model) (live)", sourceB: "inline recipes")
+                return try MCPToolResult.json(diff)
+            }
             if let fileA {
                 let target = try SlotDiff.loadSlotFields(from: Data(contentsOf: URL(fileURLWithPath: fileA)), pathLabel: fileA)
                 let diff = SlotDiff.compare(before: liveFields, after: target, sourceA: "\(backup.model) (live)", sourceB: fileA)
@@ -127,11 +139,52 @@ struct LiveMCPExecutor: MCPToolExecutor {
             let probe = FujiSettingsFile.probe(data, includeNames: includeNames)
             return try MCPToolResult.json(probe)
 
-        case "fuji_load":
-            guard let path = arguments["recipes_path"]?.stringValue, !path.isEmpty else {
-                throw CameraError.invalid("fuji_load requires a 'recipes_path' argument")
+        case "fuji_extract":
+            guard let path = arguments["path"]?.stringValue, !path.isEmpty else {
+                throw CameraError.invalid("fuji_extract requires a 'path' argument")
             }
-            var args = ["load", path]
+            let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+            let extracted = try ExifReader.extractRecipe(from: url, name: arguments["name"]?.stringValue)
+            return try MCPToolResult.json(extracted)
+
+        case "fuji_look_counts":
+            guard let folder = arguments["folder"]?.stringValue, !folder.isEmpty else {
+                throw CameraError.invalid("fuji_look_counts requires a 'folder' argument")
+            }
+            let kept = try arguments["kept"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }.map { try LookCounts.keptSet(at: $0) }
+            let counts = try LookCounts.scan(folder: folder, kept: kept)
+            return try MCPToolResult.json(counts)
+
+        case "fuji_load":
+            var tempFile: URL?
+            defer { if let tempFile { try? FileManager.default.removeItem(at: tempFile) } }
+            let path: String
+            if let p = arguments["recipes_path"]?.stringValue, !p.isEmpty {
+                path = p
+            } else if let inline = arguments["recipes"] {
+                let tmp = try writeTempJSON(inline, prefix: "fuji-load")
+                tempFile = tmp
+                path = tmp.path
+            } else {
+                throw CameraError.invalid("fuji_load requires either 'recipes_path' or inline 'recipes'")
+            }
+            var args = ["load", path, "--json"]
+            if let slotArr = arguments["slots"]?.arrayValue {
+                let nums = slotArr.compactMap(\.intValue)
+                guard nums.count == slotArr.count, !nums.isEmpty else {
+                    throw CameraError.invalid("fuji_load 'slots' must be an array of integers (1-7)")
+                }
+                args.append(contentsOf: ["--slots", nums.map(String.init).joined(separator: ",")])
+            }
+            if let protArr = arguments["protected_slots"]?.arrayValue {
+                let nums = protArr.compactMap(\.intValue)
+                guard nums.count == protArr.count else {
+                    throw CameraError.invalid("fuji_load 'protected_slots' must be an array of integers (1-7)")
+                }
+                if !nums.isEmpty {
+                    args.append(contentsOf: ["--protect", nums.map(String.init).joined(separator: ",")])
+                }
+            }
             if arguments["dry_run"]?.boolValue == true { args.append("--dry-run") }
             if let backupsDir = arguments["backups_dir"]?.stringValue, !backupsDir.isEmpty {
                 args.append(contentsOf: ["--backups", backupsDir])
@@ -141,14 +194,84 @@ struct LiveMCPExecutor: MCPToolExecutor {
             }
             return try runSelfCLI(args)
 
+        case "fuji_set":
+            guard let slot = arguments["slot"]?.intValue, (1...7).contains(slot) else {
+                throw CameraError.invalid("fuji_set requires 'slot' (integer 1-7)")
+            }
+            var pairs: [String] = []
+            if let changes = arguments["changes"]?.objectValue {
+                for key in changes.keys.sorted() {
+                    let val = changes[key]!
+                    let text: String
+                    switch val {
+                    case .string(let s): text = s
+                    case .int(let i): text = String(i)
+                    case .double(let d): text = d.rounded() == d ? String(Int(d)) : String(d)
+                    case .bool(let b): text = b ? "true" : "false"
+                    default: throw CameraError.invalid("fuji_set change '\(key)' must be a string or number")
+                    }
+                    pairs.append("\(key)=\(text)")
+                }
+            }
+            if let list = arguments["assignments"]?.arrayValue {
+                for item in list {
+                    guard let s = item.stringValue, !s.isEmpty else {
+                        throw CameraError.invalid("fuji_set 'assignments' must contain key=value strings")
+                    }
+                    pairs.append(s)
+                }
+            }
+            guard !pairs.isEmpty else {
+                throw CameraError.invalid("fuji_set requires 'changes' or 'assignments'")
+            }
+            var args = ["set", "--slot", String(slot)] + pairs
+            if arguments["dry_run"]?.boolValue == true { args.append("--dry-run") }
+            if let backupsDir = arguments["backups_dir"]?.stringValue, !backupsDir.isEmpty {
+                args.append(contentsOf: ["--backups", backupsDir])
+            }
+            if let timeout = arguments["timeout_seconds"]?.intValue {
+                args.append(contentsOf: ["--timeout", String(timeout)])
+            }
+            return try runSelfCLI(args)
+
+        case "fuji_restore":
+            guard let path = arguments["backup_path"]?.stringValue, !path.isEmpty else {
+                throw CameraError.invalid("fuji_restore requires a 'backup_path' argument")
+            }
+            var args = ["restore", path]
+            if let slot = arguments["slot"]?.intValue {
+                args.append(contentsOf: ["--slot", String(slot)])
+            }
+            if let timeout = arguments["timeout_seconds"]?.intValue {
+                args.append(contentsOf: ["--timeout", String(timeout)])
+            }
+            return try runSelfCLI(args)
+
         case "fuji_look_live":
-            guard let path = arguments["recipe_path"]?.stringValue, !path.isEmpty else {
-                throw CameraError.invalid("fuji_look_live requires a 'recipe_path' argument")
+            var tempFile: URL?
+            defer { if let tempFile { try? FileManager.default.removeItem(at: tempFile) } }
+            let path: String
+            if let p = arguments["recipe_path"]?.stringValue, !p.isEmpty {
+                path = p
+            } else if let inline = arguments["recipe"] {
+                let tmp = try writeTempJSON(inline, prefix: "fuji-look-live")
+                tempFile = tmp
+                path = tmp.path
+            } else {
+                throw CameraError.invalid("fuji_look_live requires either 'recipe_path' or inline 'recipe'")
             }
             var args = ["look-live", path]
             if let snap = arguments["snapshot_path"]?.stringValue, !snap.isEmpty {
                 args.append(contentsOf: ["--snapshot", snap])
             }
+            if arguments["dry_run"]?.boolValue == true { args.append("--dry-run") }
+            return try runSelfCLI(args)
+
+        case "fuji_look_restore":
+            guard let path = arguments["snapshot_path"]?.stringValue, !path.isEmpty else {
+                throw CameraError.invalid("fuji_look_restore requires a 'snapshot_path' argument")
+            }
+            var args = ["look-restore", path]
             if arguments["dry_run"]?.boolValue == true { args.append("--dry-run") }
             return try runSelfCLI(args)
 
@@ -167,9 +290,15 @@ struct LiveMCPExecutor: MCPToolExecutor {
             guard let raf = arguments["raf_path"]?.stringValue, !raf.isEmpty else {
                 throw CameraError.invalid("fuji_rawconv requires a 'raf_path' argument")
             }
+            var tempFile: URL?
+            defer { if let tempFile { try? FileManager.default.removeItem(at: tempFile) } }
             var args = ["rawconv", raf]
             if let recipe = arguments["recipe_path"]?.stringValue, !recipe.isEmpty {
                 args.append(contentsOf: ["--recipe", recipe])
+            } else if let inline = arguments["recipes"] ?? arguments["recipe"] {
+                let tmp = try writeTempJSON(inline, prefix: "fuji-rawconv")
+                tempFile = tmp
+                args.append(contentsOf: ["--recipe", tmp.path])
             } else {
                 args.append("--unchanged")
             }
@@ -234,6 +363,13 @@ struct LiveMCPExecutor: MCPToolExecutor {
             await cam.disconnect()
             throw error
         }
+    }
+
+    private func writeTempJSON(_ value: JSONValue, prefix: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(prefix)-\(UUID().uuidString).json")
+        let data = try JSONEncoder().encode(value)
+        try data.write(to: url, options: .atomic)
+        return url
     }
 
     static func resolvedExecutableURL() -> URL {

@@ -280,7 +280,7 @@ public struct FujiAdvert: Equatable, Sendable {
 
     /// A basic body must actually enter registration and advertise its key.
     /// Secure bodies may keep their reconnect advert while in the pairing menu.
-    var allowsPairingAttempt: Bool {
+    public var allowsPairingAttempt: Bool {
         switch kind {
         case .basicPairing: token?.count == 4
         case .securePairing, .reconnect: true

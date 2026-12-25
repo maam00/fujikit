@@ -141,10 +141,9 @@ public actor FujiPTPIPTransport: PTPTransport {
     private var link: TCPLink?
     private var tid: UInt32 = 0
     private var broken = false
-    /// Actors are reentrant across awaits. Reserve the single command socket across the entire exchange.
+    /// Actors are reentrant across awaits. Serialize commands over the single socket in FIFO order.
     private var wireBusy = false
-    /// A keepalive holds the wire: a real request waits for it instead of failing as an overlap.
-    private var keepaliveOnWire = false
+    private var wireWaiters: [(id: UUID, cont: CheckedContinuation<Void, any Error>)] = []
     /// When the last exchange finished (or the session opened).
     private var lastExchange = ContinuousClock.now
     private var generation: UInt64 = 0
@@ -165,9 +164,9 @@ public actor FujiPTPIPTransport: PTPTransport {
     public func open(timeout: Duration) async throws {
         try Task.checkCancellation()
         if isOpen && !broken { return }
-        guard !wireBusy else { throw ImportError.link("another camera connection operation is still finishing") }
-        wireBusy = true
-        defer { wireBusy = false }
+        try await acquireWire()
+        defer { releaseWire() }
+        if isOpen && !broken { return }
         let openedGeneration = generation
         if broken { closeLink() }
         cameraName = nil
@@ -276,12 +275,13 @@ public actor FujiPTPIPTransport: PTPTransport {
     /// CloseSession and goodbye (libfuji's intentional disconnect), then drop the socket. Skips the niceties on a dead socket.
     public func close() async {
         generation &+= 1
+        failAllWaiters(ImportError.link("Wi-Fi session closed"))
         // A graceful CloseSession must never compete with an in-flight read or handshake. Cancelling that socket
         // also releases its pending callback; the old generation cannot reopen it after this returns.
         if wireBusy { closeLink(); return }
         guard let l = link else { isOpen = false; return }
         wireBusy = true
-        defer { wireBusy = false }
+        defer { releaseWire() }
         if isOpen && !broken {
             tid &+= 1
             let closingID = tid
@@ -296,34 +296,67 @@ public actor FujiPTPIPTransport: PTPTransport {
 
     /// Keep an idle session warm: one read-only camera-state query (GetDevicePropValue D212, the same poll the
     /// handshake uses) when nothing has crossed the wire for `idle`. Never overlaps a request; a real request that
-    /// arrives meanwhile waits for it. Returns false when skipped or failed (a failure marks the link broken, as any
-    /// other exchange would, so the importer's next request reconnects).
+    /// arrives meanwhile queues in FIFO order behind it and runs immediately when it finishes.
     @discardableResult
     public func keepAliveIfIdle(_ idle: Duration) async -> Bool {
         guard isOpen, !broken, link != nil, !wireBusy, ContinuousClock.now - lastExchange >= idle else { return false }
-        keepaliveOnWire = true
-        defer { keepaliveOnWire = false }
         let r = try? await transact(PTP.Op.getDevicePropValue, params: [UInt32(FujiWifiProp.events)], dataOut: nil,
                                     timeout: .seconds(5))
         return r?.isOK == true
     }
 
-    public func transact(_ operation: UInt16, params: [UInt32], dataOut: Data?, timeout: Duration?) async throws -> PTPResult {
+    private func acquireWire() async throws {
         try Task.checkCancellation()
-        if wireBusy && keepaliveOnWire {
-            // A keepalive holds the socket: wait (bounded) for it rather than failing this real request.
-            let deadline = ContinuousClock.now + .seconds(6)
-            while wireBusy && keepaliveOnWire && ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(10))
+        if !wireBusy {
+            wireBusy = true
+            return
+        }
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, any Error>) in
+                if Task.isCancelled {
+                    cont.resume(throwing: CancellationError())
+                    return
+                }
+                wireWaiters.append((id, cont))
             }
+        } onCancel: {
+            Task { await self.cancelWireWaiter(id) }
         }
-        guard !wireBusy else { throw ImportError.link("another camera request is still finishing") }
-        guard let l = link, isOpen, !broken else { throw ImportError.link("no open Wi-Fi session") }
-        wireBusy = true
+    }
+
+    private func cancelWireWaiter(_ id: UUID) {
+        if let idx = wireWaiters.firstIndex(where: { $0.id == id }) {
+            let waiter = wireWaiters.remove(at: idx)
+            waiter.cont.resume(throwing: CancellationError())
+        }
+    }
+
+    private func releaseWire() {
+        while !wireWaiters.isEmpty {
+            let next = wireWaiters.removeFirst()
+            next.cont.resume()
+            return
+        }
+        wireBusy = false
+    }
+
+    private func failAllWaiters(_ error: any Error) {
+        let pending = wireWaiters
+        wireWaiters.removeAll()
+        for w in pending {
+            w.cont.resume(throwing: error)
+        }
+    }
+
+    public func transact(_ operation: UInt16, params: [UInt32], dataOut: Data?, timeout: Duration?) async throws -> PTPResult {
+        try await acquireWire()
         defer {
-            wireBusy = false
             lastExchange = ContinuousClock.now
+            releaseWire()
         }
+        try Task.checkCancellation()
+        guard let l = link, isOpen, !broken else { throw ImportError.link("no open Wi-Fi session") }
         tid &+= 1
         let transactionID = tid
         let wait = timeout ?? config.readTimeout

@@ -49,8 +49,19 @@ fuji diff backup-before.json backup-after.json --json   # offline
 # Take a timestamped backup of all 7 custom slots
 fuji backup
 
-# Load recipes into C1-C7 (backs up first, writes, reads back every property)
+# Load recipes into C1-C7, or target specific slots while protecting others (backs up first, reads back every property)
 fuji load examples/recipes/classic-chrome-day.json
+fuji load examples/recipes/street-chrome.json --slot 7 --protect 1,2
+
+# Inspect an offline backup JSON or export C1-C7 as a clean Recipe[] JSON array
+fuji show backups/slots-2026-12-24.json --recipes
+
+# Extract a Recipe JSON from any unedited SOOC Fujifilm JPEG or .RAF (offline, read-only)
+fuji extract DSCF0001.JPG --json
+fuji extract DSCF0001.JPG --recipe > extracted.json
+
+# Read-only Bluetooth GATT fingerprint & backup check (for BLE compatibility reports)
+fuji ble-check --pair --json
 
 # Change one setting of one slot and leave the rest of it alone (backs up C1-C7 first, writes through the same
 # writer as load, reads back, prints before -> after and the undo command). Keys are the recipe JSON's.
@@ -104,11 +115,11 @@ Add this to your MCP config (Claude Code, Codex, Claude Desktop, or Cursor):
 }
 ```
 
-Exposed MCP tools (with `readOnlyHint` annotations):
-- **Read-only:** `fuji_info`, `fuji_show`, `fuji_diff`, `fuji_backup`, `fuji_settings_probe`
-- **Read-only on the camera, but changes this Mac:** `fuji_import_wifi` (moves the Mac's Wi-Fi to the camera's network for the duration and writes photo files)
-- **Guarded camera actions:** `fuji_load` (supports `dry_run: true`, mandatory fresh backup), `fuji_rawconv`
-- **Experimental:** `fuji_look_live` (see the note in the quickstart above)
+Exposed MCP tools (with `readOnlyHint` and `destructiveHint` annotations; `fuji_load`, `fuji_diff`, `fuji_look_live`, and `fuji_rawconv` accept inline recipe JSON as well as file paths):
+- **Read-only:** `fuji_info`, `fuji_show`, `fuji_diff`, `fuji_settings_probe`, `fuji_extract`, `fuji_look_counts`
+- **Read-only on camera, writes locally:** `fuji_backup`, `fuji_rawconv`, `fuji_import_wifi` (moves the Mac's Wi-Fi to the camera's network for the duration)
+- **Guarded camera writes & undo:** `fuji_load` (supports `slots`, `protected_slots`, `dry_run: true`, mandatory fresh backup), `fuji_set`, `fuji_restore`
+- **Experimental (live C0):** `fuji_look_live`, `fuji_look_restore`
 
 ### Option B: Install the Agent Skill
 
@@ -124,7 +135,7 @@ Add `FujiKit` via Swift Package Manager:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/maam00/fujikit.git", from: "0.2.0")
+    .package(url: "https://github.com/maam00/fujikit.git", from: "0.3.0")
 ]
 ```
 

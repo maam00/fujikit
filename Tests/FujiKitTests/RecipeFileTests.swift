@@ -62,7 +62,7 @@ struct RecipeFileTests {
         let tool = MCPServer.defaultTools.first { $0.name == "fuji_look_live" }
         #expect(tool?.description.hasPrefix("EXPERIMENTAL") == true)
         let names = Set(MCPServer.defaultTools.map(\.name))
-        #expect(!names.contains("fuji_look_restore"))
-        #expect(tool?.description.contains("fuji_look_restore") == false)
+        #expect(names.contains("fuji_look_restore"))
+        #expect(tool?.description.contains("fuji_look_restore") == true)
     }
 }

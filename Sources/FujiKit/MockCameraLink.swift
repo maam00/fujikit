@@ -44,6 +44,28 @@ public final class MockCameraLink: CameraLinking {
     /// What the pretend camera holds now, by slot.
     public var slots: [Int: Recipe] { written.withLock { $0 } }
 
+    public var deviceInfo: PTPDeviceInfo? {
+        get async {
+            guard connectedFlag.withLock({ $0 }) else { return nil }
+            var info = PTPDeviceInfo()
+            info.manufacturer = "FUJIFILM"
+            info.model = model
+            info.deviceVersion = "mock"
+            info.serialNumber = "mock"
+            return info
+        }
+    }
+
+    public func readSlots() async throws -> SlotBackup {
+        if !connectedFlag.withLock({ $0 }) { try await connect() }
+        let snapshots = (1...7).map { slot -> SlotSnapshot in
+            let recipe = written.withLock { $0[slot] } ?? Recipe(name: "C\(slot)", filmSim: .provia)
+            let props = SlotEncoder.writes(for: recipe).map { RawProp(id: $0.propID, bytes: $0.bytes) }
+            return SlotSnapshot(slot: slot, name: recipe.slotName, rawProps: props)
+        }
+        return SlotBackup(model: model, serial: "mock", firmware: "mock", slots: snapshots)
+    }
+
     public func connect() async throws {
         broadcaster.send(.searching)
         try await Task.sleep(for: searchDelay)

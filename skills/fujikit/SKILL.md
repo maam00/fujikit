@@ -58,11 +58,15 @@ Save recipes to a JSON file before running `fuji diff <file.json>`, `fuji load <
 ## Common Commands
 
 ```sh
-# Inspect body, firmware, and current C1-C7 banks as JSON. Each slot also carries the image quality it stores
-# (image_quality, image_quality_code); a top-level "notes" line appears when the slots do not all store the same
-# one. fuji never writes image quality or size.
+# Inspect body, firmware, and current C1-C7 banks as JSON (live or offline from a backup JSON).
+# Use --recipes to export clean Recipe[] JSON directly.
 fuji info --json
 fuji show --json
+fuji show backups/slots-2026-12-24.json --recipes
+
+# Offline, read-only: extract a Recipe JSON from any unedited SOOC Fujifilm JPEG or .RAF MakerNote
+fuji extract DSCF0001.JPG --json
+fuji extract DSCF0001.JPG --recipe > extracted.json
 
 # Spot setting drift across C1-C7 on camera, or preview changes before writing
 fuji diff
@@ -72,9 +76,10 @@ fuji diff backup-a.json backup-b.json --json
 # Back up all 7 slots
 fuji backup
 
-# Preview and load recipes into C1-CN (backs up first, verifies readback)
+# Preview and load recipes into C1-CN, or target specific slots while protecting others
 fuji load plan.json --dry-run
-fuji load plan.json
+fuji load plan.json --slots 5,6,7 --protect 1,2
+fuji load street-chrome.json --slot 7 --protect 1,2,3
 
 # Change one or a few settings of ONE slot and keep the rest of it (same keys and values as the recipe JSON).
 # Backs up C1-C7 first, writes through the same writer as load, reads back, prints before -> after and the
@@ -112,4 +117,4 @@ fuji look-counts ~/Pictures/shoot --kept ~/Pictures/shoot-picks --json
 
 ## MCP Server Mode
 
-If the host agent supports MCP, configure `fuji mcp` (stdio JSON-RPC 2.0) to call `fuji_info`, `fuji_show`, `fuji_diff`, `fuji_backup`, `fuji_settings_probe`, `fuji_load`, `fuji_look_live`, `fuji_import_wifi`, and `fuji_rawconv` directly with structured schemas.
+If the host agent supports MCP, configure `fuji mcp` (stdio JSON-RPC 2.0) to call `fuji_info`, `fuji_show`, `fuji_diff`, `fuji_backup`, `fuji_settings_probe`, `fuji_extract`, `fuji_look_counts`, `fuji_load`, `fuji_set`, `fuji_restore`, `fuji_look_live`, `fuji_look_restore`, `fuji_import_wifi`, and `fuji_rawconv` directly with structured schemas. `fuji_load`, `fuji_diff`, `fuji_look_live`, and `fuji_rawconv` accept inline recipe JSON as well as file paths, and `fuji_load` supports `slots` and `protected_slots`.

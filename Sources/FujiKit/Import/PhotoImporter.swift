@@ -25,7 +25,6 @@ public enum PhotoImporter {
                            events: @escaping @Sendable (ImportEvent) -> Void = { _ in }) async throws -> ImportSummary {
         let started = ContinuousClock.now
         try Task.checkCancellation()
-        let route = source.route
         events(.note(options.since.map { "looking for photos from \($0) on" } ?? "looking for photos from every date"))
         var items = try await source.list(hint: ListHint(since: options.since, last: options.last))
         if let last = options.last, items.count > last {
@@ -73,6 +72,32 @@ public enum PhotoImporter {
             }
         }
 
+        return try await importSelected(
+            inRange, listedTotal: items.count + otherKinds, tooOld: tooOld, undated: undated, otherKinds: otherKinds,
+            started: started, from: source, into: library, options: options, events: events
+        )
+    }
+
+    /// Import a caller-chosen subset of items from an already-listed `source` without re-listing or filtering by date/kind.
+    /// Still deduplicates against `library` unless `options.reimport` is true, and respects `options.thumbnails` / `dryRun` / `limit`.
+    public static func importItems(
+        _ items: [ImportItem], from source: any PhotoSource, into library: ImportLibrary,
+        options: ImportOptions = ImportOptions(), events: @escaping @Sendable (ImportEvent) -> Void = { _ in }
+    ) async throws -> ImportSummary {
+        let started = ContinuousClock.now
+        try Task.checkCancellation()
+        return try await importSelected(
+            items, listedTotal: items.count, tooOld: 0, undated: 0, otherKinds: 0,
+            started: started, from: source, into: library, options: options, events: events
+        )
+    }
+
+    private static func importSelected(
+        _ inRange: [ImportItem], listedTotal: Int, tooOld: Int, undated: Int, otherKinds: Int,
+        started: ContinuousClock.Instant, from source: any PhotoSource, into library: ImportLibrary,
+        options: ImportOptions, events: @escaping @Sendable (ImportEvent) -> Void
+    ) async throws -> ImportSummary {
+        let route = source.route
         var todo: [(item: ImportItem, day: String, fileName: String)] = []
         var already = 0
         for item in inRange {
@@ -89,7 +114,7 @@ public enum PhotoImporter {
         }
         if let limit = options.limit, todo.count > limit { todo = Array(todo.prefix(limit)) }
 
-        let plan = ImportPlanSummary(listed: items.count + otherKinds, inRange: inRange.count, already: already, toFetch: todo.count,
+        let plan = ImportPlanSummary(listed: listedTotal, inRange: inRange.count, already: already, toFetch: todo.count,
                                      tooOld: tooOld, undated: undated, otherKinds: otherKinds)
         events(.planned(plan))
         var summary = ImportSummary(route: route, plan: plan)
@@ -160,7 +185,7 @@ public enum PhotoImporter {
                     events(.note("\(item.name): the camera sent a smaller copy (\(bytes / 1024) KB of \(want / 1024) KB). For originals, turn Bluetooth/SMARTPHONE SETTING › RESIZE IMAGE FOR SMARTPHONE OFF."))
                 }
                 // The file's own EXIF is the best date. If it disagrees with the listing about the day, trust EXIF.
-                let exif = headEXIF(staged)
+                let exif = ExifReader.read(url: staged)
                 let captured = exif?.captured ?? item.captured
                 var day = entry.day
                 var fileName = entry.fileName
@@ -217,18 +242,8 @@ public enum PhotoImporter {
         }
     }
 
-    /// EXIF of a file on disk (first 64 KB; RAFs follow the header pointer).
-    static func headEXIF(_ url: URL) -> ExifInfo? {
-        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
-        defer { try? h.close() }
-        guard let head = try? h.read(upToCount: 65_536) else { return nil }
-        if let range = ExifReader.rafEmbeddedJPEG(head) {
-            try? h.seek(toOffset: UInt64(range.lowerBound))
-            guard let jpeg = try? h.read(upToCount: min(65_536, range.count)) else { return nil }
-            return ExifReader.read(jpeg)
-        }
-        return ExifReader.read(head)
-    }
+    /// EXIF of a file on disk (delegates to `ExifReader.read(url:)`).
+    static func headEXIF(_ url: URL) -> ExifInfo? { ExifReader.read(url: url) }
 
     static func seconds(since t: ContinuousClock.Instant) -> Double {
         let d = ContinuousClock.now - t
