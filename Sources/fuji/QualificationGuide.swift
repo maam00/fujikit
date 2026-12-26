@@ -160,7 +160,7 @@ enum QualificationGuide {
         do {
             final = try await CLI.withCamera(o, transport: transport) { cam in
                 try await USBQualification.restartCheck(cam, record: pending, backup: backup,
-                    backupData: bytes, qualifyUnverifiedFirmware: true).record
+                    backupData: bytes, qualifyUnverifiedFirmware: true, stopOnDrift: true).record
             }
         } catch {
             _ = rmdir(session.lock.path)

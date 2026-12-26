@@ -319,9 +319,10 @@ public enum USBQualification {
     /// equal the backup; then the test look goes into C7 again and stays there for the power cycle.
     /// Second run (record `restart_pending`), after the camera was switched off and on: C7 must hold exactly what was
     /// written and C1–C6 the backup; then C7 goes back from the backup and all seven slots are compared again.
+    /// Resumable guides set `stopOnDrift` so an edit made during the pause cannot be overwritten by recovery.
     public static func restartCheck(
         _ cam: FujiCamera, record input: Record, backup: SlotBackup, backupData: Data, look: Recipe = testLook,
-        qualifyUnverifiedFirmware: Bool, log: @escaping @Sendable (String) -> Void = { _ in }
+        qualifyUnverifiedFirmware: Bool, stopOnDrift: Bool = false, log: @escaping @Sendable (String) -> Void = { _ in }
     ) async throws -> Outcome {
         guard input.schemaVersion == schema, input.result == .passedCurrentSession || input.result == .restartPending else {
             throw CameraError.invalid("This record is \(input.result.rawValue); the restart check follows a passed qualification run. Nothing was written.")
@@ -384,6 +385,12 @@ public enum USBQualification {
                     others.isEmpty ? nil : "other slots differed from the backup (\(others.prefix(6).joined(separator: ", ")))"]
                     .compactMap { $0 }.joined(separator: " and ") + ".")
         record.restartProbeSHA256 = nil
+        if stopOnDrift && (!kept || !others.isEmpty) {
+            record.result = .notQualified
+            record.checks.exactRestore = Check(.notRun, "Skipped to preserve possible changes during the power cycle.")
+            record.next = "Settings changed during the restart. No slot was restored. Review the camera and private backup before deciding whether to recover C\(slot)."
+            return Outcome(record: record)
+        }
         // Invalidate the first session's pass before the final restore can throw.
         record.checks.exactRestore = Check(.notRun, "Restoring after the restart.")
         do {

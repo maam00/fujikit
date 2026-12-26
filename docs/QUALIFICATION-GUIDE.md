@@ -46,6 +46,8 @@ After a successful restore, inspect **only `record.json`** for private informati
 
 Keep the session folder, logs, pending and failed records private. **Never post `backup.json`**. It contains your serial number and slot contents.
 
+If the test look or another slot changed during the pause, the guide stops without restoring anything. Review your edits before deciding whether to recover the original. The last slot may still contain the test look.
+
 If a test stops unexpectedly, keep the backup and inspect the slots before using the camera. Do not repeat a restore that may already have started. The `finish.started` marker prevents an accidental replay. If the original last slot needs recovery, check the camera identity, backup path and actual slot number. For example, if the test used C7 and you have confirmed you want to overwrite C7 with the saved original, replace the example path below with your own. A manual recovery cannot produce a passing record.
 
 ```sh

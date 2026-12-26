@@ -93,12 +93,18 @@ struct QualificationGuideTests {
         #expect(CameraCompatibility.usbWriteStatus(model: "X100VI", firmware: "1.33") == .readOnly)
     }
 
-    @Test func foreignFirmwareAndChangedBackupAreRefusedWithoutRestoring() async throws {
+    @Test func wrongSerialFirmwareAndChangedBackupAreRefusedWithoutRestoring() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let camera = FakePTPCamera()
         let session = try await pause(camera)
         let args = options(["--resume", session.path, flag])
         let count = await camera.writes.count
+        let other = RehearsalSlotCamera(firmware: "1.33") // Same model and firmware, different serial.
+        let mismatch = await #expect(throws: CameraError.self) {
+            try await QualificationGuide.run(args, transport: other, answer: { "RESTARTED" })
+        }
+        #expect(mismatch?.reason.contains("same camera and firmware") == true)
+        #expect(await other.log.isEmpty)
         await camera.configure { $0.firmware = "1.32" }
         await #expect(throws: CameraError.self) {
             try await QualificationGuide.run(args, transport: camera, answer: { "RESTARTED" })
@@ -111,6 +117,26 @@ struct QualificationGuideTests {
         }
         #expect(await camera.writes.count == count)
         #expect(!FileManager.default.fileExists(atPath: session.appendingPathComponent("finish.started").path))
+    }
+
+    @Test(arguments: [7, 3])
+    func editsWhilePausedStopBeforeRestoringAnySlot(_ slot: Int) async throws {
+        let test = QualificationGuideTests()
+        defer { try? FileManager.default.removeItem(at: test.root) }
+        let camera = FakePTPCamera()
+        let session = try await test.pause(camera)
+        await camera.configure { $0.seed(slot: slot, recipe: Recipe(name: "Edited", filmSim: .velvia)) }
+        let edited = await camera.slots
+        let count = await camera.writes.count
+        let args = options(["--resume", session.path, flag])
+        let result = try await QualificationGuide.run(args, transport: camera, answer: { "RESTARTED" })
+        #expect(result == 3)
+        #expect(await camera.slots == edited)
+        #expect(await camera.writes.dropFirst(count).allSatisfy { $0.propID == FujiProp.slot })
+        let failed = try record(in: session, "failed.json")
+        #expect(failed.checks.restartPersistence.result == .failed)
+        #expect(failed.checks.exactRestore.result == .notRun && failed.result == .notQualified)
+        #expect(!FileManager.default.fileExists(atPath: session.appendingPathComponent("record.json").path))
     }
 
     @Test func disconnectDuringFinalRestoreCannotReuseInitialPass() async throws {
