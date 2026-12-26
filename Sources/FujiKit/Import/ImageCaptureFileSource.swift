@@ -21,6 +21,8 @@ public final class ImageCaptureFileSource: PhotoSource {
     public var catalogTimeout: Duration
     public var trace: (@Sendable (String) -> Void)?
     public private(set) var cameraName: String?
+    /// Counts physical removal notifications for the selected device. Closing a session alone does not advance it.
+    public private(set) var removalCount = 0
     /// False when `catalogTimeout` ran out first: the listing may be missing files (ImageCaptureCore's order isn't
     /// promised, so today's could be among them). `PTPCardSource` over `ImageCaptureTransport` asks the camera directly.
     public var catalogComplete: Bool { catalogReady }
@@ -241,6 +243,7 @@ public final class ImageCaptureFileSource: PhotoSource {
 
     fileprivate func deviceRemoved(_ device: ICDevice) {
         guard let camera, device == camera else { return }
+        removalCount += 1
         emit("camera unplugged")
         self.camera = nil
         sessionOpen = false
