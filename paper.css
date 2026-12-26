@@ -1,0 +1,84 @@
+:root {
+  --paper:#f6f4ee; --ink:#181916; --red:#a53520; --text:#595a52; --line:#c5c3b8;
+  --serif:"Iowan Old Style","Baskerville","Georgia","Times New Roman",serif;
+  color:var(--ink); background:var(--paper);
+  font:100%/1.52 "Avenir Next","Avenir","Segoe UI","Helvetica Neue",sans-serif;
+  -webkit-font-smoothing:antialiased
+}
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+body { margin:auto; width:min(91%,1440px) }
+p,h1,h2,figure { margin:0 }
+a { color:inherit; text-underline-offset:.21em }
+button { color:inherit; background:transparent; cursor:pointer; border:0; font:inherit; padding:0 }
+:focus-visible { outline:3px solid var(--red); outline-offset:5px }
+a:hover, button:hover,summary:hover { color:var(--red) }
+.skip { position:absolute; top:-150px; background:var(--paper); padding:12px }
+.skip:focus { top:10px }
+header, nav, .wordmark, footer, .legend, #formats, .arrows, .row, summary { display:flex; align-items:center; justify-content:space-between }
+header { padding-block:1.05rem; border-bottom:1px solid var(--ink); gap:1rem }
+.wordmark { text-decoration:none; font:700 1.83rem/1.2 "Helvetica Neue",sans-serif; letter-spacing:-.07em; gap:10px }
+.wordmark svg { color:var(--red); width:2.6rem }
+nav { gap:clamp(16px,3.2vw,48px); font-weight:500; font-size:.94rem }
+nav a, .row { text-decoration:none }
+nav a { padding:10px 0 }
+.hero, .chapter { display:grid; grid-template-columns: 40fr 60fr; gap:clamp(36px,5vw,88px); padding-block:clamp(50px,6.4vw,110px) }
+.hero { align-items:center; padding-top:clamp(26px,3.9vw,65px) }
+.opening { padding-block:10px }
+.kicker { font-weight:650; font-size:.73rem; line-height:1.4; letter-spacing:.15em; color:var(--red); text-transform:uppercase }
+h1,.chapter h2 { font:normal clamp(4rem,6.7vw,7.35rem)/.97 var(--serif); letter-spacing:-.055em; margin:clamp(22px,2.5vw,38px) 0 }
+h1 em { font-style:italic; letter-spacing:-.06em }
+.deck { font-size:clamp(1.04rem,1.34vw,1.27rem); line-height:1.5; max-width:41ch; text-wrap:pretty }
+.download { display:inline-flex; align-items:center; gap:25px; background:var(--ink); color:var(--paper); text-decoration:none; padding:14px 23px; font-weight:600; margin:clamp(20px,2vw,36px) 0 14px }
+.download:hover { background:var(--red); color:var(--paper) }
+.small, figcaption, footer { color:var(--text); font-size:.84rem; line-height:1.55 }
+#formats { gap:12px; justify-content:flex-start; margin-bottom:12px; border-bottom:1px solid var(--line) }
+#formats button { font-size:.98rem; color:var(--text); padding:12px 10px; border-bottom:3px solid transparent; margin-bottom:-1px }
+#formats button[aria-pressed=true],#formats button:hover { border-color:var(--red); color:var(--red) }
+#page { display:grid; place-items:center; background:#1b1b19; aspect-ratio:3/2; position:relative; box-shadow:0 1px 0 #0002,0 7px 18px #2820151f }
+#proof { position:absolute; width:100%; height:100%; object-fit:contain }
+.legend { margin:22px 0 13px; gap:8px }
+.legend h2 { font:normal clamp(1.55rem,2.3vw,2.2rem)/1.2 var(--serif); letter-spacing:-.035em }
+#caption { color:var(--text); margin-top:4px; font-size:.9rem; font-variant-numeric:tabular-nums }
+.arrows { gap:6px }
+.arrows button { width:48px; height:45px; font:normal 1.65rem/1 sans-serif; border:1px solid var(--line) }
+.arrows button:hover { border-color:currentColor }
+.contact { border-top:1px solid var(--ink); padding:24px 0 38px }
+.strip { display:grid; grid-template-columns:repeat(8,1fr); gap:clamp(4px,.85vw,14px); margin:18px 0 15px }
+.strip img { width:100%; display:block; aspect-ratio:3/2; object-fit:cover }
+.strip a:hover { outline:2px solid var(--red); outline-offset:3px }
+.chapter { border-top:1px solid var(--ink) }
+.chapter h2 { font-size:clamp(3rem,5vw,5.35rem); line-height:1.02; letter-spacing:-.045em }
+.rows p { max-width:64ch; margin:.25rem 0 1.4rem; color:var(--text); font-size:1.05rem }
+.rows p a { color:var(--ink) }
+details,.row:not(:first-child) { border-top:1px solid var(--line) }
+details:first-child { border:0 }
+summary,.row { padding:21px 0; gap:14px; font:500 clamp(1.15rem,1.8vw,1.67rem)/1.27 "Avenir Next","Segoe UI","Helvetica Neue",sans-serif; letter-spacing:-.03em; cursor:pointer; list-style:none }
+details:first-child summary,.row:first-child { padding-top:0 }
+summary::-webkit-details-marker { display:none }
+summary::after { content:"+"; font-size:1.6rem; color:var(--red) }
+details[open] summary::after { content:"−" }
+.row span { color:var(--red) }
+code { font-size:.93rem; overflow-wrap:anywhere }
+footer { border-top:1px solid var(--ink); padding:28px 0 42px; gap:24px; align-items:start }
+footer p { max-width:55ch }
+@media(max-width:900px) {
+  body { width:90% }
+  .hero,.chapter { grid-template-columns:1fr; gap:30px }
+  h1 { font-size:clamp(4rem,10.6vw,6rem) }
+  .deck { max-width:52ch }
+  .strip { grid-template-columns:repeat(4,1fr) }
+  .chapter h2 { margin-bottom:0 }
+  footer { flex-direction:column; gap:12px }
+}
+@media(max-width:620px) {
+  header { flex-wrap:wrap; gap:5px; padding-bottom:4px }
+  nav { width:100%; font-size:.87rem; gap:6px }
+  h1 { font-size:clamp(3.1rem,13.8vw,5.4rem) }
+  #formats { gap:3px; justify-content:space-between }
+  #formats button { padding:12px 2px; font-size:clamp(.8rem,3.7vw,.98rem) }
+  #caption { font-size:.8rem }
+  .arrows { gap:3px }
+  .arrows button { width:44px }
+  .chapter h2 { font-size:2.8rem }
+}
