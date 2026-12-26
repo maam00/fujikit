@@ -18,10 +18,19 @@ jobs:
       - name: Run test suite
         run: swift test
 
-      - name: Verify and package the Mac app and SDK sample
+      - name: Test the SDK starter
+        run: swift test --package-path examples/SDKStarter
+
+      - name: Test Darkroom with Swift Testing
+        timeout-minutes: 10
+        env:
+          NSUnbufferedIO: "YES"
+        # All Darkroom tests use Swift Testing. Serialize Vision and PDF work on hosted Macs.
+        run: swift test --package-path Apps/Darkroom --disable-xctest --no-parallel
+
+      - name: Package the Mac app
+        timeout-minutes: 15
         run: |
-          swift test --package-path examples/SDKStarter
-          swift test --package-path Apps/Darkroom
           Apps/Darkroom/build.sh
           mkdir -p dist
           APP="FujiKit-Darkroom-${GITHUB_REF_NAME}-macos-$(uname -m).zip"
