@@ -41,7 +41,7 @@ enum Curator {
         }
     }
 
-    static func select(_ urls: [URL], limit: Int, progress: @Sendable (String) async -> Void) async throws -> [URL] {
+    static func select(_ urls: [URL], limit: Int, taste: Taste.Profile? = nil, progress: @Sendable (String) async -> Void) async throws -> [URL] {
         try Task.checkCancellation()
         guard limit > 0 else { throw Failure("Choose a positive number of photographs.") }
         var frames: [Sample] = []
@@ -49,7 +49,7 @@ enum Curator {
             try Task.checkCancellation()
             await progress("Reviewing photo \(i + 1) of \(urls.count)…")
             try Task.checkCancellation()
-            if let sample = autoreleasepool(invoking: { try? measure(url, compareScenes: true) }) {
+            if let sample = autoreleasepool(invoking: { try? measure(url, compareScenes: true, taste: taste) }) {
                 frames.append(sample)
             }
         }
@@ -68,11 +68,11 @@ enum Curator {
     }
 
     /// Compare looks on the same capture. No diversity bonus or preference for a particular recipe.
-    static func best(_ urls: [URL]) throws -> URL {
+    static func best(_ urls: [URL], taste: Taste.Profile? = nil) throws -> URL {
         var winner: Sample?
         for url in urls {
             try Task.checkCancellation()
-            guard let sample = autoreleasepool(invoking: { try? measure(url, compareScenes: false) }) else { continue }
+            guard let sample = autoreleasepool(invoking: { try? measure(url, compareScenes: false, taste: taste) }) else { continue }
             if sample.quality > (winner?.quality ?? -.infinity) { winner = sample }
         }
         try Task.checkCancellation()
@@ -190,7 +190,7 @@ enum Curator {
         return date.timeIntervalSinceReferenceDate + fraction
     }
 
-    private static func measure(_ url: URL, compareScenes: Bool) throws -> Sample {
+    private static func measure(_ url: URL, compareScenes: Bool, taste: Taste.Profile?) throws -> Sample {
         let source = try source(url)
         let image = try thumbnail(source, pixels: 768)
         let hashGray = try raster(image, width: 9, height: 8, color: false)
@@ -200,6 +200,20 @@ enum Curator {
         }
         let rgba = try raster(image, width: 4, height: 4, color: true)
         let palette = rgba.indices.compactMap { $0 % 4 == 3 ? nil : rgba[$0] }
+        let baseline = try quality(of: image)
+        let quality = baseline.score + (try taste?.adjustment(for: image) ?? 0)
+        var scene: VNFeaturePrintObservation?
+        if compareScenes && !Task.isCancelled {
+            let descriptor = VNGenerateImageFeaturePrintRequest()
+            descriptor.revision = VNGenerateImageFeaturePrintRequestRevision2
+            try? VNImageRequestHandler(cgImage: image, options: [:]).perform([descriptor])
+            scene = descriptor.results?.first
+        }
+        return Sample(url: url, time: captureTime(source), hash: hash, palette: palette, scene: scene,
+                      quality: quality, usedVision: baseline.usedVision)
+    }
+
+    static func quality(of image: CGImage) throws -> (score: Double, usedVision: Bool) {
         // Cap the detail bonus so grain and busy textures don't systematically win.
         // Use only luminance for this check, giving monochrome and color equal treatment.
         let gray = try raster(image, width: 128, height: 128, color: false)
@@ -215,13 +229,6 @@ enum Curator {
         let request = VNCalculateImageAestheticsScoresRequest()
         let handler = VNImageRequestHandler(cgImage: image, options: [:])
         try? handler.perform([request])
-        var scene: VNFeaturePrintObservation?
-        if compareScenes && !Task.isCancelled {
-            let descriptor = VNGenerateImageFeaturePrintRequest()
-            descriptor.revision = VNGenerateImageFeaturePrintRequestRevision2
-            try? handler.perform([descriptor])
-            scene = descriptor.results?.first
-        }
         let score = request.results?.first?.overallScore
         let quality: Double
         if let score, score.isFinite {
@@ -229,11 +236,10 @@ enum Curator {
         } else {
             quality = 0.35 + 0.30 * detail - 0.3 * loss
         }
-        return Sample(url: url, time: captureTime(source), hash: hash, palette: palette, scene: scene,
-                      quality: quality, usedVision: score?.isFinite == true)
+        return (quality, score?.isFinite == true)
     }
 
-    private static func raster(_ image: CGImage, width: Int, height: Int, color: Bool) throws -> [UInt8] {
+    static func raster(_ image: CGImage, width: Int, height: Int, color: Bool) throws -> [UInt8] {
         let bytes = color ? 4 : 1
         guard let space = CGColorSpace(name: color ? CGColorSpace.sRGB : CGColorSpace.genericGrayGamma2_2),
               let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,

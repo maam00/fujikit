@@ -159,7 +159,7 @@ enum Trip {
     }
 
     static func run(source: URL?, raw: Bool, looks: [RenderVariant], limit: Int, title: String,
-                    into root: URL, rehearsal: FakeRawConvCamera? = nil, progress: @escaping Update) async throws -> Output {
+                    into root: URL, rehearsal: FakeRawConvCamera? = nil, useTaste: Bool = false, progress: @escaping Update) async throws -> Output {
         guard (1...20).contains(limit) else { throw Failure("Choose 1–20 photographs.") }
         guard !raw || (1...7).contains(looks.count) else { throw Failure("Choose 1–7 camera looks.") }
         let fm = FileManager.default
@@ -175,12 +175,13 @@ enum Trip {
             let urls = try await Card.usb(raw: raw, into: originals, progress: progress)
             input = Input(files: urls, reviewed: false, title: nil)
         }
+        let taste = useTaste && !input.reviewed ? await Taste.shared.snapshot() : nil
         let selected: [URL]
         if input.reviewed {
             selected = input.files
             await progress("Verified \(selected.count) Dial In picks. Keeping your sequence.")
         } else {
-            selected = try await Curator.select(input.files, limit: limit, progress: progress)
+            selected = try await Curator.select(input.files, limit: limit, taste: taste, progress: progress)
         }
         try Task.checkCancellation()
         let groups: [[Frame]]
@@ -198,10 +199,10 @@ enum Trip {
         }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         return try await finish(groups, title: name.isEmpty ? (input.title ?? "Field Notes") : name,
-            into: root, reviewedHashes: input.reviewedHashes, route: raw ? (rehearsal == nil ? "camera" : "simulation") : (input.reviewed ? "dialin" : "local"), progress: progress)
+            into: root, reviewedHashes: input.reviewedHashes, taste: taste, route: raw ? (rehearsal == nil ? "camera" : "simulation") : (input.reviewed ? "dialin" : "local"), progress: progress)
     }
 
-    static func finish(_ groups: [[Frame]], title: String, into root: URL, reviewedHashes: [String] = [], route: String,
+    static func finish(_ groups: [[Frame]], title: String, into root: URL, reviewedHashes: [String] = [], taste: Taste.Profile? = nil, route: String,
                        progress: @escaping Update) async throws -> Output {
         guard (1...20).contains(groups.count), let width = groups.first?.count,
               (1...7).contains(width), groups.allSatisfy({ $0.count == width }) else {
@@ -212,11 +213,11 @@ enum Trip {
         for (i, group) in groups.enumerated() {
             try Task.checkCancellation()
             if width > 1 { await progress("Comparing camera looks for photograph \(i+1) of \(groups.count)…") }
-            picks.append(width == 1 ? group[0].url : try Curator.best(group.map(\.url)))
+            picks.append(width == 1 ? group[0].url : try Curator.best(group.map(\.url), taste: taste))
         }
         // The full-resolution copies and their metadata stay outside the shareable layouts.
         struct Receipt: Codable {
-            let version: Int, route: String, title: String, editions: [String: String], picks: [Pick]
+            let version: Int, route: String, title: String, personalized: Bool, editions: [String: String], picks: [Pick]
             struct Pick: Codable { let file, source, look, sha256: String }
         }
         let originals = root.appendingPathComponent("Picks")
@@ -249,7 +250,7 @@ enum Trip {
         if width > 1 {
             for i in 0..<width { editions[String(format: "Look %02d", i+1)] = groups[0][i].label }
         }
-        let receipt = Receipt(version: 1, route: route, title: title, editions: editions, picks: records)
+        let receipt = Receipt(version: 1, route: route, title: title, personalized: taste != nil, editions: editions, picks: records)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let share = root.appendingPathComponent("Edition")
