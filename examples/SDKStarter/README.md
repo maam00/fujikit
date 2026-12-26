@@ -51,6 +51,35 @@ Copy [SlotTrial.swift](Sources/FujiKitStarter/SlotTrial.swift) into your app tar
 - `before-load.json` holds the original C7. The SDK calls `onBackup` before writing. The callback checks the reviewed slot, saves the fresh snapshot, synchronizes the file and reads it back. An error aborts that operation.
 - `before-restore.json` captures the replacement C7 before undo. Restore reads the original from disk and checks both camera identity and slot contents. Each file is created once. Start a new trial for another change.
 
+## Check what a recipe would leave out
+
+[Cassini’s camera recipe adapter](https://github.com/charlesbeaumont/cassini/blob/main/Sources/Cassini/Model/CameraRecipe.swift)
+keeps extra settings alongside a recipe. For a read-only preview, copy
+[RecipeLossReport.swift](Sources/FujiKitStarter/RecipeLossReport.swift) into your target
+and pass it a `SlotSnapshot` already in memory. The report works even when
+`slot.recipe` is nil. It never connects to a camera, writes a file or includes slot names or raw bytes.
+
+```swift
+let report = RecipeLossReport(slot)
+if case let .omitted(mode) = report.whiteBalance {
+    print("Keep the original snapshot to preserve \(mode).")
+}
+```
+
+Auto White Priority cannot be represented as Auto. Smooth Skin, D-Range Priority
+and monochrome W/C and M/G have no portable fields. Active values appear as
+`omitted`. Off and zero appear as `neutral`. A color simulation makes known
+monochrome tint values `inactive`. Investigate `missing` and `unknown` readings before
+exporting. An active D-Range Priority can also override DR, highlight and shadow.
+
+These five checks cannot certify a complete recipe or a lossless restore. See the
+[slot property map](../../docs/FUJIFILM-PROTOCOL.md) for model and evidence limits.
+Run just the synthetic report tests with the following command.
+
+```sh
+swift test --package-path examples/SDKStarter --filter RecipeLossReportTests
+```
+
 ## Connecting a real camera
 
 Only create `CameraLink.usb()` on the main actor after the user requests a connection. Select **USB RAW CONV./BACKUP RESTORE** on the camera. Reading slots moves the USB edit cursor. Check [model and firmware support](../../docs/COMPATIBILITY.md) and preserve the SDK's write checks. Keep a separate full slot backup before the first trial. The two C7 files cover readable slot properties only.
