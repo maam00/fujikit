@@ -6,15 +6,19 @@
 
 | I want to… | Start here |
 | --- | --- |
-| Compare real camera renders | [FujiKit Darkroom for Mac](Apps/Darkroom) · [Download the preview](https://github.com/maam00/fujikit/releases/latest) |
+| Make a trip magazine, carousel and Stories | [FujiKit Darkroom for Mac](Apps/Darkroom) · [Download the preview](https://github.com/maam00/fujikit/releases/latest) |
 | Inspect or back up my camera | [Check the model and firmware](#camera-compatibility--adding-your-body) · [Install the CLI](#quickstart-macos-cli) |
 | Add support for my camera | [Guided USB test](docs/QUALIFICATION-GUIDE.md) with a private backup and a supervised restart |
 | Exchange recipes between apps | [Recipe Exchange v1](docs/RECIPE-EXCHANGE.md) · [JSON Schema](conformance/recipe-v1/schema.json) · [Test vectors](conformance/recipe-v1/vectors.json) |
 | Develop a Swift app | [Run the mock-camera starter](examples/SDKStarter) · [Explore the protocol](docs/FUJIFILM-PROTOCOL.md) · [See other apps](#built-with-fujikit) |
 
-### One RAF, several camera-rendered looks
+### From a shoot to a finished edit
 
-With an X100VI connected over USB, [Darkroom](Apps/Darkroom) sends one RAF to the camera and retrieves a JPEG for each selected look. Compare with names hidden, then export your picks in sequence as stories, posts or a magazine PDF. Existing JPEG and PNG files work without a camera. The Mac preview is ad hoc signed and has no Developer ID notarization. The new interface has been tested with a simulated camera.
+Open [Darkroom](Apps/Darkroom) on your Mac. Connect your X100VI in USB CARD READER mode, choose **Camera looks** and click **Develop my shoot**. After copying the files, Darkroom prompts you to switch to USB RAW CONV./BACKUP RESTORE and reconnect. The camera develops your picks. Darkroom makes a magazine, a carousel and Stories for each look, plus a mixed edit. Start with a folder of RAFs to skip the mode change.
+
+**Existing JPEGs** works with a connected card reader camera or a local JPEG/PNG folder. You can also bring a [Dial In](https://github.com/maam00/dialin-tools) plan or preserve an already reviewed sequence. The automatic edit runs locally. No account or API key needed.
+
+[Download the Apple silicon preview](https://github.com/maam00/fujikit/releases/latest) · [Quick start, limits and build instructions](Apps/Darkroom). Ad hoc signed, without Developer ID notarization. The new USB workflow has been tested with simulated hardware.
 
 ### The toolkit
 

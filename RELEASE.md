@@ -1,9 +1,9 @@
-## FujiKit 0.5.1
+## FujiKit 0.6.0 · Trip Edit
 
-**For photographers** — The [Darkroom Mac preview](https://github.com/maam00/fujikit/tree/v0.5.1/Apps/Darkroom) compares camera-rendered looks and exports photos in pick order as stories, posts or magazine spreads. Download the Darkroom ZIP for Apple silicon. The build is ad hoc signed and has no Developer ID notarization. See the [source build instructions](https://github.com/maam00/fujikit/tree/v0.5.1/Apps/Darkroom) if macOS blocks it. The app supports JPEG and PNG review without a camera. Its X100VI USB workflow has been tested in simulation only.
+Download the **Darkroom ZIP** for Apple silicon Macs with macOS 15 or newer. Open a folder of JPEGs, choose **Existing JPEGs**, and click **Make my edition**. You get a magazine PDF, numbered 4:5 carousel frames and 9:16 Stories. The app selects up to 12 photographs by default and keeps full-resolution picks separately.
 
-**For camera owners** — Try `fuji qualify-guide --rehearse` offline. The [supervised guide](https://github.com/maam00/fujikit/blob/v0.5.1/docs/QUALIFICATION-GUIDE.md) can resume at the power cycle. Live testing temporarily changes the last slot and requires explicit confirmation. A changed slot now stops the guide for manual review. An interrupted restore cannot qualify a camera.
+**Camera looks** sends selected X100VI RAFs to the camera for development. Start in USB CARD READER, click **Develop my shoot**, then switch to USB RAW CONV./BACKUP RESTORE and reconnect when prompted. Darkroom makes an edition per look and a mixed edit. A local RAF folder skips the card-reader step.
 
-**For developers** — [Recipe Exchange v1](https://github.com/maam00/fujikit/blob/v0.5.1/docs/RECIPE-EXCHANGE.md) includes the JSON schema, sample vectors, Swift API and offline `fuji recipe-check` command. The [Swift starter](https://github.com/maam00/fujikit/tree/v0.5.1/examples/SDKStarter) demonstrates a reversible C7 change using a mock. RAW conversion now rejects ambiguous camera object lists and provides a pre-cleanup save callback.
+[Dial In](https://github.com/maam00/dialin-tools) users can bring a planner palette or preserve a finished sequence with verified image hashes. The new `photos edition` command also works on a plain photo folder.
 
-No new hardware has been added to the verified write list.
+[Quick start and limits](https://github.com/maam00/fujikit/tree/v0.6.0/Apps/Darkroom). The app is ad hoc signed and has no Developer ID notarization. macOS may block downloads. The USB workflow was tested with simulated hardware. This release adds no new verified bodies. The separate **fuji tarball** contains the command-line tool.

@@ -8,10 +8,10 @@
   <key>CFBundleIconFile</key><string>Darkroom.icns</string>
   <key>CFBundleIdentifier</key><string>dev.fujikit.darkroom</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>2</string>
-  <key>CFBundleShortVersionString</key><string>0.5.1</string>
+  <key>CFBundleVersion</key><string>3</string>
+  <key>CFBundleShortVersionString</key><string>0.6.0</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
-  <key>NSCameraUsageDescription</key><string>Render a selected RAF on your X100VI over USB and save the returned JPEGs.</string>
+  <key>NSCameraUsageDescription</key><string>Import a shoot over USB and render selected RAW files on your X100VI.</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
