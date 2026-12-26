@@ -931,10 +931,10 @@ public enum BLESlotWriter {
         guard let e = error as? FujiBLEError else { return "Couldn't reach the camera over Bluetooth (\(error))." }
         switch e {
         case .notFound: return "No camera found. Switch it on with Bluetooth on, and keep it close."
-        case .pairedElsewhere: return "The camera is paired with another phone. Pair it with Dial In first."
+        case .pairedElsewhere: return "The camera is paired with another phone. Pair it with this device first."
         case .notPaired: return "The camera wants to be paired first."
         case .bluetoothOff: return "Bluetooth is off on this iPhone."
-        case .unauthorized: return "Dial In isn't allowed to use Bluetooth. Allow it in Settings."
+        case .unauthorized: return "Allow this app to use Bluetooth in Settings."
         default: return "Couldn't connect to the camera (\(e))."
         }
     }

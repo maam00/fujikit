@@ -537,7 +537,7 @@ public enum FujiBLEError: Error, LocalizedError, Equatable, CustomStringConverti
         case .notFound: "No Fujifilm camera advertising nearby. Is the camera on, with Bluetooth ON?"
         case .pairedElsewhere(let name): "\(name) is paired with another device and won't accept this one. Pair it with this device first (camera: \(FujiBLE.pairingScreen))."
         case .notPaired: "The camera wants a paired (encrypted) link. Put it in \(FujiBLE.pairingScreen) and pair."
-        case .pairingKeyMissing: "This device has no valid pairing key for the camera. Open \(FujiBLE.pairingScreen) on the camera, then pair with Dial In."
+        case .pairingKeyMissing: "This device has no valid pairing key for the camera. Open \(FujiBLE.pairingScreen) on the camera, then pair with this device."
         case .missingCharacteristic(let u): "The camera has no characteristic \(u)."
         case .timeout(let what): "Timed out \(what)."
         case .busy: "The camera is busy. Unplug its USB cable if one is attached, leave its menus and playback, then try again."

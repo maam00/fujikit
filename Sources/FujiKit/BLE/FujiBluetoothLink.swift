@@ -192,7 +192,7 @@ public final class FujiBluetoothLink: NSObject, FujiBLECamera, CBCentralManagerD
                 let reg = try await FujiBLEFlows.register(self, clientName: clientName, token: token, identificationNumber: storedID,
                                                           log: log) {
                     pairingSeen.withLock { $0 = true }
-                    self.log("PAIRING: confirm the same 6-digit code on this device and on the camera (MENU/OK). The camera may drop the link once it's confirmed; Dial In reconnects.")
+                    self.log("PAIRING: confirm the same 6-digit code on this device and on the camera (MENU/OK). The link may drop after confirmation. The app will reconnect.")
                 }
                 try Task.checkCancellation()
                 remember(id, tag: advert.tag)

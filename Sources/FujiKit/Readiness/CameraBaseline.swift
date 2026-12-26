@@ -75,7 +75,7 @@ extension CameraReadiness {
                     sourceURL: URL(string: manual + "taking_photo/iso/")!),
                 BaselineStep(id: .focusAndDrive, title: "Start with simple focusing",
                     instruction: "Set the focus switch to S, AF MODE to WIDE, and drive to Single Frame. Half-press to focus before shooting.",
-                    detail: "This is the stationary-subject baseline. For moving subjects, use C with Zone or Tracking and a faster shutter. Dial In has not changed those controls for you.",
+                    detail: "This is the stationary-subject baseline. For moving subjects, use C with Zone or Tracking and a faster shutter. This checklist has not changed those controls.",
                     sourceURL: URL(string: manual + "taking_photo/autofocus/index.html")!),
                 BaselineStep(id: .jpegAvailability, title: "Keep the camera's color available",
                     instruction: "Check that JPEG is enabled in every C1–C7 bank you will use. Choose JPEG, or RAW + JPEG if you also want RAW originals.",

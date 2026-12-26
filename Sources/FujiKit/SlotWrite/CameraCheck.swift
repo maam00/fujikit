@@ -179,7 +179,7 @@ public enum CameraCheck {
         case .timeout: return "The camera did not complete the backup in time."
         case .disconnected: return "The Bluetooth connection ended during backup."
         case .framing, .transfer, .checksum: return "The backup transfer failed its integrity checks."
-        case .staleBond, .profileChanged, .notPaired, .pairedElsewhere: return "Pair the camera with Dial In again."
+        case .staleBond, .profileChanged, .notPaired, .pairedElsewhere: return "Pair the camera with this device again."
         default: return "The settings backup did not complete. Reconnect and try again."
         }
     }

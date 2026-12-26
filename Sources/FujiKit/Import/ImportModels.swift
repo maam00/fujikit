@@ -320,9 +320,9 @@ public enum ImportError: Error, LocalizedError, Equatable, CustomStringConvertib
         case .pressOKTimedOut: "The camera kept waiting for OK. Press MENU/OK on the camera when it asks to allow the connection, then run the command again."
         case .localNetworkDenied:
             #if os(iOS)
-            "This iPhone blocked access to the camera. Open Settings › Apps › Dial In and turn on Local Network, then try connecting again."
+            "Open this app’s settings and allow Local Network access, then try connecting to the camera again."
             #else
-            "macOS blocked the connection to the camera (Local Network privacy). System Settings › Privacy & Security › Local Network › turn on your terminal app (Terminal / iTerm / Ghostty), then run the command again."
+            "macOS blocked the connection to the camera. In System Settings › Privacy & Security › Local Network, allow this app or the terminal running fuji, then retry."
             #endif
         case .wifiJoin(let s): s
         case .invalid(let s): s

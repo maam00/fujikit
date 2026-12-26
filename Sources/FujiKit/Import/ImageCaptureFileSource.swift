@@ -82,7 +82,7 @@ public final class ImageCaptureFileSource: PhotoSource {
             let status = await withCheckedContinuation { (cont: CheckedContinuation<ICAuthorizationStatus, Never>) in
                 browser.requestContentsAuthorization { @Sendable s in cont.resume(returning: s) }
             }
-            guard status == .authorized else { throw ImportError.notAuthorized("Allow Dial In to read the camera's photos (Settings › Privacy).") }
+            guard status == .authorized else { throw ImportError.notAuthorized("Allow this app to read the camera’s photos in Settings.") }
         }
         #endif
         if !sessionOpen {
