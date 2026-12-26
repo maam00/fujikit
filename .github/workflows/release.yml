@@ -54,6 +54,7 @@ jobs:
           codesign --verify --strict "dist/${STAGE}/fuji"
           otool -P "dist/${STAGE}/fuji" | grep -q NSBluetoothAlwaysUsageDescription
           Apps/Darkroom/verify-paths.sh "dist/${STAGE}/fuji"
+          test "$("dist/${STAGE}/fuji" --version)" = "fuji ${VERSION#v}"
           cp LICENSE README.md THIRD_PARTY_NOTICES.md "dist/${STAGE}/"
           tar -C dist -czf "dist/${STAGE}.tar.gz" "${STAGE}"
           cd dist

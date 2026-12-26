@@ -2,6 +2,8 @@
 
 **Open-source tools for Fujifilm X-series cameras. Render a RAW file on your camera, manage film recipes, or build your own camera app.**
 
+[Explore the example magazine](https://maam00.github.io/fujikit/) · [Make a recipe](https://maam00.github.io/fujikit/recipes/) · [Download the Mac preview](https://github.com/maam00/fujikit/releases/latest)
+
 > **Unofficial.** FujiKit is an independent community project. It is not made by, affiliated with, or endorsed by FUJIFILM Corporation.
 
 | I want to… | Start here |
@@ -49,7 +51,8 @@ Or build from source (embeds macOS `Info.plist` for USB, Bluetooth, and Local Ne
 ```sh
 git clone https://github.com/maam00/fujikit.git
 cd fujikit
-make install
+make install PREFIX="$HOME/.local"
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
 ### Try a recipe without a camera

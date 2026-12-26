@@ -13,7 +13,7 @@ Use macOS 15 or later. Download the **Darkroom DMG** for the desired [release](h
 To check a download, put its matching `.sha256` file beside it and run the command from that directory, using your version.
 
 ```sh
-shasum -a 256 -c FujiKit-Darkroom-v0.7.0-macos-arm64.dmg.sha256
+shasum -a 256 -c FujiKit-Darkroom-v0.7.1-macos-arm64.dmg.sha256
 ```
 
 ## Local builds and release assets
@@ -30,7 +30,7 @@ The app, ZIP, DMG and checksum files live in `Apps/Darkroom/.build/`. The build 
 To build versioned ZIP and DMG files plus SHA-256 sidecars, pass a tag matching the app's `CFBundleShortVersionString` and a staging directory. This command builds the app again and does not publish anything.
 
 ```sh
-Apps/Darkroom/package-release.sh v0.7.0 dist
+Apps/Darkroom/package-release.sh v0.7.1 dist
 (cd dist && shasum -a 256 -c *.sha256)
 ```
 
