@@ -15,6 +15,8 @@ public actor FakeRawConvCamera: PTPTransport {
         public var usbMode = 6
         /// List 900C/900D and D183/D185 in DeviceInfo.
         public var advertiseRawConv = true
+        /// Disable for batch rehearsal so command history does not retain every source.
+        public var recordsUploads = true
         public var profile: Data = FakeRawConvCamera.sampleProfile()
         /// What a full render returns.
         public var renderBytes: Data = FakeRawConvCamera.fullImage
@@ -71,7 +73,8 @@ public actor FakeRawConvCamera: PTPTransport {
     public func close() async { closed = true }
 
     public func transact(_ op: UInt16, params: [UInt32], dataOut: Data?, timeout: Duration?) async throws -> PTPResult {
-        commands.append(Command(op: op, params: params, dataOut: dataOut))
+        let kept = op == FujiRawConverter.Op.sendObject2 && !config.recordsUploads ? nil : dataOut
+        commands.append(Command(op: op, params: params, dataOut: kept))
         if config.timeoutOn == op { throw CameraError.timeout(String(format: "PTP 0x%04X after %@", op, String(describing: timeout ?? .seconds(10)))) }
         if config.refuseOps.contains(op) { return PTPResult(code: PTP.Response.operationNotSupported) }
         switch op {
