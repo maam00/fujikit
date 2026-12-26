@@ -68,6 +68,11 @@
       <p>On an Apple silicon Mac, install the CLI and rehearse qualification locally. The rehearsal uses a simulated camera.</p>
       <pre><code>brew install maam00/tap/fuji
 fuji qualify-guide --rehearse</code></pre>
+      <a class="row" href="https://github.com/maam00/fujikit/blob/main/docs/BATCH-RAW.md">Rehearse a batch of RAW files <span>↗</span></a>
+      <p>Use two synthetic looks, then run the same command again to verify and skip finished files. For your own RAFs, the default is an offline plan. USB rendering requires an explicit choice.</p>
+      <pre><code>fuji develop --rehearse --out ./sample-batch --json</code></pre>
+      <a class="row" href="https://github.com/maam00/fujikit/blob/main/docs/TETHER.md">Test a tethering client <span>↗</span></a>
+      <p>Simulate a shutter reply that never arrives or an interrupted transfer. A separate USB inspection reports what a camera advertises. Physical shutter release is disabled.</p>
       <a class="row" href="https://github.com/maam00/fujikit/blob/main/docs/FUJIFILM-PROTOCOL.md">Read the wire protocol <span>↗</span></a>
       <p>Implement USB PTP, Bluetooth and Wi-Fi support in another language. Compare your client’s USB commands with <a href="https://github.com/maam00/fujikit/tree/main/conformance">twelve simulated scenarios</a>.</p>
     </div>
