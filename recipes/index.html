@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Recipe Exchange · FujiKit</title>
+  <link rel="stylesheet" href="recipes.css">
+  <script defer src="exchange.js"></script>
+  <script defer src="builder.js"></script>
+</head>
+<body>
+  <header>
+    <a class="home" href="../">← FujiKit</a>
+    <nav aria-label="Reference">
+      <a href="https://github.com/maam00/fujikit/blob/main/docs/RECIPE-EXCHANGE.md">Format guide</a>
+      <a href="https://github.com/maam00/fujikit/tree/main/Apps/Darkroom">Darkroom</a>
+    </nav>
+  </header>
+  <main>
+    <p class="eyebrow">FujiKit &nbsp; / &nbsp; Recipe Exchange v1</p>
+    <h1>Make a camera recipe.</h1>
+    <p class="intro">Start with a look, adjust its settings and save the JSON for Darkroom. Everything runs in this tab. Your recipes stay on this device.</p>
+    <noscript>Enable JavaScript to edit or check recipes locally.</noscript>
+    <div id="tool" hidden>
+      <div class="modes" role="group" aria-label="Recipe mode">
+        <button id="create" type="button" aria-pressed="true">Build a recipe</button>
+        <button id="check" type="button" aria-pressed="false">Check existing JSON</button>
+      </div>
+      <div class="workbench">
+        <form id="builder" autocomplete="off" spellcheck="false">
+          <div class="starter">
+            <label for="preset">Starting recipe</label>
+            <div class="row">
+              <select id="preset" aria-describedby="preset-help"></select>
+              <button type="button" id="reset">Reset</button>
+            </div>
+            <p id="preset-help" class="note">Changing the starting recipe replaces your edits.</p>
+            <a class="jump" href="#result-heading">Skip to download ↓</a>
+          </div>
+          <div id="fields"></div>
+        </form>
+        <section id="checker" hidden>
+          <h2><label for="pasted">Paste recipe JSON</label></h2>
+          <p id="paste-help">Check one recipe, a list, a day plan or a moment plan. Up to seven looks and 1 MiB. Downloads keep the text in this field.</p>
+          <textarea id="pasted" rows="22" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="paste-help status"></textarea>
+          <button id="example" type="button">Use example pack</button>
+        </section>
+        <section class="result" aria-labelledby="result-heading">
+          <h2 id="result-heading" tabindex="-1">Your recipe</h2>
+          <p id="status" role="status" aria-atomic="true"></p>
+          <div class="actions">
+            <button id="download" class="primary" type="button">Download JSON ↓</button>
+            <button id="copy" type="button">Copy JSON</button>
+          </div>
+          <p id="feedback" role="status" aria-atomic="true"></p>
+          <pre id="preview" aria-label="Recipe JSON" tabindex="0"></pre>
+          <h3>Use it in Darkroom</h3>
+          <p>Choose <strong>Camera looks</strong>, then <strong>Looks</strong> and select your JSON file. Developing a RAF requires a connected X100VI.</p>
+          <p class="note">This checks the file format. The camera and the original exposure determine which settings can be applied.</p>
+        </section>
+      </div>
+    </div>
+  </main>
+  <footer>
+    <a href="../">← Back to FujiKit</a>
+    <a href="https://github.com/maam00/fujikit/blob/main/conformance/recipe-v1/schema.json">JSON Schema ↗</a>
+  </footer>
+</body>
+</html>
