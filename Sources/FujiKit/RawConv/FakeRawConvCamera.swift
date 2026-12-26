@@ -6,6 +6,7 @@
 // carry exactly that many bytes of a RAF for the same model, and D185 writes must keep the profile's length. Its
 // "render" is canned bytes; it never processes anything, so nothing it returns is ever Fuji color.
 import Foundation
+import ImageIO
 
 public actor FakeRawConvCamera: PTPTransport {
     public struct Config: Sendable {
@@ -16,8 +17,8 @@ public actor FakeRawConvCamera: PTPTransport {
         public var advertiseRawConv = true
         public var profile: Data = FakeRawConvCamera.sampleProfile()
         /// What a full render returns.
-        public var renderBytes: Data = FakeRawConvCamera.tinyJPEG(width: 3888, height: 2592)
-        public var thumbBytes: Data = FakeRawConvCamera.tinyJPEG(width: 640, height: 480)
+        public var renderBytes: Data = FakeRawConvCamera.fullImage
+        public var thumbBytes: Data = FakeRawConvCamera.previewImage
         public var supportsThumb = true
         /// GetObjectHandles calls that return nothing before the render appears.
         public var pollsUntilReady = 2
@@ -217,6 +218,20 @@ public actor FakeRawConvCamera: PTPTransport {
         d.append(Data(count: off - d.count))
         for v in params { d.appendLE32(UInt32(bitPattern: v)) }
         return d
+    }
+
+    // Exercise the same JPEG validation as the camera path with synthetic, uniform grayscale pixels.
+    private static let fullImage = sampleJPEG(width: 3888, height: 2592)
+    private static let previewImage = sampleJPEG(width: 640, height: 480)
+
+    private static func sampleJPEG(width: Int, height: Int) -> Data {
+        let bytes = NSMutableData()
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0),
+              let image = context.makeImage(),
+              let destination = CGImageDestinationCreateWithData(bytes, "public.jpeg" as CFString, 1, nil) else { return Data() }
+        CGImageDestinationAddImage(destination, image, nil)
+        return CGImageDestinationFinalize(destination) ? bytes as Data : Data()
     }
 
     /// Smallest bytes that sniff as a JPEG and carry a size (SOI, SOF0, EOI). Not decodable; tests only.

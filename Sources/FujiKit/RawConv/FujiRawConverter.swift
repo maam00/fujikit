@@ -13,12 +13,14 @@
 //   1016 SetDevicePropValue D183 = u16 0 or 1 (0 = preview conversion, 1 = full conversion; no other value is
 //        known to be used)
 //   1007 GetObjectHandles [0xFFFFFFFF,0,0] until a new handle appears (30 s cap)
-//   1009 GetObject (or 100A GetThumb for a fast preview), then 100B DeleteObject
+//   1009 GetObject (or 100A GetThumb for a fast preview)
+//   100B DeleteObject only for a validated full JPEG with one unambiguous new handle in confirmed RAW mode.
 //
 // Differences from FilmKit, on purpose: we wait for a handle that wasn't there before the trigger (FilmKit takes the
 // first handle, which would return a stale object or the RAF itself if the camera listed it); a timeout is reported as
 // a wedge with power-cycle instructions (rawji __main__.py:419-424 observes that retrying makes it worse).
 import Foundation
+import ImageIO
 
 public enum RawConvError: Error, LocalizedError, CustomStringConvertible, Equatable, Sendable {
     case notRAF(String)
@@ -235,6 +237,8 @@ public actor FujiRawConverter {
     public private(set) var deviceInfo = PTPDeviceInfo()
     public private(set) var baseProfile: D185Profile?
     public private(set) var rafModel: String?
+    private var confirmedRawMode = false
+    private var busy = false
 
     public init(transport: any PTPTransport, timing: Timing = .camera, log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.transport = transport
@@ -248,6 +252,13 @@ public actor FujiRawConverter {
     /// USB RAW CONV./BACKUP RESTORE (D16E = 6). Missing RAW-conversion codes in DeviceInfo are reported, not fatal.
     @discardableResult
     public func connect(timeout: Duration = .seconds(30)) async throws -> CameraInfo {
+        guard !busy else { throw CameraError.invalid("A RAW conversion or upload is already in progress.") }
+        busy = true
+        defer { busy = false }
+        confirmedRawMode = false
+        baseProfile = nil
+        rafModel = nil
+        deviceInfo = PTPDeviceInfo()
         try await transport.open(timeout: timeout)
         let info: PTPResult
         do {
@@ -281,11 +292,15 @@ public actor FujiRawConverter {
         }
         if !missing.isEmpty { log("DeviceInfo doesn't list \(missing.joined(separator: ", ")); trying anyway (macOS forwards unlisted codes)") }
         if mode == nil { log("couldn't read the USB mode (D16E); assuming RAW CONV.") }
+        confirmedRawMode = mode == 6
         return CameraInfo(model: deviceInfo.model, firmware: deviceInfo.deviceVersion, usbMode: mode, identity: identity,
                           notAdvertised: missing)
     }
 
     public func disconnect() async {
+        confirmedRawMode = false
+        baseProfile = nil
+        rafModel = nil
         await transport.close()
     }
 
@@ -319,6 +334,9 @@ public actor FujiRawConverter {
 
     /// Upload a RAF (900C + 900D) and read the base profile. Call once per photo; then `render` as many looks as you like.
     public func loadRaf(data: Data) async throws -> LoadResult {
+        guard !busy else { throw CameraError.invalid("A RAW conversion or upload is already in progress.") }
+        busy = true
+        defer { busy = false }
         guard let model = RAFHeader.model(data) else { throw RawConvError.notRAF("no FUJIFILMCCD-RAW header") }
         let cam = deviceInfo.model
         if !cam.isEmpty, !model.isEmpty, cam.uppercased() != model.uppercased() {
@@ -371,17 +389,28 @@ public actor FujiRawConverter {
     // MARK: Render
 
     /// Patch the base profile with `settings` and render. Returns the image and what was changed.
+    /// Pass `beforeCleanup` to validate and persist the downloaded bytes. Throw to leave the object on the camera.
     public func render(
-        _ settings: RenderSettings, layout: D185Layout = .filmKit, start: StartValue = .zero, thumbnail: Bool = false
+        _ settings: RenderSettings, layout: D185Layout = .filmKit, start: StartValue = .zero, thumbnail: Bool = false,
+        beforeCleanup: (@Sendable (Data) throws -> Void)? = nil
     ) async throws -> (RenderResult, D185Patch.Result) {
         guard let base = baseProfile else { throw RawConvError.noRafLoaded }
         let patch = try D185Patch.apply(settings, to: base, layout: layout)
-        let result = try await render(profile: patch.profile, start: start, thumbnail: thumbnail)
+        let result = try await render(profile: patch.profile, start: start, thumbnail: thumbnail, beforeCleanup: beforeCleanup)
         return (result, patch)
     }
 
     /// Render with exactly this profile (e.g. the base, unchanged, for the fidelity test).
-    public func render(profile: D185Profile, start: StartValue = .zero, thumbnail: Bool = false) async throws -> RenderResult {
+    /// The callback runs before any cleanup attempt. Only a complete, full-object JPEG in confirmed RAW mode
+    /// is eligible for cleanup. A thumbnail alone cannot establish the type of the underlying object.
+    public func render(
+        profile: D185Profile, start: StartValue = .zero, thumbnail: Bool = false,
+        beforeCleanup: (@Sendable (Data) throws -> Void)? = nil
+    ) async throws -> RenderResult {
+        // Actor isolation alone does not prevent another render entering while we await a USB transaction.
+        guard !busy else { throw CameraError.invalid("A RAW conversion or upload is already in progress.") }
+        busy = true
+        defer { busy = false }
         guard let base = baseProfile else { throw RawConvError.noRafLoaded }
         guard profile.bytes.count == base.bytes.count else {
             throw RawConvError.profileSizeChanged(expected: base.bytes.count, got: profile.bytes.count)
@@ -391,6 +420,7 @@ public actor FujiRawConverter {
 
         var t = ContinuousClock.now
         let stale = try await handles("listing objects before the render")
+        let baseline = Set(stale)
         if !stale.isEmpty { log("objects already listed before the render (ignored): \(stale.map { String(format: "0x%08X", $0) })") }
 
         let r1 = try await checked("sending the profile (D185)") {
@@ -413,8 +443,12 @@ public actor FujiRawConverter {
         let deadline = ContinuousClock.now + timing.renderTimeout
         while handle == nil {
             polls += 1
-            let now = try await handles("waiting for the render")
-            handle = now.first { !stale.contains($0) }
+            let now = Set(try await handles("waiting for the render"))
+            let added = now.subtracting(baseline)
+            guard baseline.isSubset(of: now), added.count <= 1 else {
+                throw CameraError.invalid("The camera object list changed unexpectedly. Cannot identify a unique render.")
+            }
+            handle = added.first
             if handle != nil { break }
             if ContinuousClock.now >= deadline {
                 throw RawConvError.wedged("waiting for the render (nothing after \(timing.renderTimeout), \(polls) polls)")
@@ -431,7 +465,7 @@ public actor FujiRawConverter {
             let th = try await checked("downloading the thumbnail (GetThumb)") {
                 try await transport.command(Op.getThumb, [handle], timeout: timing.downloadTimeout)
             }
-            if th.isOK, !th.data.isEmpty {
+            if th.isOK, !th.responseMissing, !th.data.isEmpty {
                 data = th.data
                 usedThumb = true
             } else {
@@ -447,14 +481,29 @@ public actor FujiRawConverter {
         }
         steps.append(Step(name: usedThumb ? "thumb" : "download", ms: Self.ms(since: t), bytes: data.count))
 
-        t = ContinuousClock.now
-        if let del = try? await transport.command(Op.deleteObject, [handle], timeout: timing.commandTimeout), !del.isOK {
-            log("DeleteObject(0x\(String(handle, radix: 16))) answered \(PTP.Response.name(del.code)) (not fatal)")
+        let kind = RenderedImageKind(sniffing: data)
+        guard kind != .unknown, kind != .jpeg || Self.isCompleteJPEG(data) else {
+            throw CameraError.invalid("Empty, incomplete or unrecognized RAW conversion result. No object was deleted.")
         }
-        steps.append(Step(name: "delete", ms: Self.ms(since: t)))
+        try Task.checkCancellation()
+        try beforeCleanup?(data)
 
-        guard !data.isEmpty else { throw RawConvError.refused("to hand over the render", code: PTP.Response.generalError, hint: "It sent 0 bytes.") }
-        return RenderResult(data: data, kind: RenderedImageKind(sniffing: data), handle: handle, thumbnail: usedThumb,
+        if confirmedRawMode, !usedThumb, kind == .jpeg {
+            t = ContinuousClock.now
+            // Persistence can be slow. Refuse cleanup if the camera's object set changed in the meantime.
+            let current = Set(try await handles("verifying the render before cleanup"))
+            guard current == baseline.union([handle]), confirmedRawMode else {
+                throw CameraError.invalid("Camera objects changed before cleanup. No object was deleted.")
+            }
+            try Task.checkCancellation()
+            let deletion = try? await transport.command(Op.deleteObject, [handle], timeout: timing.commandTimeout)
+            let confirmed = deletion?.isOK == true && deletion?.responseMissing == false
+            if !confirmed { log("Temporary render cleanup was not confirmed.") }
+            steps.append(Step(name: confirmed ? "delete" : "delete unconfirmed", ms: Self.ms(since: t)))
+        } else {
+            log("Leaving the camera object in place. Cleanup requires a full JPEG in confirmed RAW mode.")
+        }
+        return RenderResult(data: data, kind: kind, handle: handle, thumbnail: usedThumb,
                             steps: steps, totalMs: Self.ms(since: t0), staleHandles: stale)
     }
 
@@ -467,19 +516,36 @@ public actor FujiRawConverter {
         }
         try requireOK(r, "to list objects (GetObjectHandles)", hint: "")
         let b = [UInt8](r.data)
-        guard b.count >= 4 else { return [] }
-        let n = Int(LE.u32(b, 0))
-        return (0..<min(n, (b.count - 4) / 4)).map { LE.u32(b, 4 + $0 * 4) }
+        guard b.count >= 4, (b.count - 4).isMultiple(of: 4), Int(LE.u32(b, 0)) == (b.count - 4) / 4 else {
+            throw CameraError.invalid("Incomplete or malformed object list. Cannot identify a render.")
+        }
+        let list = stride(from: 4, to: b.count, by: 4).map { LE.u32(b, $0) }
+        // 0xffffffff can mean all objects in DeleteObject. Never pass a reserved or ambiguous handle.
+        guard !list.contains(0), !list.contains(UInt32.max), Set(list).count == list.count else {
+            throw CameraError.invalid("Reserved or duplicate camera object handle. Cannot identify a render.")
+        }
+        return list
+    }
+
+    private static func isCompleteJPEG(_ data: Data) -> Bool {
+        guard data.suffix(2) == Data([0xff, 0xd9]), let size = JPEGSize.of(data),
+              size.width > 0, size.height > 0,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetStatus(source) == .statusComplete else { return false }
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                       kCGImageSourceThumbnailMaxPixelSize: 16] as CFDictionary
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options) != nil
+            && CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete
     }
 
     private func readU16(_ id: UInt16) async throws -> Int? {
         guard let r = try? await transport.command(PTP.Op.getDevicePropValue, [UInt32(id)], timeout: timing.commandTimeout),
-              r.isOK, r.data.count >= 2 else { return nil }
+              r.isOK, !r.responseMissing, r.data.count >= 2 else { return nil }
         return Int(LE.u16([UInt8](r.data), 0))
     }
 
     private func requireOK(_ r: PTPResult, _ what: String, hint: String) throws {
-        if r.responseMissing { log("warning: no PTP response container for \(what); assuming OK") }
+        guard !r.responseMissing else { throw CameraError.invalid("Missing PTP response for \(what). Stopping RAW conversion.") }
         guard r.isOK else { throw RawConvError.refused(what, code: r.code, hint: hint) }
     }
 
