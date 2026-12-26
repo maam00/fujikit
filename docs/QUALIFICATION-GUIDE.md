@@ -1,6 +1,23 @@
 # Help verify USB recipe support for your Fujifilm camera
 
-Use a Mac and a USB data cable. This guide tests one exact camera model and firmware version. It never unlocks writing. Maintainers review hardware records before enabling support.
+You can look up your camera and request support in Darkroom without a cable or Terminal. Verifying USB recipe writes takes a separate, supervised test on the exact camera model and firmware. Maintainers review hardware records before enabling support.
+
+## Check in Darkroom
+
+1. Open **Camera compatibility**. Choose the model and type the exact firmware version, including both digits after the point. The lookup runs offline against FujiKit’s compatibility table. Each verified combination links to its [hardware record](../records/verified/).
+2. Optionally, connect just one Fujifilm with a USB data cable in **USB RAW CONV./BACKUP RESTORE** and click **Read from USB**. Darkroom requests device information once. It discards the serial number and keeps the model, firmware and count of advertised slot properties. It never selects a slot, reads a recipe, downloads a photo or changes a setting during this check.
+3. Choose **Review report**. A manual lookup is a support request. A USB report adds the count of advertised properties. This count cannot establish whether writes work. Some cameras omit properties they support.
+4. To contribute, click **Copy report**, then **Open GitHub issue form**. Choose **FujiKit Darkroom (read-only check)** and the feature you want. Paste the reviewed text into the redacted output field. Leave the hardware test boxes unchecked. Nothing is submitted until you post the public issue yourself.
+
+If the model isn't listed, use the [Add Camera form](https://github.com/maam00/fujikit/issues/new?template=add_camera.yml) to request it. Give the model and version and explain that no test ran. Never post a backup, log, photo or serial number.
+
+**Check each feature separately.** The verified list covers writing custom recipe slots over USB. Darkroom offers in-camera RAW development as a separate X100VI preview. USB JPEG import needs a complete listing in **USB CARD READER** mode. You can also open JPEGs and PNGs from a folder without connecting a camera.
+
+## X-T5 on firmware 4.32
+
+USB recipe slots remain read-only in this build. A [third-party browser test](../records/community/X-T5-4.32.json) passed. A native Mac run exposed a Grain Off restore comparison problem in [issue #31](https://github.com/maam00/fujikit/issues/31). The comparison was fixed in 0.2.7. A new owner-supervised Mac test, including the restart and exact restore checks, is still needed.
+
+If you own this combination, the Darkroom report is a safe first contribution. For the full test, install the latest [fuji command-line tool](../README.md), rehearse offline, and follow the supervised steps below only if you can spare the last custom slot. Review the final `record.json` and share it on issue #31. A rehearsal or a read-only check cannot qualify the camera.
 
 ## Try the process offline
 

@@ -5,7 +5,11 @@ body:
   - type: markdown
     attributes:
       value: |
-        Never attach backups, serial numbers or private session folders. If you used the guide, review and submit only the real camera’s final `record.json`. Rehearsals cannot qualify hardware. `fuji qualify-usb --out record.json` redacts serial numbers automatically.
+        This issue is public. Never attach backups, serial numbers, logs, photos or private session folders.
+
+        In Darkroom, choose **Review report** and copy only the text shown. Leave the hardware test boxes unchecked. A manual lookup is a request for support. A USB identification is a read-only observation.
+
+        For the supervised test, review and submit only the real camera’s final `record.json`. Rehearsals cannot qualify hardware. Remove the serial suffix if sharing output from `fuji info --json`.
   - type: input
     id: model
     attributes:
@@ -31,8 +35,9 @@ body:
     id: tool
     attributes:
       label: Tool used
-      description: A record from the `fuji` CLI can make a firmware verified. A record from a port or fork is listed as a community report.
+      description: Only a reviewed, successful native qualification on real hardware can establish USB slot-write support.
       options:
+        - FujiKit Darkroom (read-only check)
         - fuji CLI (this repo)
         - A port or fork (name it and link the commit below)
     validations:
@@ -40,12 +45,20 @@ body:
   - type: input
     id: tool_detail
     attributes:
-      label: fuji version, or the port's name and commit
-      placeholder: "e.g. fuji 0.2.4, or FilmKit Studio fork @ 25005b7"
+      label: App or command-line version, or the port's name and commit
+  - type: dropdown
+    id: feature
+    attributes:
+      label: What would you like to use?
+      options:
+        - USB recipe slots
+        - In-camera RAW development
+        - Photo import
+        - Another feature
   - type: textarea
     id: record
     attributes:
-      label: Redacted output from `fuji info` or `fuji qualify-usb`
+      label: Redacted output from Darkroom, `fuji info`, `fuji qualify-guide` or `fuji qualify-usb`
       render: json
     validations:
       required: true
@@ -56,6 +69,6 @@ body:
       options:
         - label: Confirmed no raw `.dat` backup or serial number is included
           required: true
-        - label: Ran `fuji qualify-usb` (write, readback, protected-slot check, exact restore)
-        - label: Ran it with `--full` (every film simulation, white balance, grain and chrome value)
-        - label: Power-cycled camera and passed `--restart-check`
+        - label: Ran the supervised slot test (write, readback, protected-slot check, exact restore)
+        - label: Ran the full sweep of film simulation, white balance, grain and chrome values
+        - label: Power-cycled the camera and passed the restart check
