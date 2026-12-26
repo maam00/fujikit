@@ -14,11 +14,13 @@
 
 ### From a shoot to a finished edit
 
+**No camera handy?** Click **Try a sample shoot** for an offline magazine, carousel and Stories from eight [NASA photographs](Apps/Darkroom/Sample/CREDITS.txt). Swap frames, remake an edition, or teach an experimental local preference profile from choices you review. Check your model and firmware in **Camera guide** before connecting.
+
 Open [Darkroom](Apps/Darkroom) on your Mac. Connect your X100VI in USB CARD READER mode, choose **Camera looks** and click **Develop my shoot**. After copying the files, Darkroom prompts you to switch to USB RAW CONV./BACKUP RESTORE and reconnect. The camera develops your picks. Darkroom makes a magazine, a carousel and Stories for each look, plus a mixed edit. Start with a folder of RAFs to skip the mode change.
 
 **Existing JPEGs** works with a connected card reader camera or a local JPEG/PNG folder. You can also bring a [Dial In](https://github.com/maam00/dialin-tools) plan or preserve an already reviewed sequence. The automatic edit runs locally. No account or API key needed.
 
-[Download the Apple silicon preview](https://github.com/maam00/fujikit/releases/latest) · [Quick start, limits and build instructions](Apps/Darkroom). Ad hoc signed, without Developer ID notarization. The new USB workflow has been tested with simulated hardware.
+[Download the Apple silicon DMG or ZIP](https://github.com/maam00/fujikit/releases/latest) · [Install and verify](Apps/Darkroom/PACKAGING.md) · [Quick start and limits](Apps/Darkroom). Ad hoc signed, without Developer ID notarization. The new USB workflow has been tested with simulated hardware.
 
 ### The toolkit
 

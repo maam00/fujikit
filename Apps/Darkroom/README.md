@@ -4,14 +4,22 @@ Turn one shoot into a PDF magazine, a 4:5 carousel and a set of Stories. Start w
 
 ## Get the app
 
-[Download the Mac preview](https://github.com/maam00/fujikit/releases/latest). The Darkroom ZIP targets Apple silicon and macOS 15 or later. The preview is ad hoc signed, without Developer ID notarization. macOS may block the download. To build a local copy instead, use a checkout of this repository and Xcode 16 or newer.
+[Download the Mac preview](https://github.com/maam00/fujikit/releases/latest). The [drag-to-install DMG and ZIP](PACKAGING.md) target Apple silicon and macOS 15 or later. The preview is ad hoc signed, without Developer ID notarization. macOS may block the download. To build a local copy instead, use a checkout of this repository and Xcode 16 or newer.
 
 ```sh
 Apps/Darkroom/build.sh
 open "Apps/Darkroom/.build/FujiKit Darkroom.app"
 ```
 
+## First edit in one click
+
+Open the app and click **Try a sample shoot**. Darkroom uses the [eight bundled NASA archive JPEGs](Sample/CREDITS.txt). It saves a five-picture magazine, carousel and Stories to a fresh shoot folder and opens the PDF. Use **Show folder** to see all three formats and credits. This is a local layout example with existing photographs. It skips USB and personal selection. Selections may vary with the Mac’s Vision version.
+
+Choose **New shoot** to start again. **Camera guide** works offline with a manually entered model and firmware. The optional identification button requests device information only. A manual lookup or identification does not validate rendering or slot writes. See [camera testing](../../docs/QUALIFICATION-GUIDE.md).
+
 ## Make a trip edition
+
+When editing JPEGs from a folder, the picks appear first, followed by the other source files. Keep the source folder available while comparing them. Unpick and pick frames to set their order. **Remake** writes a separate revision. A verified Dial In sequence stays in its reviewed order unless you change the picks yourself.
 
 | Source | Choose | What happens |
 | --- | --- | --- |
@@ -87,3 +95,11 @@ swift test --package-path Apps/Darkroom
 ```
 
 The tests use synthetic images and a simulated USB transport. They cover a single RAF upload, multiple looks, refusal of the wrong model, malformed images, a save collision, recipe import, layout dimensions and export order.
+
+## Personal selection and updates
+
+Open **Personal selection** on the welcome screen or in the gear menu. This experiment starts off. To teach it, enable the toggle and either change the picks in a reviewed grid or choose two separate JPEG/PNG folders containing your favorites and the alternatives you actually passed over. Check every unpicked frame before choosing **Learn**. Learning uses all readable unpicked frames in that grid as alternatives. Repeating a lesson adds weight again. You can also use **Add photos** to compare a small set without starting an edit.
+
+Future automatic selections and mixed camera-look choices use a limited adjustment based on light, color, detail and composition. Results can get worse. The CLI, sample and reviewed Dial In sequences ignore the profile. No automatic training takes place. The local profile at `~/Library/Application Support/FujiKit Darkroom/taste-v1.json` contains aggregate numeric preferences, counts and settings. Disabling it preserves the file. **Forget preferences** erases it. Your shoot folders, originals, edit receipts and exported images stay separate.
+
+**Check for updates** in the gear menu requests public release details from GitHub. Automatic checks start off. Opting in allows one check on launch per day. GitHub receives your network address. These requests contain no photographs, model details or preferences. Release links open in your browser. Darkroom never downloads or executes a replacement automatically.

@@ -66,11 +66,14 @@ swift Icon.swift "$work/Darkroom.iconset"
 iconutil -c icns "$work/Darkroom.iconset" -o "$app/Contents/Resources/Darkroom.icns"
 cp ../../LICENSE ../../THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
 cp -R ../../third_party/licenses "$app/Contents/Resources/"
-if [[ -d Sample ]]; then
-  # Only the reviewed photographs and credits belong in the bundle.
-  mkdir "$app/Contents/Resources/Sample"
-  install -m 644 Sample/*.jpg Sample/CREDITS.txt "$app/Contents/Resources/Sample/"
-fi
+# Include only the eight archive photos named in the reviewable manifest.
+mkdir "$app/Contents/Resources/Sample"
+(cd Sample && shasum -a 256 -c SHA256SUMS)
+while read -r _ photo; do
+  [[ "$photo" =~ ^iss[0-9]+e[0-9]+\.jpg$ ]] || exit 1
+  install -m 644 "Sample/$photo" "$app/Contents/Resources/Sample/"
+done < Sample/SHA256SUMS
+install -m 644 Sample/CREDITS.txt "$app/Contents/Resources/Sample/"
 plutil -lint "$app/Contents/Info.plist"
 if [[ -n "$identity" ]]; then
   codesign --force --options runtime --timestamp --sign "$identity" "$app"
@@ -100,8 +103,8 @@ FujiKit Darkroom for Mac
 
 1. Drag FujiKit Darkroom onto Applications in this window.
 2. Eject the disk image. Open FujiKit Darkroom from Applications.
-3. To try it without a camera, choose Photo folder, then Existing JPEGs.
-   Pick a folder of photos and choose Make my edition.
+3. Choose Try a sample shoot to edit eight NASA JPEGs without a camera.
+   For your own photos, choose Photo folder, Existing JPEGs, then Make my edition.
 
 Your originals stay in place. Review the exported pictures before sharing.
 

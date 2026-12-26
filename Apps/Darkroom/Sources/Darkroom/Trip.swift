@@ -10,6 +10,7 @@ enum Trip {
         let frames: [Frame]
         let picks: [URL]
         let folder: URL
+        let title: String
     }
     struct Input {
         let files: [URL]
@@ -198,8 +199,15 @@ enum Trip {
                 note: input.reviewed ? "Verified Dial In sequence." : "Local photo. No new RAW conversion.")] }
         }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return try await finish(groups, title: name.isEmpty ? (input.title ?? "Field Notes") : name,
+        let output = try await finish(groups, title: name.isEmpty ? (input.title ?? "Field Notes") : name,
             into: root, reviewedHashes: input.reviewedHashes, taste: taste, route: raw ? (rehearsal == nil ? "camera" : "simulation") : (input.reviewed ? "dialin" : "local"), progress: progress)
+        // Keep local alternatives available for a second edit. Only the picks are copied.
+        guard !raw, !input.reviewed else { return output }
+        let winners = Set(selected)
+        let alternatives = input.files.filter { !winners.contains($0) }.map {
+            Frame(url: $0, label: $0.lastPathComponent, note: "Unpicked source file. Keep this folder available while reviewing.")
+        }
+        return Output(frames: output.frames + alternatives, picks: output.picks, folder: root, title: output.title)
     }
 
     static func finish(_ groups: [[Frame]], title: String, into root: URL, reviewedHashes: [String] = [], taste: Taste.Profile? = nil, route: String,
@@ -266,6 +274,6 @@ enum Trip {
             }
         }
         try encoder.encode(receipt).write(to: root.appendingPathComponent("edit.json"), options: .withoutOverwriting)
-        return Output(frames: display.flatMap { $0 }, picks: copies, folder: root)
+        return Output(frames: display.flatMap { $0 }, picks: copies, folder: root, title: title)
     }
 }

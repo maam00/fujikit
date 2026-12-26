@@ -1,9 +1,13 @@
-## FujiKit 0.6.0 · Trip Edit
+## FujiKit 0.7.0 · Try a shoot
 
-Download the **Darkroom ZIP** for Apple silicon Macs with macOS 15 or newer. Open a folder of JPEGs, choose **Existing JPEGs**, and click **Make my edition**. You get a magazine PDF, numbered 4:5 carousel frames and 9:16 Stories. The app selects up to 12 photographs by default and keeps full-resolution picks separately.
+[Download Darkroom for Apple silicon](https://github.com/maam00/fujikit/releases/download/v0.7.0/FujiKit-Darkroom-v0.7.0-macos-arm64.dmg) · [Install and verify](https://github.com/maam00/fujikit/blob/v0.7.0/Apps/Darkroom/PACKAGING.md) · [Source](https://github.com/maam00/fujikit/tree/v0.7.0)
 
-**Camera looks** sends selected X100VI RAFs to the camera for development. Start in USB CARD READER, click **Develop my shoot**, then switch to USB RAW CONV./BACKUP RESTORE and reconnect when prompted. Darkroom makes an edition per look and a mixed edit. A local RAF folder skips the card-reader step.
+Requires macOS 15 or newer. The DMG and ZIP contain the same ad hoc signed preview. It has no Developer ID notarization. macOS may block it. Keep your security settings in place. The separate **fuji** tarball contains the CLI.
 
-[Dial In](https://github.com/maam00/dialin-tools) users can bring a planner palette or preserve a finished sequence with verified image hashes. The new `photos edition` command also works on a plain photo folder.
+- **Try a sample shoot** turns eight bundled [NASA archive photos](https://github.com/maam00/fujikit/blob/v0.7.0/Apps/Darkroom/Sample/CREDITS.txt) into a five-photo PDF magazine, 4:5 carousel and 9:16 Stories. This offline JPEG exercise demonstrates editing and layout. NASA does not endorse this project.
+- **Review your edit.** Open a JPEG folder, swap in alternatives from the same shoot and choose **Remake**. Bring a finished [Dial In](https://github.com/maam00/dialin-tools) sequence to preserve its exact order and title.
+- **Personal selection** is experimental, optional and local. Teach it using reviewed choices. Turn it off or erase it at any time.
+- **Camera guide** distinguishes firmware evidence, USB identification and actual camera tests. Preview a redacted report before sharing it.
+- **Check for updates** is manual unless you opt into launch checks. Downloads and installation stay in your hands.
 
-[Quick start and limits](https://github.com/maam00/fujikit/tree/v0.6.0/Apps/Darkroom). The app is ad hoc signed and has no Developer ID notarization. macOS may block downloads. The USB workflow was tested with simulated hardware. This release adds no new verified bodies. The separate **fuji tarball** contains the command-line tool.
+For X100VI camera rendering, start in USB CARD READER. Choose **Camera looks** and **Develop my shoot**. Switch to USB RAW CONV./BACKUP RESTORE and reconnect only when prompted. This end-to-end handoff has been rehearsed with a simulated camera. Physical validation is still pending. No new camera write permissions were added.

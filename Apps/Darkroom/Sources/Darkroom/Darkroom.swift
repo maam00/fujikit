@@ -40,7 +40,7 @@ private struct Proof: View {
             guard !Task.isCancelled else { return }
             photo = decoded
             invalid = decoded == nil
-        }
+        }.onDisappear { photo = nil }
     }
 }
 
@@ -63,7 +63,15 @@ private struct Workspace: View {
     @State private var tripCount = 12
     @State private var cameraLooks = true
     @State private var edition: URL?
+    @State private var editionRoot: URL?
     @State private var showPalette = false
+    @State private var showGuide = false
+    @State private var preferences = false
+    @State private var updates = false
+    @State private var available: String?
+    @State private var initial = Set<URL>()
+    @AppStorage(Releases.setting) private var automatic = false
+    @AppStorage(Releases.checked) private var last: Double = 0
     @State private var job: Task<Void, Never>?
     @State private var stopping = false
     @State private var enabled = Set(Session.defaults.map(\.name))
@@ -90,6 +98,15 @@ private struct Workspace: View {
                 Button("Add photos…", systemImage: "photo.stack", action: addPhotos)
                     .keyboardShortcut("o", modifiers: .command)
                 Button("Open RAF…", systemImage: "camera", action: chooseRAF)
+                Menu {
+                    Button("Camera guide…") { showGuide = true }
+                    Button("Personal selection…") { preferences = true }
+                    Button(available == nil ? "Check for updates…" : "Update available…") { updates = true }
+                } label: {
+                    Image(systemName: available == nil ? "gearshape" : "arrow.down.circle.fill")
+                }.menuStyle(.borderlessButton).fixedSize()
+                    .accessibilityLabel("Camera guide, personal selection and updates")
+                    .help("Camera guide, personal selection and updates")
             }.padding(.horizontal, 22).frame(height: 65)
             Divider()
             if frames.isEmpty {
@@ -104,7 +121,7 @@ private struct Workspace: View {
                     Text(busy)
                 } else {
                     if !frames.isEmpty {
-                        Button("New shoot") { frames = []; picks = []; focus = nil; saved = nil; edition = nil; blind = false; tripTitle = "" }
+                        Button("New shoot") { initial = []; frames = []; picks = []; focus = nil; saved = nil; edition = nil; blind = false; tripTitle = "" }
                             .help("Remove photos from this window. All files stay on disk.")
                     }
                     if let saved {
@@ -136,6 +153,18 @@ private struct Workspace: View {
                 }
             }
         }
+        .sheet(isPresented: $showGuide) { CameraGuide() }
+        .sheet(isPresented: $preferences) {
+            let selection = Set(picks)
+            PhotoPreferences(favorites: picks, passed: frames.map(\.url).filter { !selection.contains($0) },
+                             changed: initial != selection)
+        }
+        .sheet(isPresented: $updates) { UpdateSettings(available: $available) }
+        .task {
+            guard automatic, Releases.due(now: .now, last: last) else { return }
+            last = Date.now.timeIntervalSince1970
+            available = try? await Releases.check()
+        }
         .sheet(isPresented: $showPalette) {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Camera looks").font(.title.bold())
@@ -163,6 +192,13 @@ private struct Workspace: View {
                         "Use existing JPEGs and PNGs. Choose a Dial In finish folder to keep your reviewed sequence exactly as you picked it.")
                         .lineSpacing(3)
                     Text("On this Mac  ·  No account or uploads").font(.callout).foregroundStyle(.secondary)
+                    HStack {
+                        Button("Camera guide…") { showGuide = true }
+                        Button("Personal selection…") { preferences = true }
+                    }.buttonStyle(.link)
+                    if let available {
+                        Button("Darkroom " + available + " is available") { updates = true }.buttonStyle(.link)
+                    }
                 }.frame(maxWidth: 375, alignment: .leading)
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Shoot").font(.headline)
@@ -199,7 +235,7 @@ private struct Workspace: View {
                         Label(destination?.lastPathComponent ?? "Pictures / FujiKit Darkroom", systemImage: "folder")
                             .font(.callout).lineLimit(1)
                     }.buttonStyle(.link).help("Change save location. Use a private folder outside cloud sync.")
-                    Button(action: startTrip) {
+                    Button(action: { startTrip() }) {
                         Label(cameraLooks ? "Develop my shoot" : "Make my edition", systemImage: "book.pages")
                             .frame(maxWidth: .infinity)
                     }.controlSize(.large).buttonStyle(.borderedProminent)
@@ -207,6 +243,12 @@ private struct Workspace: View {
                     if cameraLooks {
                         Text("Uses the RAW profile and removes verified temporary renders from the camera. Leaves C1–C7 and card originals alone.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if Bundle.main.url(forResource: "Sample", withExtension: nil) != nil {
+                        Divider()
+                        Button("Try a sample shoot", systemImage: "play.circle") { startTrip(sample: true) }
+                            .buttonStyle(.link)
+                        Text("Eight NASA JPEGs → five picks. No camera needed.").font(.caption).foregroundStyle(.secondary)
                     }
                 }.padding(24).frame(width: 390, alignment: .leading)
                     .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 17))
@@ -225,8 +267,17 @@ private struct Workspace: View {
             : "Connect one Fujifilm in USB CARD READER. Copy up to 100 newest JPEGs from the last shoot day. Leave the camera connected until copying finishes."
     }
 
-    private func startTrip() {
-        let location = tripSource, raw = cameraLooks, looks = selected, limit = tripCount, title = tripTitle
+    private func startTrip(sample: Bool = false) {
+        let location: URL?
+        if sample {
+            guard let folder = Bundle.main.url(forResource: "Sample", withExtension: nil) else {
+                problem = "Sample shoot is missing from this copy of Darkroom."
+                return
+            }
+            location = folder
+        } else { location = tripSource }
+        let raw = !sample && cameraLooks, looks = selected, limit = sample ? 5 : tripCount
+        let title = sample ? "Earth from orbit" : tripTitle
         let chosen = destination
         busy = "Preparing the edit…"
         saved = nil
@@ -245,13 +296,21 @@ private struct Workspace: View {
                 }
                 let root = try Session.newFolder(in: parent, prefix: "Shoot " + ImportDay.today())
                 saved = root
-                let result = try await Trip.run(source: location, raw: raw, looks: looks, limit: limit, title: title, into: root) { message in
+                if sample, let location {
+                    try FileManager.default.copyItem(at: location.appendingPathComponent("CREDITS.txt"),
+                                                     to: root.appendingPathComponent("CREDITS.txt"))
+                }
+                let result = try await Trip.run(source: location, raw: raw, looks: looks, limit: limit, title: title,
+                                                into: root, useTaste: !sample) { message in
                     await MainActor.run { busy = message }
                 }
                 frames = result.frames
+                initial = Set(result.picks)
+                tripTitle = result.title
                 picks = result.picks
                 focus = nil
                 blind = false
+                editionRoot = root
                 edition = root.appendingPathComponent("Edition/Magazine.pdf")
                 if let edition { NSWorkspace.shared.open(edition) }
             } catch {
@@ -262,7 +321,7 @@ private struct Workspace: View {
     }
 
     private func redo() {
-        guard let saved else { return }
+        guard let saved = editionRoot else { return }
         let urls = picks, title = tripTitle
         busy = "Rebuilding your edition…"
         Task {

@@ -59,6 +59,23 @@ struct TripTests {
         #expect(throws: Failure.self) { try Trip.input(out, raw: false) }
     }
 
+    @Test func alternativesRemainAvailableWithoutCopying() async throws {
+        let root = try Session.newFolder(in: FileManager.default.temporaryDirectory, prefix: "Alternatives")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let input = try Session.newFolder(in: root, prefix: "Input")
+        let out = try Session.newFolder(in: root, prefix: "Output")
+        try image(0.9).write(to: input.appendingPathComponent("one.jpg"))
+        try image(0.1).write(to: input.appendingPathComponent("two.jpg"))
+        let edit = try await Trip.run(source: input, raw: false, looks: [], limit: 1, title: "A day", into: out) { _ in }
+        #expect(edit.title == "A day")
+        #expect(edit.frames.count == 2)
+        #expect(edit.picks.count == 1)
+        #expect(edit.frames.first?.url == edit.picks.first)
+        let original = try #require(edit.frames.last?.url)
+        #expect(try Trip.input(input, raw: false).files.contains(original))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: out.appendingPathComponent("Picks").path).count == 1)
+    }
+
     @Test func sequenceIsAuthoritative() async throws {
         let root = try Session.newFolder(in: FileManager.default.temporaryDirectory, prefix: "DialIn")
         defer { try? FileManager.default.removeItem(at: root) }
