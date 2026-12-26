@@ -349,6 +349,9 @@ public enum USBQualification {
             guard drift.isEmpty else {
                 throw CameraError.invalid("The camera no longer matches the backup (\(drift.prefix(6).joined(separator: ", "))). Nothing was written; run the whole qualification again.")
             }
+            // The previous restore verified the first run only. Once another write starts,
+            // a disconnect must never be reported as a successful restore.
+            record.checks.exactRestore = Check(.notRun, "Restart check in progress.")
             do {
                 let written = try await writeAndReadBack(cam, look: look, base: backup.slots[slot - 1], slot: slot, log: log)
                 guard written.write.result == .passed, written.readback.result == .passed else {
@@ -361,6 +364,7 @@ public enum USBQualification {
                     return Outcome(record: record)
                 }
                 record.restartProbeSHA256 = snapshotHash(written.snapshot)
+                record.checks.exactRestore = input.checks.exactRestore
                 record.checks.restartPersistence = Check(.notRun, "Pending: C\(slot) holds the test look, read back cleanly; switch the camera off and on, then run the restart check again.")
                 record.result = .restartPending
             } catch {
@@ -380,6 +384,8 @@ public enum USBQualification {
                     others.isEmpty ? nil : "other slots differed from the backup (\(others.prefix(6).joined(separator: ", ")))"]
                     .compactMap { $0 }.joined(separator: " and ") + ".")
         record.restartProbeSHA256 = nil
+        // Invalidate the first session's pass before the final restore can throw.
+        record.checks.exactRestore = Check(.notRun, "Restoring after the restart.")
         do {
             let restored = try await restoreAndCompare(cam, backup: backup, log: log)
             record.checks.exactRestore = restored.result == .passed

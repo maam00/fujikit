@@ -148,6 +148,7 @@ enum CLI {
             case _ where LiveCLI.commands.contains(o.command): try await LiveCLI.run(args)       // LiveCommands.swift
             case _ where BLETrialCLI.commands.contains(o.command): return try await BLETrialCLI.run(args) // BLETrialCommands.swift
             case _ where QualifyCLI.commands.contains(o.command): return try await QualifyCLI.run(args)   // QualifyCommands.swift
+            case "qualify-guide": return try await QualificationGuide.run(o)
             case _ where LookCountsCLI.commands.contains(o.command): return try LookCountsCLI.run(args)   // LookCountsCommands.swift
             case _ where SettingsMapCLI.commands.contains(o.command): return try SettingsMapCLI.run(args) // SettingsMapCommands.swift
             case "help", "-h", "--help":
@@ -237,6 +238,7 @@ enum CLI {
           look-counts <folder> [--kept <folder-or-list>] [--json]
                                      OFFLINE, read-only: frames shot per film simulation in a folder of camera files,
                                      overall and per day, and kept/shot with --kept (look-counts --help)
+          qualify-guide              check compatibility without writing. See qualify-guide --help for guided testing.
           qualify-usb \(USBQualification.flag) [--recipe look.json] [--backup f.json] [--out record.json]
           qualify-usb --restart-check --record record.json --backup f.json [\(USBQualification.flag)]
                                      the full USB write bar on C7 for firmware without verified writes (qualify-usb --help)
