@@ -82,7 +82,7 @@ struct RawCleanupTests {
         }
     }
 
-    @Test("Unconfirmed uploads stop before rendering. Unknown USB mode suppresses cleanup.")
+    @Test("Unconfirmed uploads stop before rendering. Unknown USB mode prevents uploads.")
     func unconfirmedSession() async throws {
         for op in [Op.sendObjectInfo, Op.sendObject2] {
             let replies = RawReplies(missing: op)
@@ -92,11 +92,11 @@ struct RawCleanupTests {
         let replies = RawReplies()
         await replies.camera.configure { $0.refuseOps.insert(PTP.Op.getDevicePropValue) }
         let converter = FujiRawConverter(transport: replies)
-        let info = try await converter.connect()
-        #expect(info.usbMode == nil)
+        await #expect(throws: CameraError.self) { try await converter.connect() }
         await replies.camera.configure { $0.refuseOps.removeAll() }
-        _ = try await converter.loadRaf(data: FakeRawConvCamera.tinyRAF())
-        _ = try await converter.render(.unchanged)
+        await #expect(throws: CameraError.self) { try await converter.loadRaf(data: FakeRawConvCamera.tinyRAF()) }
+        #expect(await !replies.camera.ops.contains(Op.sendObjectInfo))
+        #expect(await !replies.camera.ops.contains(Op.sendObject2))
         #expect(await !replies.camera.ops.contains(Op.deleteObject))
     }
 

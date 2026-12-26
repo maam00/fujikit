@@ -237,6 +237,7 @@ public actor FujiRawConverter {
     public private(set) var deviceInfo = PTPDeviceInfo()
     public private(set) var baseProfile: D185Profile?
     public private(set) var rafModel: String?
+    private var session: UInt64 = 0
     private var confirmedRawMode = false
     private var busy = false
 
@@ -259,21 +260,39 @@ public actor FujiRawConverter {
         baseProfile = nil
         rafModel = nil
         deviceInfo = PTPDeviceInfo()
+        let opening = session
+        try Task.checkCancellation()
         try await transport.open(timeout: timeout)
+        guard session == opening else { throw CancellationError() }
         let info: PTPResult
         do {
-            info = try await transport.command(PTP.Op.getDeviceInfo, timeout: timing.commandTimeout)
+            info = try await checked("reading camera identity", retryBusyRead: true) {
+                try await transport.command(PTP.Op.getDeviceInfo, timeout: timing.commandTimeout)
+            }
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             throw CameraError.needsUSBMode("GetDeviceInfo failed: \(error)")
         }
-        if info.isOK, let parsed = try? PTPDeviceInfo(parsing: info.data) { deviceInfo = parsed }
-        let mode = try await readU16(FujiProp.usbMode)
-        if let mode, mode != 6 {
+        guard info.isOK, !info.responseMissing, let parsed = try? PTPDeviceInfo(parsing: info.data),
+              !parsed.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw CameraError.needsUSBMode("Cannot identify the camera for RAW conversion.")
+        }
+        deviceInfo = parsed
+        let reply = try await checked("reading USB mode (D16E)", retryBusyRead: true) {
+            try await transport.command(PTP.Op.getDevicePropValue, [UInt32(FujiProp.usbMode)], timeout: timing.commandTimeout)
+        }
+        guard reply.isOK, !reply.responseMissing, reply.data.count == 2 else {
+            throw CameraError.needsUSBMode("Cannot confirm USB mode. Select USB RAW CONV./BACKUP RESTORE and reconnect.")
+        }
+        let mode = Int(LE.u16([UInt8](reply.data), 0))
+        if mode != 6 {
             let label = [5: "USB TETHER SHOOTING", 8: "webcam"][mode] ?? "mode \(mode)"
             throw CameraError.needsUSBMode("the camera is in \(label); RAW conversion needs USB RAW CONV./BACKUP RESTORE")
         }
         var identity: [String: String] = [:]
         for id in [FujiProp.tetherCondition, FujiProp.compatibilityCode] {
+            guard session == opening else { throw CancellationError() }
             if let r = try? await transport.command(PTP.Op.getDevicePropValue, [UInt32(id)], timeout: timing.commandTimeout),
                r.isOK, !r.data.isEmpty {
                 identity[String(format: "%04X", id)] = RawProp(id: id, bytes: r.data).stringValue ?? r.data.hexString
@@ -291,13 +310,15 @@ public actor FujiRawConverter {
             }
         }
         if !missing.isEmpty { log("DeviceInfo doesn't list \(missing.joined(separator: ", ")); trying anyway (macOS forwards unlisted codes)") }
-        if mode == nil { log("couldn't read the USB mode (D16E); assuming RAW CONV.") }
-        confirmedRawMode = mode == 6
+        try Task.checkCancellation()
+        guard session == opening else { throw CancellationError() }
+        confirmedRawMode = true
         return CameraInfo(model: deviceInfo.model, firmware: deviceInfo.deviceVersion, usbMode: mode, identity: identity,
                           notAdvertised: missing)
     }
 
     public func disconnect() async {
+        session &+= 1
         confirmedRawMode = false
         baseProfile = nil
         rafModel = nil
@@ -337,9 +358,10 @@ public actor FujiRawConverter {
         guard !busy else { throw CameraError.invalid("A RAW conversion or upload is already in progress.") }
         busy = true
         defer { busy = false }
-        guard let model = RAFHeader.model(data) else { throw RawConvError.notRAF("no FUJIFILMCCD-RAW header") }
+        guard confirmedRawMode else { throw CameraError.needsUSBMode("Connect in USB RAW CONV./BACKUP RESTORE before uploading a RAF.") }
+        guard let model = RAFHeader.model(data), !model.isEmpty else { throw RawConvError.notRAF("no FUJIFILMCCD-RAW header") }
         let cam = deviceInfo.model
-        if !cam.isEmpty, !model.isEmpty, cam.uppercased() != model.uppercased() {
+        if cam.uppercased() != model.uppercased() {
             throw RawConvError.wrongModel(raf: model, camera: cam)
         }
         baseProfile = nil
@@ -372,13 +394,16 @@ public actor FujiRawConverter {
     public func getProfile(refresh: Bool = false) async throws -> D185Profile {
         if !refresh, let baseProfile { return baseProfile }
         guard rafModel != nil else { throw RawConvError.noRafLoaded }
+        guard !busy else { throw CameraError.invalid("A RAW conversion or upload is already in progress.") }
+        busy = true
+        defer { busy = false }
         let p = try await readProfile()
         if baseProfile == nil { baseProfile = p }
         return p
     }
 
     private func readProfile() async throws -> D185Profile {
-        let r = try await checked("reading the profile (D185)") {
+        let r = try await checked("reading the profile (D185)", retryBusyRead: true) {
             try await transport.command(PTP.Op.getDevicePropValue, [UInt32(Prop.profile)], timeout: timing.commandTimeout)
         }
         try requireOK(r, "to give its RAW-conversion profile (D185)", hint: "The camera only answers once a RAF is loaded.")
@@ -462,7 +487,7 @@ public actor FujiRawConverter {
         var data = Data()
         var usedThumb = false
         if thumbnail {
-            let th = try await checked("downloading the thumbnail (GetThumb)") {
+            let th = try await checked("downloading the thumbnail (GetThumb)", retryBusyRead: true) {
                 try await transport.command(Op.getThumb, [handle], timeout: timing.downloadTimeout)
             }
             if th.isOK, !th.responseMissing, !th.data.isEmpty {
@@ -473,7 +498,7 @@ public actor FujiRawConverter {
             }
         }
         if data.isEmpty {
-            let obj = try await checked("downloading the render (GetObject)") {
+            let obj = try await checked("downloading the render (GetObject)", retryBusyRead: true) {
                 try await transport.command(Op.getObject, [handle], timeout: timing.downloadTimeout)
             }
             try requireOK(obj, "to hand over the render (GetObject)", hint: "")
@@ -511,7 +536,7 @@ public actor FujiRawConverter {
 
     /// GetObjectHandles(all storages, any format, any parent): u32 count + u32 handles.
     private func handles(_ what: String) async throws -> [UInt32] {
-        let r = try await checked(what) {
+        let r = try await checked(what, retryBusyRead: true) {
             try await transport.command(Op.getObjectHandles, [0xFFFF_FFFF, 0, 0], timeout: timing.commandTimeout)
         }
         try requireOK(r, "to list objects (GetObjectHandles)", hint: "")
@@ -538,21 +563,29 @@ public actor FujiRawConverter {
             && CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete
     }
 
-    private func readU16(_ id: UInt16) async throws -> Int? {
-        guard let r = try? await transport.command(PTP.Op.getDevicePropValue, [UInt32(id)], timeout: timing.commandTimeout),
-              r.isOK, !r.responseMissing, r.data.count >= 2 else { return nil }
-        return Int(LE.u16([UInt8](r.data), 0))
-    }
-
     private func requireOK(_ r: PTPResult, _ what: String, hint: String) throws {
         guard !r.responseMissing else { throw CameraError.invalid("Missing PTP response for \(what). Stopping RAW conversion.") }
         guard r.isOK else { throw RawConvError.refused(what, code: r.code, hint: hint) }
     }
 
-    /// Runs one camera call; a transport timeout means the camera stopped answering, which is a wedge.
-    private func checked(_ what: String, _ body: () async throws -> PTPResult) async throws -> PTPResult {
+    /// A busy reply on an idempotent read can be retried. Never replay an upload, profile write,
+    /// start trigger, deletion or a command whose response was lost. Stop if disconnect intervenes.
+    private func checked(_ what: String, retryBusyRead: Bool = false,
+                         _ body: () async throws -> PTPResult) async throws -> PTPResult {
+        let active = session
         do {
-            return try await body()
+            var retries = 0
+            while true {
+                try Task.checkCancellation()
+                guard session == active else { throw CancellationError() }
+                let result = try await body()
+                guard session == active else { throw CancellationError() }
+                guard retryBusyRead, !result.responseMissing, result.code == PTP.Response.deviceBusy,
+                      retries < 3 else { return result }
+                retries += 1
+                log("Camera busy while \(what). Retrying read (\(retries)/3).")
+                try await Task.sleep(for: .milliseconds(150 * retries))
+            }
         } catch let e as CameraError {
             if case .timeout = e { throw RawConvError.wedged(what) }
             throw e
