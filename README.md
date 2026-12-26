@@ -16,6 +16,8 @@ Back up, diff, and write custom film simulation slots (`C1`-`C7`) over USB, try 
 
 ## Quickstart (macOS CLI)
 
+[Check your camera and firmware](#camera-compatibility--adding-your-body) · [See apps built with FujiKit](#built-with-fujikit)
+
 ### Install via Homebrew (recommended, Apple Silicon, no Xcode required)
 
 ```sh
@@ -30,9 +32,25 @@ cd fujikit
 make install
 ```
 
-### Use it
+### Try a recipe without a camera
 
-Plug in your camera over USB with **MENU -> NETWORK/USB SETTING -> CONNECTION MODE -> USB RAW CONV./BACKUP RESTORE**:
+Homebrew installs the `fuji` command. To use the sample recipes below, run these commands once in an empty folder. If you built from source, the [recipes](examples/recipes) are already in your checkout. Skip the downloads and work from the repository root.
+
+```sh
+mkdir -p examples/recipes
+curl -fsSL --no-clobber -o examples/recipes/classic-chrome-day.json https://raw.githubusercontent.com/maam00/fujikit/v0.4.0/examples/recipes/classic-chrome-day.json
+curl -fsSL --no-clobber -o examples/recipes/street-chrome.json https://raw.githubusercontent.com/maam00/fujikit/v0.4.0/examples/recipes/street-chrome.json
+```
+
+Preview how the Street Chrome recipe translates to in-camera RAW settings. This runs offline and leaves your camera untouched.
+
+```sh
+fuji project examples/recipes/street-chrome.json --to rawconv --base-dr 100 --json
+```
+
+### Inspect your camera
+
+Set **MENU → NETWORK/USB SETTING → CONNECTION MODE → USB RAW CONV./BACKUP RESTORE**, then plug in over USB.
 
 ```sh
 # Inspect connected body, firmware, and all C1-C7 slots (read-only, supports --json).
@@ -44,14 +62,32 @@ fuji show --json
 # Spot setting drift across C1-C7, or preview changes before writing
 fuji diff
 fuji diff examples/recipes/classic-chrome-day.json
-fuji diff backup-before.json backup-after.json --json   # offline
+```
 
-# Take a timestamped backup of all 7 custom slots
+### Back up and change custom slots
+
+Run `fuji backup` to save all seven slots. Both `--dry-run` previews work offline, so you can check the targets even before plugging in.
+
+```sh
 fuji backup
+fuji load examples/recipes/classic-chrome-day.json --dry-run
+fuji load examples/recipes/street-chrome.json --slot 7 --protect 1,2 --dry-run
+```
 
-# Load recipes into C1-C7, or target specific slots while protecting others (backs up first, reads back every property)
+**These commands write to your camera.** Choose one only after checking the target slots. The first replaces C1–C3. The second writes just C7 and explicitly protects C1 and C2.
+
+```sh
 fuji load examples/recipes/classic-chrome-day.json
 fuji load examples/recipes/street-chrome.json --slot 7 --protect 1,2
+```
+
+### More examples
+
+Run individual commands as needed. Replace sample backup and photo paths with your own files.
+
+```sh
+# Compare two saved backups offline
+fuji diff backup-before.json backup-after.json --json
 
 # Inspect an offline backup JSON or export C1-C7 as a clean Recipe[] JSON array
 fuji show backups/slots-2026-12-24.json --recipes
@@ -158,12 +194,12 @@ dependencies: [
 ]
 ```
 
-Connect over USB (`ImageCaptureCore`) and load custom slots with per-slot readback verification:
+Start with a simulated camera. This example loads one recipe into the mock C1 slot and reports the readback result.
 
 ```swift
 import FujiKit
 
-let link = CameraLink.usb()
+let link = MockCameraLink()
 let recipes: [Recipe] = [
     Recipe(
         name: "Street Chrome",
@@ -191,7 +227,7 @@ let report = try await link.load(looks: recipes) { slot in
 await link.disconnect()
 ```
 
-In Xcode Previews, simulators, and unit tests, swap `CameraLink.usb()` for `MockCameraLink()` (identical API, zero hardware required).
+For real hardware, `CameraLink.usb()` uses ImageCaptureCore. The `load(looks:)` convenience method starts at C1 and does not save an undo file to disk. For explicit targets and a restorable backup, use [`load(placements:protectedSlots:onBackup:onSlot:)`](Sources/FujiKit/CameraLink.swift) and save the backup in `onBackup`. Throw if saving fails so the write stops before changing any slots.
 
 ### Core Modules
 
