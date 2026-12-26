@@ -1,8 +1,22 @@
 # FujiKit
 
-**Safe, open-source Swift SDK, macOS CLI (`fuji`), native MCP server (`fuji mcp`), and wire protocol reference for Fujifilm X-series cameras.**
+**Open-source tools for Fujifilm X-series cameras. Render a RAW file on your camera, manage film recipes, or build your own camera app.**
 
 > **Unofficial.** FujiKit is an independent community project. It is not made by, affiliated with, or endorsed by FUJIFILM Corporation.
+
+| I want to… | Start here |
+| --- | --- |
+| Compare real camera renders | [FujiKit Darkroom for Mac](Apps/Darkroom) · [Download the preview](https://github.com/maam00/fujikit/releases/latest) |
+| Inspect or back up my camera | [Check the model and firmware](#camera-compatibility--adding-your-body) · [Install the CLI](#quickstart-macos-cli) |
+| Add support for my camera | [Guided USB test](docs/QUALIFICATION-GUIDE.md) with a private backup and a supervised restart |
+| Exchange recipes between apps | [Recipe Exchange v1](docs/RECIPE-EXCHANGE.md) · [JSON Schema](conformance/recipe-v1/schema.json) · [Test vectors](conformance/recipe-v1/vectors.json) |
+| Develop a Swift app | [Run the mock-camera starter](examples/SDKStarter) · [Explore the protocol](docs/FUJIFILM-PROTOCOL.md) · [See other apps](#built-with-fujikit) |
+
+### One RAF, several camera-rendered looks
+
+With an X100VI connected over USB, [Darkroom](Apps/Darkroom) sends one RAF to the camera and retrieves a JPEG for each selected look. Compare with names hidden, then export your picks in sequence as stories, posts or a magazine PDF. Existing JPEG and PNG files work without a camera. The Mac preview is ad hoc signed and has no Developer ID notarization. The new interface has been tested with a simulated camera.
+
+### The toolkit
 
 Back up, diff, and write custom film simulation slots (`C1`-`C7`) over USB, try a look on the camera's live shooting state (experimental), pull full-size photos over camera Wi-Fi without Fujifilm's XApp, inspect `.dat` settings backups, and drive your camera's own X-Processor for authentic in-camera RAW conversion.
 
@@ -45,6 +59,7 @@ curl -fsSL --no-clobber -o examples/recipes/street-chrome.json https://raw.githu
 Preview how the Street Chrome recipe translates to in-camera RAW settings. This runs offline and leaves your camera untouched.
 
 ```sh
+fuji recipe-check examples/recipes/classic-chrome-day.json --json
 fuji project examples/recipes/street-chrome.json --to rawconv --base-dr 100 --json
 ```
 
@@ -190,7 +205,7 @@ Add `FujiKit` via Swift Package Manager:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/maam00/fujikit.git", from: "0.4.0")
+    .package(url: "https://github.com/maam00/fujikit.git", from: "0.5.0")
 ]
 ```
 
@@ -284,14 +299,14 @@ Every fact in the spec is tagged with its exact evidence level (`VERIFIED-HW`, `
 
 ### Own an X100VI on firmware 1.30 or 1.33+, an X-T5, or another body in the "Ready to qualify" rows?
 
-Help qualify your camera in 2 minutes (tests `C7` only, backs up first, verifies readback, and restores your original slot). Passing doesn't switch on other writes; it gives us the record we need to do that:
+Start with the [qualification guide](docs/QUALIFICATION-GUIDE.md). The first command rehearses the test on a simulated camera. The second checks the attached body without changing any slots.
 
 ```sh
-fuji qualify-usb --qualify-unverified-firmware --out my-camera-record.json
-
-# Have another minute? --full also checks every film simulation, white balance, grain and chrome value.
-fuji qualify-usb --qualify-unverified-firmware --full --out my-camera-record.json
+fuji qualify-guide --rehearse
+fuji qualify-guide
 ```
+
+Live testing requires the owner to explicitly opt in. It **temporarily replaces the last slot**, backs up all slots first and pauses for a power cycle. If interrupted, preserve the private backup and review the guide before using the camera. Successful tests still require human review before a new model and firmware pair can be enabled.
 
 ### Own an older body (X-E4, X100F, …)?
 

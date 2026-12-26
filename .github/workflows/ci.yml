@@ -22,6 +22,12 @@ jobs:
       - name: Run Swift test suite
         run: swift test
 
+      - name: Test the SDK starter and Darkroom
+        run: |
+          swift test --package-path examples/SDKStarter
+          swift test --package-path Apps/Darkroom
+          Apps/Darkroom/build.sh
+
       - name: Build CLI with embedded Info.plist
         run: make build
 

@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Never attach raw `.dat` settings backups or serial numbers. `fuji qualify-usb --out record.json` redacts serial numbers automatically.
+        Never attach backups, serial numbers or private session folders. If you used the guide, review and submit only the real camera’s final `record.json`. Rehearsals cannot qualify hardware. `fuji qualify-usb --out record.json` redacts serial numbers automatically.
   - type: input
     id: model
     attributes:
