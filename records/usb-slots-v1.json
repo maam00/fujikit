@@ -1,0 +1,144 @@
+{
+  "format" : "fujikit.usb-slot-evidence.v1",
+  "verified" : [
+    {
+      "firmware" : "1.12",
+      "model" : "X-E5",
+      "record" : "verified/X-E5-1.12.json",
+      "skipped_slot_properties" : [
+
+      ],
+      "slot_count" : 7,
+      "tested" : "2026-12-03",
+      "tone_step" : 0.5,
+      "unavailable_film_simulations" : [
+
+      ],
+      "unavailable_white_balances" : [
+
+      ]
+    },
+    {
+      "firmware" : "1.10",
+      "model" : "X-T30 III",
+      "record" : "verified/X-T30 III-1.10.json",
+      "skipped_slot_properties" : [
+
+      ],
+      "slot_count" : 7,
+      "tested" : "2026-12-19",
+      "tone_step" : 0.5,
+      "unavailable_film_simulations" : [
+
+      ],
+      "unavailable_white_balances" : [
+
+      ]
+    },
+    {
+      "firmware" : "2.12",
+      "model" : "X-T4",
+      "record" : "verified/X-T4-2.12.json",
+      "skipped_slot_properties" : [
+        "0xD198"
+      ],
+      "slot_count" : 7,
+      "tested" : "2026-12-13",
+      "tone_step" : 0.5,
+      "unavailable_film_simulations" : [
+        "Nostalgic Neg",
+        "Reala Ace"
+      ],
+      "unavailable_white_balances" : [
+
+      ]
+    },
+    {
+      "firmware" : "1.32",
+      "model" : "X-T50",
+      "record" : "verified/X-T50-1.32.json",
+      "skipped_slot_properties" : [
+
+      ],
+      "slot_count" : 7,
+      "tested" : "2026-12-11",
+      "tone_step" : 0.5,
+      "unavailable_film_simulations" : [
+
+      ],
+      "unavailable_white_balances" : [
+
+      ]
+    },
+    {
+      "firmware" : "3.01",
+      "model" : "X100V",
+      "record" : "verified/X100V-3.01.json",
+      "skipped_slot_properties" : [
+        "0xD198"
+      ],
+      "slot_count" : 7,
+      "tested" : "2026-12-19",
+      "tone_step" : 1,
+      "unavailable_film_simulations" : [
+        "Eterna Bleach Bypass",
+        "Nostalgic Neg",
+        "Reala Ace"
+      ],
+      "unavailable_white_balances" : [
+        "Auto Ambience"
+      ]
+    },
+    {
+      "firmware" : "1.10",
+      "model" : "X100VI",
+      "record" : "verified/X100VI-1.10.json",
+      "skipped_slot_properties" : [
+
+      ],
+      "slot_count" : 7,
+      "tested" : "2026-12-02",
+      "tone_step" : 0.5,
+      "unavailable_film_simulations" : [
+
+      ],
+      "unavailable_white_balances" : [
+
+      ]
+    },
+    {
+      "firmware" : "1.31",
+      "model" : "X100VI",
+      "record" : "verified/X100VI-1.31.json",
+      "skipped_slot_properties" : [
+
+      ],
+      "slot_count" : 7,
+      "tested" : "2026-12-02",
+      "tone_step" : 0.5,
+      "unavailable_film_simulations" : [
+
+      ],
+      "unavailable_white_balances" : [
+
+      ]
+    },
+    {
+      "firmware" : "1.32",
+      "model" : "X100VI",
+      "record" : "verified/X100VI-1.32.json",
+      "skipped_slot_properties" : [
+
+      ],
+      "slot_count" : 7,
+      "tested" : "2026-12-20",
+      "tone_step" : 0.5,
+      "unavailable_film_simulations" : [
+
+      ],
+      "unavailable_white_balances" : [
+
+      ]
+    }
+  ]
+}

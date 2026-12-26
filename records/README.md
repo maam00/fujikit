@@ -9,6 +9,21 @@ The evidence behind the compatibility table. Each file holds outcomes only: no s
 
 A test (`RecordsTests`) keeps the two in step: every verified firmware has a record here with all four checks passed, there is no record in `verified/` without a matching entry in the code, and no record in either folder carries a serial number.
 
+## Use the USB slot catalog in an app
+
+[Download the JSON](https://raw.githubusercontent.com/maam00/fujikit/main/records/usb-slots-v1.json) or vendor [usb-slots-v1.json](usb-slots-v1.json) at a reviewed commit. Use it for a compatibility picker or to explain why an operation is unavailable. It cannot authorize writes. Keep the SDK’s live checks and restrict your app to the cameras and firmware you support.
+
+- Require `format` equal to `fujikit.usb-slot-evidence.v1`. Match both `model` and `firmware` exactly in `verified`. Treat firmware as a string so `"1.10"` stays distinct from `"1.1"`. A missing pair is unverified.
+- `tested` is the test date. Resolve `record` relative to this directory. Each current record tests C7. It covers USB slot writing, readback, restore and restart persistence. Wireless import and RAW conversion need separate evidence.
+- `slot_count` gives the number of custom slots. `tone_step` is the increment for highlights and shadows. `skipped_slot_properties` lists additional hexadecimal property IDs the SDK skips for that model. `unavailable_film_simulations` and `unavailable_white_balances` list known exclusions. An empty list gives no assurance about untested values.
+
+After reviewing a new hardware record and its SDK changes, regenerate and check the index from the repository root.
+
+```sh
+FUJIKIT_WRITE_SLOT_CATALOG=1 swift test --filter SlotCatalogTests
+swift test --filter SlotCatalogTests
+```
+
 ## Records
 
 | Record | Source |

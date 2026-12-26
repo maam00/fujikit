@@ -4,6 +4,8 @@ FujiKit refuses to guess wire encodings on untested camera bodies or firmware. R
 
 ## Current Support Matrix
 
+Building a compatibility picker? The [USB slot catalog](../records/README.md#use-the-usb-slot-catalog-in-an-app) pairs exact firmware strings with the underlying test records and known model limitations.
+
 | Model | Firmware | USB Read & Backup | USB Slot Write (`C1`–`C7`) | BLE Backup | Wi-Fi Photo Import | BLE Modified Write |
 | --- | --- | --- | --- | --- | --- | --- |
 | **X100VI** | `1.10` | Verified | **Verified** | Verified (basic profile) | Verified (full-size JPEG `--last`) | Lab-only (`--lab-single-slot-trial`) |
@@ -86,7 +88,7 @@ stay X100VI-only.
 
 | Model | Firmware | Report | What it covers | What it doesn't |
 | --- | --- | --- | --- | --- |
-| **X-T5** | `4.32` | [#6](https://github.com/maam00/fujikit/issues/6), 2026-12-02 | The `C7` test look: write, readback, exact restore and restart persistence all passed. Run with a TypeScript port of `qualify-usb` in a FilmKit fork, over WebUSB on Linux. We compared that port with FujiKit against the same simulated camera in nine scenarios: it sends the same commands in the same order. | FujiKit's own code on a real X-T5, the macOS connection FujiKit uses, any value other than the test look. X-T5 slot writes stay blocked until a native `fuji qualify-usb` record. |
+| **X-T5** | `4.32` | [#6](https://github.com/maam00/fujikit/issues/6), 2026-12-02 | The `C7` test look: write, readback, exact restore and restart persistence all passed. Run with a TypeScript port of `qualify-usb` in a FilmKit fork, over WebUSB on Linux. The historical comparison covered nine simulated scenarios. The [current suite](../conformance/) has twelve and checks slot cursor readback. The earlier result does not establish a match today. | FujiKit's own code on a real X-T5, the macOS connection FujiKit uses, any value other than the test look. X-T5 slot writes stay blocked until a native `fuji qualify-usb` record. |
 
 ---
 
@@ -137,9 +139,9 @@ fuji qualify-usb --restart-check \
 
 ## Not on a Mac?
 
-FujiKit's `fuji` CLI runs on macOS only. Linux, Windows and ChromeOS owners have one route today, and it is not ours:
+FujiKit's `fuji` CLI runs on macOS only. Linux, Windows and ChromeOS owners can explore a community project.
 
-- **[FilmKit Studio (stefanovazzocell's fork of FilmKit)](https://github.com/stefanovazzocell/filmkit)** runs in Chrome over WebUSB and includes a port of `qualify-usb`. We ran that port (commit `25005b7`) against the [conformance trace](../conformance/): it sends the same commands in the same order as FujiKit in every core scenario. We have not reviewed later versions, it is a separate project by a different author, and it does not have FujiKit's model gate, so it will run on any body.
+- **[FilmKit Studio (stefanovazzocell's fork of FilmKit)](https://github.com/stefanovazzocell/filmkit)** runs in Chrome over WebUSB and includes a port of `qualify-usb`. Commit `25005b7` matched the core scenarios in an earlier trace. The [current trace](../conformance/) additionally requires a slot cursor read after selection. Review the port’s model checks separately before using hardware.
 - A record made with it is welcome in an Add Camera issue. It is listed under "Community reports". It does not make a firmware verified here, because it did not exercise FujiKit's own code or the macOS connection FujiKit uses.
 
 Writing your own port? [`conformance/`](../conformance/) has every command FujiKit sends, a description of the simulated camera, and a runner you can adapt.
