@@ -27,7 +27,7 @@ Each phase starts a new session on the same simulated camera, as a real run does
 
 - `GetDeviceInfo` reports the scenario's model, firmware and serial, and advertises properties `D16E` and `D18C`–`D1A5`.
 - Slots hold `D18D` (name) and `D18E`–`D1A4`. A `get` returns the selected slot's bytes, or "not supported" when the slot has no value for that property. `D16E` reads `0600`.
-- `set D18C n` selects slot `n`. It is refused when `n` is above `slot_count`.
+- `set D18C n` selects slot `n` in the range 1 through `slot_count`. `get D18C` reads the actual selection as a little-endian 16-bit integer. The cursor starts at C1. A refused select leaves it in place. An ignored select returns OK and leaves it in place.
 - Every other `set` is checked in this order:
   1. `disconnect_on_write`: when this is the Nth `set` of the scenario (counting selects), the connection drops: the transport throws.
   2. `reject_props`, `reject_values`: the camera refuses the property, or that exact value of it.
@@ -39,11 +39,25 @@ Each phase starts a new session on the same simulated camera, as a real run does
 
 ## Running a port against it
 
-[`examples/filmkit-studio.mjs`](examples/filmkit-studio.mjs) is a complete runner: the simulated camera above, the comparison, and an adapter for one TypeScript port. Change the three places marked `PORT` for yours.
+Run the [adapter tests](examples/filmkit-studio.test.mjs) from the repository root with Node 22 or newer. They replay all twelve scenarios through a synthetic caller and introduce errors to test the comparisons. They require no npm packages, external checkout or connected camera.
 
 ```sh
-node --experimental-strip-types conformance/examples/filmkit-studio.mjs /path/to/port/usb-qualify.ts
+node --test conformance/examples/filmkit-studio.test.mjs
 ```
+
+The [runner](examples/filmkit-studio.mjs) also accepts a local port. Only use a module you have reviewed and trust. Node executes the module with your user permissions. The runner supplies simulated camera I/O. Change the sections marked `PORT` to adapt another implementation.
+
+```sh
+node --experimental-strip-types conformance/examples/filmkit-studio.mjs /path/to/filmkit/src/ptp/usb-qualify.ts
+```
+
+The runner compares the first differing command in each phase, refusal, target slot, result, four checks and final slot bytes. It forwards `full` to the initial run and compares the coverage result and totals on every phase. In the full scenario the reference expects 38 passed, one failed and one skipped. The simulated camera deliberately rejects Reala Ace.
+
+- Exit 0 means all nine required core scenarios matched. Read any `diff` lines for optional model, slot-count or full-coverage differences.
+- Exit 1 means at least one core scenario differed. A correct final image of the slots cannot excuse missing safety checks.
+- Exit 2 indicates a setup or trace error. An optional second argument selects another v1 trace. It must retain all required core cases and phases.
+
+**Known difference.** The [FilmKit source at 8426c92](https://github.com/stefanovazzocell/filmkit/blob/8426c92dbc25104423f55f41abb53109a3b23f87/src/ptp/usb-qualify.ts#L646-L680) reads the slot name directly after selection. The current Swift trace expects `get d18c` before `get d18d` to check which slot was selected. The adapter reports that difference. A successful synthetic test only verifies the runner. It does not certify FilmKit or qualify a camera.
 
 ## Changing the flow
 
