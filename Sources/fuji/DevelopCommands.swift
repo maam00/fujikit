@@ -28,6 +28,10 @@ enum DevelopCLI {
         var width, height, bytes: Int?
     }
 
+    private final class Results: Sendable {
+        let rows = Mutex<[Row]>([])
+    }
+
     struct Receipt: Encodable {
         let format = "fujikit.develop-report.v1"
         let mode: String
@@ -148,8 +152,8 @@ enum DevelopCLI {
         }
         let timing = FujiRawConverter.Timing(pollInterval: rehearsal ? .milliseconds(1) : .milliseconds(100),
                                              renderTimeout: renderTimeout)
-        let rows = Mutex<[Row]>([])
-        let task = Task {
+        let results = Results()
+        let task = Task { @MainActor in
             try await batch.run(with: transport, allowCamera: camera, connectTimeout: timeout, timing: timing,
                                 log: { log($0) }) { event in
                 guard case .finished(let p) = event else { return }
@@ -160,7 +164,7 @@ enum DevelopCLI {
                 case .skipped(let why): Row(file: p.job.file, status: "skipped", reason: why)
                 case .failed(let why): Row(file: p.job.file, status: "failed", reason: why)
                 }
-                rows.withLock { $0.append(row) }
+                results.rows.withLock { $0.append(row) }
                 if !json { log("[\(p.index)/\(p.total)] \(row.status) \(row.file)") }
             }
         }
@@ -175,7 +179,7 @@ enum DevelopCLI {
         case .halted(let why): why
         case nil: nil
         }
-        try Receipt(mode: rehearsal ? "rehearsal" : "camera", preview: preview, jobs: rows.withLock { $0 },
+        try Receipt(mode: rehearsal ? "rehearsal" : "camera", preview: preview, jobs: results.rows.withLock { $0 },
                     stopped: stopped, notReached: summary.notReached).emit(json: json)
         return summary.succeeded ? 0 : 1
     }

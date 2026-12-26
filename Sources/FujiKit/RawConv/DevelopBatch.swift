@@ -199,6 +199,13 @@ public struct DevelopBatch: Sendable {
 
     static func hex(_ digest: SHA256.Digest) -> String { digest.map { String(format: "%02x", $0) }.joined() }
 
+    // Pass a Sendable reference to each render task. Capturing the noncopyable Mutex
+    // directly inside repeated nested closures fails isolation checking on older Swift 6.
+    private final class Ledger: Sendable {
+        let value: Mutex<Manifest>
+        init(_ initial: Manifest) { value = Mutex(initial) }
+    }
+
     // MARK: Run
 
     /// Give the batch exclusive use of a fresh transport until it returns. A real run
@@ -214,7 +221,7 @@ public struct DevelopBatch: Sendable {
         guard sources.contains(where: { $0.problem == nil }) else { throw RawConvError.notRAF("No usable RAFs.") }
         guard let folder = try Output(out, creating: true) else { throw CameraError.invalid("Cannot open output folder.") }
         let manifest = try folder.manifest()
-        let ledger = Mutex(manifest)
+        let ledger = Ledger(manifest)
         let converter = FujiRawConverter(transport: transport, timing: timing, log: log)
         let info: FujiRawConverter.CameraInfo
         do {
@@ -306,9 +313,9 @@ public struct DevelopBatch: Sendable {
             for job in pending {
                 if Task.isCancelled { summary.stopped = .cancelled; break sources }
                 // Shielded: stopping mid-render would leave the render in the camera and the next one would find it.
-                let r = await Task {
+                let r = await Task { @Sendable [converter, job, folder, ledger, self] in
                     try await converter.render(job.look.settings, layout: options.layout, start: options.start) { data in
-                        try ledger.withLock { try store(data, for: job, in: folder, manifest: &$0) }
+                        try ledger.value.withLock { try store(data, for: job, in: folder, manifest: &$0) }
                     }
                 }.result
                 switch r {
