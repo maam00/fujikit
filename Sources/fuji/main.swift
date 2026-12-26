@@ -122,6 +122,7 @@ enum CLI {
             case "show", "backup": try await showOrBackup(o)
             case "extract": try extract(o)
             case "diff": return try await diff(o)
+            case "recipe-check": return recipeCheck(o)
             case "project": return try project(o)
             case "apply-proposal": return try await applyProposal(o)
             case "mcp":
@@ -180,6 +181,8 @@ enum CLI {
                                      diff C1-C7 across banks, live camera vs. JSON, or two JSON files offline
           backup [file]              save C1-C7 as JSON (default backups/slots-<stamp>.json)
           mcp [--proposal-only]       run MCP over stdio, optionally expose only read-only tools
+          recipe-check <file.json> [--model MODEL [--firmware FW]] [--json]
+                                     validate every recipe and plan metadata offline (recipe-check --help)
           project <file> --to slot|rawconv|live|recipe [--strict] [--json]
                                      preview look losses offline (project --help)
           apply-proposal <proposal.json> (--dry-run | --expect-digest SHA256) [--allow-dr-step-down] [--json]

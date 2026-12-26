@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/maam00/fujikit/blob/main/conformance/recipe-v1/schema.json",
+  "title": "FujiKit Recipe Exchange v1",
+  "description": "UTF-8, no BOM, no duplicate object keys, plain decimal numbers without exponents, at most 1 MiB. Version is out of band. Transport and body checks are separate.",
+  "oneOf": [
+    { "$ref": "#/$defs/recipe" },
+    { "$ref": "#/$defs/list" },
+    { "$ref": "#/$defs/dayPlan" },
+    { "$ref": "#/$defs/momentPlan" }
+  ],
+  "$defs": {
+    "shift": { "type": "integer", "minimum": -9, "maximum": 9 },
+    "tone": { "type": "number", "minimum": -2, "maximum": 4, "multipleOf": 0.5 },
+    "adjustment": { "type": "integer", "minimum": -4, "maximum": 4 },
+    "effect": { "enum": ["Off", "Weak", "Strong"] },
+    "temperature": { "type": "integer", "minimum": 2500, "maximum": 10000, "multipleOf": 10 },
+    "fields": {
+      "type": "object",
+      "required": [
+        "name", "film_sim", "grain", "color_chrome", "color_chrome_fx_blue", "white_balance",
+        "kelvin", "wb_shift_r", "wb_shift_b", "dynamic_range", "highlight", "shadow",
+        "color", "sharpness", "noise_reduction", "clarity"
+      ],
+      "properties": {
+        "name": { "type": "string" },
+        "film_sim": {
+          "enum": [
+            "Provia", "Velvia", "Astia", "Classic Chrome", "Reala Ace", "Pro Neg Hi", "Pro Neg Std",
+            "Classic Neg", "Nostalgic Neg", "Eterna", "Eterna Bleach Bypass", "Acros", "Acros+Ye",
+            "Acros+R", "Acros+G", "Monochrome", "Monochrome+Ye", "Monochrome+R", "Monochrome+G", "Sepia"
+          ]
+        },
+        "grain": { "enum": ["Off", "Weak Small", "Strong Small", "Weak Large", "Strong Large"] },
+        "color_chrome": { "$ref": "#/$defs/effect" },
+        "color_chrome_fx_blue": { "$ref": "#/$defs/effect" },
+        "white_balance": {
+          "enum": ["Auto", "Auto Ambience", "Daylight", "Shade", "Fluorescent 1", "Fluorescent 2", "Fluorescent 3", "Incandescent", "Kelvin"]
+        },
+        "kelvin": { "anyOf": [{ "const": 0 }, { "$ref": "#/$defs/temperature" }] },
+        "wb_shift_r": { "$ref": "#/$defs/shift" },
+        "wb_shift_b": { "$ref": "#/$defs/shift" },
+        "dynamic_range": { "enum": ["DR100", "DR200", "DR400"] },
+        "highlight": { "$ref": "#/$defs/tone" },
+        "shadow": { "$ref": "#/$defs/tone" },
+        "color": { "$ref": "#/$defs/adjustment" },
+        "sharpness": { "$ref": "#/$defs/adjustment" },
+        "noise_reduction": { "$ref": "#/$defs/adjustment" },
+        "clarity": { "type": "integer", "minimum": -5, "maximum": 5 },
+        "why": { "type": "string" }
+      },
+      "if": { "properties": { "white_balance": { "const": "Kelvin" } } },
+      "then": { "properties": { "kelvin": { "$ref": "#/$defs/temperature" } } }
+    },
+    "recipe": {
+      "$ref": "#/$defs/fields",
+      "unevaluatedProperties": false
+    },
+    "list": {
+      "type": "array", "minItems": 1, "maxItems": 7,
+      "items": { "$ref": "#/$defs/recipe" }
+    },
+    "exposure": {
+      "type": "object", "additionalProperties": false,
+      "required": ["aperture", "shutter", "iso", "exp_comp", "nd"],
+      "properties": {
+        "aperture": { "type": "string" },
+        "shutter": { "type": "string" },
+        "iso": { "type": "string" },
+        "exp_comp": { "type": "string" },
+        "nd": { "type": "boolean" }
+      }
+    },
+    "dayLook": {
+      "$ref": "#/$defs/fields",
+      "required": ["when", "exposure", "tip"],
+      "properties": {
+        "when": { "type": "string" },
+        "exposure": { "$ref": "#/$defs/exposure" },
+        "tip": { "type": "string" }
+      },
+      "unevaluatedProperties": false
+    },
+    "dayPlan": {
+      "type": "object", "additionalProperties": false,
+      "required": ["summary", "looks"],
+      "properties": {
+        "summary": { "type": "string" },
+        "looks": { "type": "array", "minItems": 1, "maxItems": 7, "items": { "$ref": "#/$defs/dayLook" } }
+      }
+    },
+    "momentPlan": {
+      "type": "object", "additionalProperties": false,
+      "required": ["scene", "looks", "exposure", "focus_tip", "why"],
+      "properties": {
+        "scene": { "type": "string" },
+        "looks": { "$ref": "#/$defs/list" },
+        "exposure": { "$ref": "#/$defs/exposure" },
+        "focus_tip": { "type": "string" },
+        "why": { "type": "string" }
+      }
+    }
+  }
+}

@@ -1,0 +1,641 @@
+{
+  "version": 1,
+  "vectors": [
+    {
+      "id": "inactive-kelvin",
+      "document": {
+        "name": "Dusk",
+        "film_sim": "Classic Chrome",
+        "grain": "Weak Small",
+        "color_chrome": "Weak",
+        "color_chrome_fx_blue": "Off",
+        "white_balance": "Daylight",
+        "kelvin": 5100,
+        "wb_shift_r": 2,
+        "wb_shift_b": -3,
+        "dynamic_range": "DR200",
+        "highlight": -0.5,
+        "shadow": 1.0,
+        "color": 1,
+        "sharpness": -1,
+        "noise_reduction": -4,
+        "clarity": 0,
+        "why": "Keep \"blue:hour\" detail."
+      },
+      "valid": true,
+      "kind": "recipe",
+      "model": "X100VI",
+      "firmware": "1.32",
+      "compatible": true
+    },
+    {
+      "id": "kelvin-no-note",
+      "document": {
+        "name": "Mañana",
+        "film_sim": "Reala Ace",
+        "grain": "Weak Small",
+        "color_chrome": "Weak",
+        "color_chrome_fx_blue": "Off",
+        "white_balance": "Kelvin",
+        "kelvin": 2500,
+        "wb_shift_r": -9,
+        "wb_shift_b": 9,
+        "dynamic_range": "DR200",
+        "highlight": 4,
+        "shadow": -2,
+        "color": 4,
+        "sharpness": -4,
+        "noise_reduction": -4,
+        "clarity": 5
+      },
+      "valid": true,
+      "kind": "recipe",
+      "model": "X-T4",
+      "firmware": "2.12",
+      "compatible": false
+    },
+    {
+      "id": "absent-and-empty-notes",
+      "document": [
+        {
+          "name": "Mañana",
+          "film_sim": "Reala Ace",
+          "grain": "Weak Small",
+          "color_chrome": "Weak",
+          "color_chrome_fx_blue": "Off",
+          "white_balance": "Kelvin",
+          "kelvin": 2500,
+          "wb_shift_r": -9,
+          "wb_shift_b": 9,
+          "dynamic_range": "DR200",
+          "highlight": 4,
+          "shadow": -2,
+          "color": 4,
+          "sharpness": -4,
+          "noise_reduction": -4,
+          "clarity": 5
+        },
+        {
+          "name": "Mono",
+          "film_sim": "Acros+Ye",
+          "grain": "Weak Small",
+          "color_chrome": "Weak",
+          "color_chrome_fx_blue": "Off",
+          "white_balance": "Daylight",
+          "kelvin": 0,
+          "wb_shift_r": 2,
+          "wb_shift_b": -3,
+          "dynamic_range": "DR200",
+          "highlight": -0.5,
+          "shadow": 1.0,
+          "color": 1,
+          "sharpness": -1,
+          "noise_reduction": -4,
+          "clarity": 0,
+          "why": ""
+        }
+      ],
+      "valid": true,
+      "kind": "list"
+    },
+    {
+      "id": "day-with-dials",
+      "document": {
+        "summary": "Shadows and light",
+        "looks": [
+          {
+            "name": "Mañana",
+            "film_sim": "Reala Ace",
+            "grain": "Weak Small",
+            "color_chrome": "Weak",
+            "color_chrome_fx_blue": "Off",
+            "white_balance": "Kelvin",
+            "kelvin": 2500,
+            "wb_shift_r": -9,
+            "wb_shift_b": 9,
+            "dynamic_range": "DR200",
+            "highlight": 4,
+            "shadow": -2,
+            "color": 4,
+            "sharpness": -4,
+            "noise_reduction": -4,
+            "clarity": 5,
+            "when": "Dawn",
+            "exposure": {
+              "aperture": "f/4",
+              "shutter": "1/125",
+              "iso": "A",
+              "exp_comp": "+⅓",
+              "nd": false
+            },
+            "tip": "Watch edges"
+          }
+        ]
+      },
+      "valid": true,
+      "kind": "day_plan"
+    },
+    {
+      "id": "moment-with-dials",
+      "document": {
+        "scene": "Fog",
+        "looks": [
+          {
+            "name": "Mono",
+            "film_sim": "Acros+Ye",
+            "grain": "Weak Small",
+            "color_chrome": "Weak",
+            "color_chrome_fx_blue": "Off",
+            "white_balance": "Daylight",
+            "kelvin": 0,
+            "wb_shift_r": 2,
+            "wb_shift_b": -3,
+            "dynamic_range": "DR200",
+            "highlight": -0.5,
+            "shadow": 1.0,
+            "color": 1,
+            "sharpness": -1,
+            "noise_reduction": -4,
+            "clarity": 0,
+            "why": ""
+          }
+        ],
+        "exposure": {
+          "aperture": "f/4",
+          "shutter": "1/125",
+          "iso": "A",
+          "exp_comp": "+⅓",
+          "nd": false
+        },
+        "focus_tip": "Near",
+        "why": "Soft light"
+      },
+      "valid": true,
+      "kind": "moment_plan"
+    },
+    {
+      "id": "whole-tones-required",
+      "document": {
+        "name": "Dusk",
+        "film_sim": "Classic Chrome",
+        "grain": "Weak Small",
+        "color_chrome": "Weak",
+        "color_chrome_fx_blue": "Off",
+        "white_balance": "Daylight",
+        "kelvin": 5100,
+        "wb_shift_r": 2,
+        "wb_shift_b": -3,
+        "dynamic_range": "DR200",
+        "highlight": -0.5,
+        "shadow": 1.0,
+        "color": 1,
+        "sharpness": -1,
+        "noise_reduction": -4,
+        "clarity": 0,
+        "why": "Keep \"blue:hour\" detail."
+      },
+      "valid": true,
+      "kind": "recipe",
+      "model": "X100V",
+      "firmware": "3.01",
+      "compatible": false
+    },
+    {
+      "id": "unsupported-white-balance",
+      "document": {
+        "name": "Dusk",
+        "film_sim": "Classic Chrome",
+        "grain": "Weak Small",
+        "color_chrome": "Weak",
+        "color_chrome_fx_blue": "Off",
+        "white_balance": "Auto Ambience",
+        "kelvin": 5100,
+        "wb_shift_r": 2,
+        "wb_shift_b": -3,
+        "dynamic_range": "DR200",
+        "highlight": 0,
+        "shadow": 1.0,
+        "color": 1,
+        "sharpness": -1,
+        "noise_reduction": -4,
+        "clarity": 0,
+        "why": "Keep \"blue:hour\" detail."
+      },
+      "valid": true,
+      "kind": "recipe",
+      "model": "X100V",
+      "firmware": "3.01",
+      "compatible": false
+    },
+    {
+      "id": "later-item-incompatible",
+      "document": [
+        {
+          "name": "Dusk",
+          "film_sim": "Classic Chrome",
+          "grain": "Weak Small",
+          "color_chrome": "Weak",
+          "color_chrome_fx_blue": "Off",
+          "white_balance": "Daylight",
+          "kelvin": 5100,
+          "wb_shift_r": 2,
+          "wb_shift_b": -3,
+          "dynamic_range": "DR200",
+          "highlight": 0,
+          "shadow": 1.0,
+          "color": 1,
+          "sharpness": -1,
+          "noise_reduction": -4,
+          "clarity": 0,
+          "why": "Keep \"blue:hour\" detail."
+        },
+        {
+          "name": "Dusk",
+          "film_sim": "Classic Chrome",
+          "grain": "Weak Small",
+          "color_chrome": "Weak",
+          "color_chrome_fx_blue": "Off",
+          "white_balance": "Daylight",
+          "kelvin": 5100,
+          "wb_shift_r": 2,
+          "wb_shift_b": -3,
+          "dynamic_range": "DR200",
+          "highlight": -0.5,
+          "shadow": 1.0,
+          "color": 1,
+          "sharpness": -1,
+          "noise_reduction": -4,
+          "clarity": 0,
+          "why": "Keep \"blue:hour\" detail."
+        }
+      ],
+      "valid": true,
+      "kind": "list",
+      "model": "X100V",
+      "firmware": "3.01",
+      "compatible": false
+    },
+    {
+      "id": "unverified-firmware",
+      "document": {
+        "name": "Dusk",
+        "film_sim": "Classic Chrome",
+        "grain": "Weak Small",
+        "color_chrome": "Weak",
+        "color_chrome_fx_blue": "Off",
+        "white_balance": "Daylight",
+        "kelvin": 5100,
+        "wb_shift_r": 2,
+        "wb_shift_b": -3,
+        "dynamic_range": "DR200",
+        "highlight": -0.5,
+        "shadow": 1.0,
+        "color": 1,
+        "sharpness": -1,
+        "noise_reduction": -4,
+        "clarity": 0,
+        "why": "Keep \"blue:hour\" detail."
+      },
+      "valid": true,
+      "kind": "recipe",
+      "model": "X100VI",
+      "firmware": "0.00",
+      "compatible": false
+    },
+    {
+      "id": "unknown-simulation",
+      "document": {
+        "name": "Dusk",
+        "film_sim": "CLASSIC CHROME",
+        "grain": "Weak Small",
+        "color_chrome": "Weak",
+        "color_chrome_fx_blue": "Off",
+        "white_balance": "Daylight",
+        "kelvin": 5100,
+        "wb_shift_r": 2,
+        "wb_shift_b": -3,
+        "dynamic_range": "DR200",
+        "highlight": -0.5,
+        "shadow": 1.0,
+        "color": 1,
+        "sharpness": -1,
+        "noise_reduction": -4,
+        "clarity": 0,
+        "why": "Keep \"blue:hour\" detail."
+      },
+      "valid": false
+    },
+    {
+      "id": "unknown-field",
+      "document": {
+        "name": "Dusk",
+        "film_sim": "Classic Chrome",
+        "grain": "Weak Small",
+        "color_chrome": "Weak",
+        "color_chrome_fx_blue": "Off",
+        "white_balance": "Daylight",
+        "kelvin": 5100,
+        "wb_shift_r": 2,
+        "wb_shift_b": -3,
+        "dynamic_range": "DR200",
+        "highlight": -0.5,
+        "shadow": 1.0,
+        "color": 1,
+        "sharpness": -1,
+        "noise_reduction": -4,
+        "clarity": 0,
+        "why": "Keep \"blue:hour\" detail.",
+        "mono_tint": 1
+      },
+      "valid": false
+    },
+    {
+      "id": "unknown-nested-field",
+      "document": {
+        "scene": "Fog",
+        "looks": [
+          {
+            "name": "Mono",
+            "film_sim": "Acros+Ye",
+            "grain": "Weak Small",
+            "color_chrome": "Weak",
+            "color_chrome_fx_blue": "Off",
+            "white_balance": "Daylight",
+            "kelvin": 0,
+            "wb_shift_r": 2,
+            "wb_shift_b": -3,
+            "dynamic_range": "DR200",
+            "highlight": -0.5,
+            "shadow": 1.0,
+            "color": 1,
+            "sharpness": -1,
+            "noise_reduction": -4,
+            "clarity": 0,
+            "why": ""
+          }
+        ],
+        "exposure": {
+          "aperture": "f/4",
+          "shutter": "1/125",
+          "iso": "A",
+          "exp_comp": "+⅓",
+          "nd": false,
+          "secret": 3
+        },
+        "focus_tip": "Near",
+        "why": "Soft light"
+      },
+      "valid": false
+    },
+    {
+      "id": "null-note",
+      "document": {
+        "name": "Dusk",
+        "film_sim": "Classic Chrome",
+        "grain": "Weak Small",
+        "color_chrome": "Weak",
+        "color_chrome_fx_blue": "Off",
+        "white_balance": "Daylight",
+        "kelvin": 5100,
+        "wb_shift_r": 2,
+        "wb_shift_b": -3,
+        "dynamic_range": "DR200",
+        "highlight": -0.5,
+        "shadow": 1.0,
+        "color": 1,
+        "sharpness": -1,
+        "noise_reduction": -4,
+        "clarity": 0,
+        "why": null
+      },
+      "valid": false
+    },
+    {
+      "id": "missing-temperature",
+      "document": {
+        "name": "Dusk",
+        "film_sim": "Classic Chrome",
+        "grain": "Weak Small",
+        "color_chrome": "Weak",
+        "color_chrome_fx_blue": "Off",
+        "white_balance": "Daylight",
+        "wb_shift_r": 2,
+        "wb_shift_b": -3,
+        "dynamic_range": "DR200",
+        "highlight": -0.5,
+        "shadow": 1.0,
+        "color": 1,
+        "sharpness": -1,
+        "noise_reduction": -4,
+        "clarity": 0,
+        "why": "Keep \"blue:hour\" detail."
+      },
+      "valid": false
+    },
+    {
+      "id": "active-kelvin-zero",
+      "document": {
+        "name": "Mañana",
+        "film_sim": "Reala Ace",
+        "grain": "Weak Small",
+        "color_chrome": "Weak",
+        "color_chrome_fx_blue": "Off",
+        "white_balance": "Kelvin",
+        "kelvin": 0,
+        "wb_shift_r": -9,
+        "wb_shift_b": 9,
+        "dynamic_range": "DR200",
+        "highlight": 4,
+        "shadow": -2,
+        "color": 4,
+        "sharpness": -4,
+        "noise_reduction": -4,
+        "clarity": 5
+      },
+      "valid": false
+    },
+    {
+      "id": "temperature-step",
+      "document": {
+        "name": "Mañana",
+        "film_sim": "Reala Ace",
+        "grain": "Weak Small",
+        "color_chrome": "Weak",
+        "color_chrome_fx_blue": "Off",
+        "white_balance": "Kelvin",
+        "kelvin": 2501,
+        "wb_shift_r": -9,
+        "wb_shift_b": 9,
+        "dynamic_range": "DR200",
+        "highlight": 4,
+        "shadow": -2,
+        "color": 4,
+        "sharpness": -4,
+        "noise_reduction": -4,
+        "clarity": 5
+      },
+      "valid": false
+    },
+    {
+      "id": "inactive-out-of-range",
+      "document": {
+        "name": "Dusk",
+        "film_sim": "Classic Chrome",
+        "grain": "Weak Small",
+        "color_chrome": "Weak",
+        "color_chrome_fx_blue": "Off",
+        "white_balance": "Daylight",
+        "kelvin": 999,
+        "wb_shift_r": 2,
+        "wb_shift_b": -3,
+        "dynamic_range": "DR200",
+        "highlight": -0.5,
+        "shadow": 1.0,
+        "color": 1,
+        "sharpness": -1,
+        "noise_reduction": -4,
+        "clarity": 0,
+        "why": "Keep \"blue:hour\" detail."
+      },
+      "valid": false
+    },
+    {
+      "id": "quarter-tone",
+      "document": {
+        "name": "Dusk",
+        "film_sim": "Classic Chrome",
+        "grain": "Weak Small",
+        "color_chrome": "Weak",
+        "color_chrome_fx_blue": "Off",
+        "white_balance": "Daylight",
+        "kelvin": 5100,
+        "wb_shift_r": 2,
+        "wb_shift_b": -3,
+        "dynamic_range": "DR200",
+        "highlight": -0.5,
+        "shadow": 1.25,
+        "color": 1,
+        "sharpness": -1,
+        "noise_reduction": -4,
+        "clarity": 0,
+        "why": "Keep \"blue:hour\" detail."
+      },
+      "valid": false
+    },
+    {
+      "id": "fractional-color",
+      "document": {
+        "name": "Dusk",
+        "film_sim": "Classic Chrome",
+        "grain": "Weak Small",
+        "color_chrome": "Weak",
+        "color_chrome_fx_blue": "Off",
+        "white_balance": "Daylight",
+        "kelvin": 5100,
+        "wb_shift_r": 2,
+        "wb_shift_b": -3,
+        "dynamic_range": "DR200",
+        "highlight": -0.5,
+        "shadow": 1.0,
+        "color": 1.5,
+        "sharpness": -1,
+        "noise_reduction": -4,
+        "clarity": 0,
+        "why": "Keep \"blue:hour\" detail."
+      },
+      "valid": false
+    },
+    {
+      "id": "out-of-range-shift",
+      "document": {
+        "name": "Dusk",
+        "film_sim": "Classic Chrome",
+        "grain": "Weak Small",
+        "color_chrome": "Weak",
+        "color_chrome_fx_blue": "Off",
+        "white_balance": "Daylight",
+        "kelvin": 5100,
+        "wb_shift_r": 2,
+        "wb_shift_b": 10,
+        "dynamic_range": "DR200",
+        "highlight": -0.5,
+        "shadow": 1.0,
+        "color": 1,
+        "sharpness": -1,
+        "noise_reduction": -4,
+        "clarity": 0,
+        "why": "Keep \"blue:hour\" detail."
+      },
+      "valid": false
+    },
+    {
+      "id": "bad-second-look",
+      "document": [
+        {
+          "name": "Dusk",
+          "film_sim": "Classic Chrome",
+          "grain": "Weak Small",
+          "color_chrome": "Weak",
+          "color_chrome_fx_blue": "Off",
+          "white_balance": "Daylight",
+          "kelvin": 5100,
+          "wb_shift_r": 2,
+          "wb_shift_b": -3,
+          "dynamic_range": "DR200",
+          "highlight": -0.5,
+          "shadow": 1.0,
+          "color": 1,
+          "sharpness": -1,
+          "noise_reduction": -4,
+          "clarity": 0,
+          "why": "Keep \"blue:hour\" detail."
+        },
+        {
+          "name": "Mono",
+          "film_sim": "Acros+Ye",
+          "grain": "Weak Small",
+          "color_chrome": "Weak",
+          "color_chrome_fx_blue": "Off",
+          "white_balance": "Daylight",
+          "kelvin": 0,
+          "wb_shift_r": 2,
+          "wb_shift_b": -3,
+          "dynamic_range": "DR200",
+          "highlight": -0.5,
+          "shadow": 1.0,
+          "color": 1,
+          "sharpness": -1,
+          "noise_reduction": -4,
+          "clarity": 6,
+          "why": ""
+        }
+      ],
+      "valid": false
+    },
+    {
+      "id": "empty-list",
+      "document": [],
+      "valid": false
+    },
+    {
+      "id": "duplicate-key",
+      "raw": "{\"na\\u006de\":\"Lost\",\"name\":\"Dusk\",\"film_sim\":\"Classic Chrome\",\"grain\":\"Weak Small\",\"color_chrome\":\"Weak\",\"color_chrome_fx_blue\":\"Off\",\"white_balance\":\"Daylight\",\"kelvin\":5100,\"wb_shift_r\":2,\"wb_shift_b\":-3,\"dynamic_range\":\"DR200\",\"highlight\":-0.5,\"shadow\":1.0,\"color\":1,\"sharpness\":-1,\"noise_reduction\":-4,\"clarity\":0,\"why\":\"Keep \\\"blue:hour\\\" detail.\"}",
+      "valid": false
+    },
+    {
+      "id": "nested-duplicate",
+      "raw": "{\"scene\":\"Fog\",\"looks\":[{\"name\":\"Mono\",\"film_sim\":\"Acros+Ye\",\"grain\":\"Weak Small\",\"color_chrome\":\"Weak\",\"color_chrome_fx_blue\":\"Off\",\"white_balance\":\"Daylight\",\"kelvin\":0,\"wb_shift_r\":2,\"wb_shift_b\":-3,\"dynamic_range\":\"DR200\",\"highlight\":-0.5,\"shadow\":1.0,\"color\":1,\"sharpness\":-1,\"noise_reduction\":-4,\"clarity\":0,\"why\":\"\"}],\"exposure\":{\"aperture\":\"f/4\",\"shutter\":\"1/125\",\"iso\":\"A\",\"exp_comp\":\"+\\u2153\",\"nd\":true,\"nd\":false},\"focus_tip\":\"Near\",\"why\":\"Soft light\"}",
+      "valid": false
+    },
+    {
+      "id": "double-rounding",
+      "raw": "{\"name\":\"Dusk\",\"film_sim\":\"Classic Chrome\",\"grain\":\"Weak Small\",\"color_chrome\":\"Weak\",\"color_chrome_fx_blue\":\"Off\",\"white_balance\":\"Daylight\",\"kelvin\":5100,\"wb_shift_r\":2,\"wb_shift_b\":-3,\"dynamic_range\":\"DR200\",\"highlight\":-0.500000000000000000001,\"shadow\":1.0,\"color\":1,\"sharpness\":-1,\"noise_reduction\":-4,\"clarity\":0,\"why\":\"Keep \\\"blue:hour\\\" detail.\"}",
+      "valid": false
+    },
+    {
+      "id": "exponent",
+      "raw": "{\"name\":\"Dusk\",\"film_sim\":\"Classic Chrome\",\"grain\":\"Weak Small\",\"color_chrome\":\"Weak\",\"color_chrome_fx_blue\":\"Off\",\"white_balance\":\"Daylight\",\"kelvin\":5100,\"wb_shift_r\":2,\"wb_shift_b\":-3,\"dynamic_range\":\"DR200\",\"highlight\":-5e-1,\"shadow\":1.0,\"color\":1,\"sharpness\":-1,\"noise_reduction\":-4,\"clarity\":0,\"why\":\"Keep \\\"blue:hour\\\" detail.\"}",
+      "valid": false
+    }
+  ]
+}
