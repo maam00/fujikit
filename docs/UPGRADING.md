@@ -1,5 +1,16 @@
 # Upgrading an existing FujiKit client
 
+## From 0.7.1 to 0.8.0
+
+The public Swift API check against 0.7.1 passed. Review these behavioral changes in apps that provide a custom transport.
+
+- Return an acknowledged, parseable `GetDeviceInfo` reply with a model and a confirmed two-byte D16E value of 6 for RAW sessions. An unknown mode now fails at connection, before a RAF can be sent. Reconnect after disconnect. Incomplete mock identities need updating.
+- A camera that explicitly reports DeviceBusy can receive up to three retries for an idempotent RAW read. Uploads, profile writes, render triggers and deletes are never replayed. A missing required reply is still a failure.
+- Use a dedicated transport per [batch](BATCH-RAW.md). Reserve a new output folder for each distinct preview or final run. Simulated JPEGs have separate names and cannot satisfy a real batch.
+- [TetherProbe](TETHER.md) reports USB observations. No new tethered capture or slot write permission follows from any report. Existing applications need no capture or batch dependency.
+
+## Earlier client snapshots
+
 This guide covers changes visible between [Cassini’s 0.2.4 pin](https://github.com/charlesbeaumont/cassini/blob/v0.3.0/Package.resolved#L5-L11), [Koma’s pinned revision](https://github.com/danielzmeow/Koma/blob/75af34e0048333d6b9bdbcefb7cf7e347ca61e47/Koma.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved#L5-L11) and [FujiKit 0.7.1](https://github.com/maam00/fujikit/releases/tag/v0.7.1). We compared public source and Swift API reports. We did not build either app. The examples below concern upgrading those snapshots, with no implication of faults in the released apps.
 
 ## Two fixture changes to make before testing

@@ -19,10 +19,12 @@ Beyond Swift, a [**FilmKit Studio fork**](https://github.com/stefanovazzocell/fi
 | Goal | Start here |
 | --- | --- |
 | Build a camera app | [Add the Swift package](#use-fujikit-in-your-swift--ios--macos-app) · [Change and restore a simulated slot](examples/SDKStarter) |
+| Develop a folder of RAFs | [Plan and resume batches in Swift or the CLI](docs/BATCH-RAW.md) · [Single-image API](Sources/FujiKit/RawConv/FujiRawConverter.swift) |
+| Build a tethering client | [Simulate focus, shutter and transfer failures](docs/TETHER.md) · [Read USB capabilities](Sources/FujiKit/Tether/TetherProbe.swift) |
 | Import photos over Wi-Fi | [Recover from a dropped download and skip duplicates](examples/WirelessStarter) |
 | Exchange recipes between apps | [JSON format](docs/RECIPE-EXCHANGE.md) · [Test your parser and exporter](conformance/recipe-v1) · [Detect lost settings](examples/SDKStarter/#check-what-a-recipe-would-leave-out) |
 | Implement another client | [Wire protocol](docs/FUJIFILM-PROTOCOL.md) · [Compare USB command traces](conformance/) |
-| Check camera support | [Firmware catalog for apps](records/usb-slots-v1.json) · [Hardware evidence](records/) · [Qualify a camera](docs/QUALIFICATION-GUIDE.md) |
+| Check camera support | [Firmware catalog for apps](records/usb-slots-v1.json) · [Python lookup](examples/usb_catalog/) · [Hardware evidence](records/) · [Qualify a camera](docs/QUALIFICATION-GUIDE.md) |
 | Back up a camera from a Mac | [Install the CLI](#quickstart-macos-cli) · [Check model and firmware](#camera-compatibility--adding-your-body) |
 
 ### The toolkit
@@ -45,7 +47,7 @@ Add `FujiKit` via Swift Package Manager.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/maam00/fujikit.git", from: "0.7.1")
+    .package(url: "https://github.com/maam00/fujikit.git", from: "0.8.0")
 ]
 ```
 
@@ -147,6 +149,20 @@ Preview how the Street Chrome recipe translates to in-camera RAW settings. This 
 fuji recipe-check examples/recipes/classic-chrome-day.json --json
 fuji project examples/recipes/street-chrome.json --to rawconv --base-dr 100 --json
 ```
+
+### Rehearse a batch and a tethered frame
+
+Try both workflows without a camera or any personal photos. The sample batch saves two synthetic JPEGs. Run it twice to see the second pass verify and skip both files.
+
+```sh
+fuji develop --rehearse --out ./sample-batch --json
+fuji develop --rehearse --out ./sample-batch --json
+fuji shoot --rehearse --dest ./frames --json
+```
+
+[Batch development](docs/BATCH-RAW.md) defaults to an offline plan for your RAFs. Only `--camera` opts into a USB batch. This hardware path needs field testing. [Tethering](docs/TETHER.md) supports simulated capture and a separate read-only USB report. Physical shutter release is disabled.
+
+Both workflows build on [kostanye’s FujiKit fork](https://github.com/kostanye/fujikit). See [the community directory](docs/ECOSYSTEM.md) for the original implementations and limits.
 
 ### Inspect your camera
 
@@ -365,10 +381,12 @@ swift test --package-path examples/WirelessStarter
 # Check the web examples, recipe exchange and WebUSB simulator with Node 22
 node --test Tests/RecipeSite/*.test.cjs conformance/recipe-v1/check.test.mjs conformance/examples/filmkit-studio.test.mjs
 node conformance/recipe-v1/check.mjs --reference
+python3 -B -m unittest discover -s examples/usb_catalog -p 'test_*.py'
 
 # Build the CLI with embedded Info.plist
 make build
 make verify-plist
+scripts/verify-camera-examples.sh .build/release/fuji
 ```
 
 ---

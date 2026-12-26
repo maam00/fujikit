@@ -24,7 +24,7 @@ These projects implement portions of the protocol or file format independently. 
 
 ## Forks and command-line integrations
 
-- [kostanye/fujikit](https://github.com/kostanye/fujikit) explores [GFX100S](https://github.com/kostanye/fujikit/commit/143fee0b2da), [tethered capture](https://github.com/kostanye/fujikit/pull/2) and [batch RAW development](https://github.com/kostanye/fujikit/pull/4). Check [upstream compatibility](COMPATIBILITY.md) separately.
+- [kostanye/fujikit](https://github.com/kostanye/fujikit) explores [GFX100S](https://github.com/kostanye/fujikit/commit/143fee0b2da), [tethered capture](https://github.com/kostanye/fujikit/pull/2) and [batch RAW development](https://github.com/kostanye/fujikit/pull/4). FujiKit 0.8 adapts the [batch workflow](BATCH-RAW.md) and a [simulated capture sequence](TETHER.md) with read-only USB inspection. Live shutter release, exposure overrides and camera-side aspect overrides remain outside this release. The [GFX100S 2.13 report](../records/community/GFX100S-2.13.json) is community evidence. Check [upstream compatibility](COMPATIBILITY.md) separately.
 - [Wanngo’s X100V recipe gallery](https://github.com/quango2304/wanngo_web/blob/55a70373f0be73976ca043256cbfc3cdbb7f198d/sites/ffrecipe/public/app.js) generates prompts and commands targeting a fork. Command generation alone does not demonstrate a successful camera write.
 
 ## Credits, references and proposals
