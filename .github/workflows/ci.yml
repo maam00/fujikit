@@ -17,13 +17,21 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - run: node --test Tests/RecipeSite/*.test.cjs
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: node --test Tests/RecipeSite/*.test.cjs conformance/recipe-v1/check.test.mjs conformance/examples/filmkit-studio.test.mjs
+      - run: node conformance/recipe-v1/check.mjs --reference
 
   swift:
     name: Swift SDK and standalone CLI
     runs-on: macos-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Swift version
         run: swift --version
@@ -33,6 +41,12 @@ jobs:
 
       - name: Test the SDK starter
         run: swift test --package-path examples/SDKStarter
+
+      - name: Test import recovery without a camera
+        run: swift test --package-path examples/WirelessStarter
+
+      - name: Check the public Swift API against the released SDK
+        run: swift package diagnose-api-breaking-changes v0.7.1 --products FujiKit
 
       - name: Build CLI with embedded Info.plist
         run: make build

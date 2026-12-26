@@ -1,0 +1,32 @@
+name: Integration problem
+description: Report an SDK upgrade, protocol port, recipe or CLI compatibility problem
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use a simulated camera or synthetic file where possible. Keep camera backups, photos, serial numbers, pairing keys, network details and private paths out of public reports.
+        To qualify firmware, use the separate Add Camera form.
+  - type: input
+    id: client
+    attributes:
+      label: Platform, language and integration
+      placeholder: "macOS 15, Swift 6, custom slot editor via SwiftPM"
+    validations:
+      required: true
+  - type: input
+    id: revision
+    attributes:
+      label: FujiKit version or commit and last working revision if known
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction, failing vector or trace scenario
+      description: Include the expected and actual result. A public source link is optional.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Simulator or exact camera model, firmware and connection mode

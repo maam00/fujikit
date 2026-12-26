@@ -16,7 +16,7 @@
   <a class="wordmark" href="./" aria-label="FujiKit home">
     <svg aria-hidden="true" viewBox="0 0 56 40" width="49" height="35" fill="currentColor"><path d="M0 38 14 2h10L10 38zm15 0L29 2h10L25 38zm15 0L44 2h10L40 38z"/></svg>FujiKit
   </a>
-  <nav aria-label="Main"><a href="#cameras">Cameras</a><a href="recipes/">Recipes</a><a href="#sdk">Swift SDK</a><a href="https://github.com/maam00/fujikit">GitHub ↗</a></nav>
+  <nav aria-label="Main"><a href="#cameras">Cameras</a><a href="#sdk">Swift SDK</a><a href="#projects">Projects</a><a href="https://github.com/maam00/fujikit">GitHub ↗</a></nav>
 </header>
 <main id="main">
   <section class="hero toolkit" aria-labelledby="intro">
@@ -26,6 +26,7 @@
       <p class="deck">Read camera settings, back up film recipes, transfer photographs and develop RAW files on the camera’s own processor.</p>
       <a class="download" href="https://github.com/maam00/fujikit/tree/main/examples/SDKStarter">Run the Swift starter <span aria-hidden="true">↗</span></a>
       <p class="small">Swift 6 · iOS 18+ · macOS 15+ · MIT license<br>No third-party package dependencies</p>
+      <p class="small">See how <a href="https://github.com/danielzmeow/Koma">Koma</a>, <a href="https://github.com/charlesbeaumont/cassini">Cassini</a> and <a href="https://github.com/gkarolyi/fujui">Fujui</a> use the SDK.<br><a href="#projects">Explore community projects ↓</a></p>
     </div>
     <div id="cameras">
       <p class="kicker">Hardware records &nbsp; / &nbsp; USB slot writes</p>
@@ -43,30 +44,39 @@
         </tbody>
       </table>
       <p class="small">A missing version stays unverified. RAW conversion, Bluetooth, Wi-Fi and imports have separate requirements.</p>
-      <p class="more"><a href="https://github.com/maam00/fujikit/blob/main/docs/COMPATIBILITY.md">Full compatibility guide ↗</a> · <a href="https://github.com/maam00/fujikit/blob/main/docs/QUALIFICATION-GUIDE.md">Add a test ↗</a></p>
+      <p class="more"><a href="https://github.com/maam00/fujikit/blob/main/docs/COMPATIBILITY.md">Compatibility guide ↗</a> · <a href="https://github.com/maam00/fujikit/blob/main/records/usb-slots-v1.json">Firmware JSON ↗</a> · <a href="https://github.com/maam00/fujikit/blob/main/docs/QUALIFICATION-GUIDE.md">Add a test ↗</a></p>
+    </div>
+  </section>
+  <section class="chapter" id="projects">
+    <div><p class="kicker">01 &nbsp; / &nbsp; Community</p><h2>Built with<br>FujiKit.</h2></div>
+    <div class="rows">
+      <a class="row" href="https://github.com/danielzmeow/Koma">Koma · Photo transfer <span>↗</span></a>
+      <p>Browse a camera over Wi-Fi, import over USB-C and edit custom slots on iPhone and Mac. Try the <a href="https://github.com/maam00/fujikit/tree/main/examples/WirelessStarter">wireless import example</a> to recover a dropped transfer without duplicating files.</p>
+      <a class="row" href="https://github.com/charlesbeaumont/cassini">Cassini · RAW development <span>↗</span></a>
+      <p>Develop an X100VI file from a Mac using the camera’s own processor. Building a recipe editor? <a href="https://github.com/maam00/fujikit/tree/main/examples/SDKStarter#check-what-a-recipe-would-leave-out">Check which settings an export could lose.</a></p>
+      <a class="row" href="https://github.com/maam00/fujikit/blob/main/docs/ECOSYSTEM.md">Explore the project directory <span>↗</span></a>
+      <p>See how a FilmKit Studio fork handles USB in a browser, OpenFugaku reads recipe files in Rust and Darkgrade connects wirelessly in TypeScript. Each entry links to the implementation.</p>
     </div>
   </section>
   <section class="chapter" id="sdk">
-    <div><p class="kicker">01 &nbsp; / &nbsp; Get started</p><h2>Try a camera<br>in code.</h2></div>
+    <div><p class="kicker">02 &nbsp; / &nbsp; Get started</p><h2>Try a camera<br>in code.</h2></div>
     <div class="rows">
       <a class="row" href="https://github.com/maam00/fujikit/tree/main/examples/SDKStarter">Start with a simulated X100VI <span>↗</span></a>
-      <p>Run the Swift example from a checkout. It backs up C7, tries a recipe and verifies all seven slots after undo. No camera required.</p>
+      <p>Run the Swift example from a checkout. It backs up C7, tries a recipe and verifies all seven slots after undo. No camera required. Already have an app? <a href="https://github.com/maam00/fujikit/blob/main/docs/UPGRADING.md">Check the upgrade guide.</a></p>
       <pre><code>swift run --package-path examples/SDKStarter FujiKitStarter</code></pre>
       <a class="row" href="https://github.com/maam00/fujikit#quickstart-macos-cli">Install the Mac command line <span>↗</span></a>
       <p>On an Apple silicon Mac, install the CLI and rehearse qualification locally. The rehearsal uses a simulated camera.</p>
       <pre><code>brew install maam00/tap/fuji
 fuji qualify-guide --rehearse</code></pre>
       <a class="row" href="https://github.com/maam00/fujikit/blob/main/docs/FUJIFILM-PROTOCOL.md">Read the wire protocol <span>↗</span></a>
-      <p>Implement USB PTP, Bluetooth and Wi-Fi support in another language. Check which operations have hardware evidence and which still need testing.</p>
+      <p>Implement USB PTP, Bluetooth and Wi-Fi support in another language. Compare your client’s USB commands with <a href="https://github.com/maam00/fujikit/tree/main/conformance">twelve simulated scenarios</a>.</p>
     </div>
   </section>
   <section class="chapter">
-    <div><p class="kicker">02 &nbsp; / &nbsp; Interoperability</p><h2>Share a look.</h2></div>
+    <div><p class="kicker">03 &nbsp; / &nbsp; Interoperability</p><h2>Share a look.</h2></div>
     <div class="rows">
       <a class="row" href="recipes/">Build or check a recipe <span>↗</span></a>
-      <p>Edit a preset in the browser and download a Recipe Exchange file. Use the <a href="https://github.com/maam00/fujikit/tree/main/conformance/recipe-v1">schema and test vectors</a> to support the same files in your own app.</p>
-      <a class="row" href="https://github.com/maam00/fujikit#built-with-fujikit">Explore community projects <span>↗</span></a>
-      <p>See how other developers use the SDK, the protocol and the recipe format.</p>
+      <p>Edit a preset in the browser and download a Recipe Exchange file. Use the <a href="https://github.com/maam00/fujikit/tree/main/conformance/recipe-v1">schema and test runner</a> to support the same files in your own app.</p>
       <a class="row" href="darkroom.html">Darkroom for Mac <span>↗</span></a>
       <p>Our optional reference app connects Dial In to the camera and turns a shoot into a magazine, a carousel and Stories. The SDK and CLI work independently.</p>
     </div>
