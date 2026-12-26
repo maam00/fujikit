@@ -34,8 +34,11 @@ struct RecipeExchangeTests {
             let result = try RecipeExchange.decode(data)
             #expect(result.document.kind.rawValue == vector["kind"] as? String, "\(id)")
             let output = try result.encoded()
-            let after = try JSONSerialization.jsonObject(with: output) as AnyObject
-            #expect(after.isEqual(vector["document"]), "\(id)")
+            // Swift 6.3.3 crashes lowering a dynamic AnyObject.isEqual call inside #expect.
+            // Compare concrete Foundation objects before invoking the test macro.
+            let after = try #require(try JSONSerialization.jsonObject(with: output) as? NSObject)
+            let sameDocument = after.isEqual(vector["document"])
+            #expect(sameDocument, "\(id)")
             #expect(try RecipeExchange.decode(output) == result, "\(id)")
             if let model = vector["model"] as? String {
                 let fw = try #require(vector["firmware"] as? String)

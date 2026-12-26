@@ -205,7 +205,7 @@ Add `FujiKit` via Swift Package Manager:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/maam00/fujikit.git", from: "0.5.0")
+    .package(url: "https://github.com/maam00/fujikit.git", from: "0.5.1")
 ]
 ```
 
