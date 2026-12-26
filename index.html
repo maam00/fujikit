@@ -6,101 +6,72 @@
   <meta name="color-scheme" content="light">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
-  <title>FujiKit — A darkroom for Fujifilm photographers</title>
-  <meta name="description" content="Make a photo magazine, carousel and Stories from your shoot. Explore an offline Mac editor, a recipe builder and an open-source Swift camera toolkit.">
+  <title>FujiKit · Open-source Fujifilm camera tools</title>
+  <meta name="description" content="Swift SDK, command line and protocol documentation for Fujifilm cameras. Find tested firmware, exchange recipes and run a simulated camera.">
   <link rel="stylesheet" href="paper.css">
-  <script defer src="edition.js"></script>
 </head>
 <body>
-<a href="#main" class="skip">Skip to the edit</a>
+<a href="#main" class="skip">Skip to the toolkit</a>
 <header>
   <a class="wordmark" href="./" aria-label="FujiKit home">
-    <svg aria-hidden="true" viewBox="0 0 56 40" width="49" height="35" fill="currentColor"><path d="M0 38 14 2h10L10 38zm15 0L29 2h10L25 38zm15 0L44 2h10L40 38z"/></svg>
-    FujiKit
+    <svg aria-hidden="true" viewBox="0 0 56 40" width="49" height="35" fill="currentColor"><path d="M0 38 14 2h10L10 38zm15 0L29 2h10L25 38zm15 0L44 2h10L40 38z"/></svg>FujiKit
   </a>
-  <nav aria-label="Main"><a href="recipes/">Recipes</a><a href="#cameras">Cameras</a><a href="#developers">Developers</a><a href="https://github.com/maam00/fujikit">GitHub ↗</a></nav>
+  <nav aria-label="Main"><a href="#cameras">Cameras</a><a href="recipes/">Recipes</a><a href="#sdk">Swift SDK</a><a href="https://github.com/maam00/fujikit">GitHub ↗</a></nav>
 </header>
 <main id="main">
-  <section class="hero" aria-labelledby="intro">
+  <section class="hero toolkit" aria-labelledby="intro">
     <div class="opening">
-      <p class="kicker">Darkroom for Mac &nbsp; / &nbsp; 0.7</p>
-      <h1 id="intro">One shoot.<br><em>Three ways</em><br>to share it.</h1>
-      <p class="deck">Turn a folder of photos into a magazine, a carousel and Stories. With an X100VI, you can also send RAW files back to the camera for its own film simulations.</p>
-      <a class="download" href="https://github.com/maam00/fujikit/releases/latest">Get the Mac preview <span aria-hidden="true">↗</span></a>
-      <p class="small">Apple silicon · macOS 15+ · Free and open source<br>Ad hoc signed. macOS may block this preview. <a href="https://github.com/maam00/fujikit/blob/main/Apps/Darkroom/PACKAGING.md">Install guide</a></p>
+      <p class="kicker">Swift SDK &nbsp; / &nbsp; CLI &nbsp; / &nbsp; Protocol</p>
+      <h1 id="intro">Build for<br><em>Fujifilm.</em></h1>
+      <p class="deck">Read camera settings, back up film recipes, transfer photographs and develop RAW files on the camera’s own processor.</p>
+      <a class="download" href="https://github.com/maam00/fujikit/tree/main/examples/SDKStarter">Run the Swift starter <span aria-hidden="true">↗</span></a>
+      <p class="small">Swift 6 · iOS 18+ · macOS 15+ · MIT license<br>No third-party package dependencies</p>
     </div>
-    <figure aria-labelledby="title">
-      <div id="formats" role="group" aria-label="Show a format" hidden>
-        <button type="button" data-mode="source" aria-pressed="false">Original</button>
-        <button type="button" data-mode="spread" aria-pressed="true">Magazine</button>
-        <button type="button" data-mode="carousel" aria-pressed="false">Carousel</button>
-        <button type="button" data-mode="story" aria-pressed="false">Story</button>
-      </div>
-      <a id="page" href="demo/spreads/print-3.jpg" aria-label="Open the full-size example">
-        <img id="proof" src="demo/spreads/print-3.jpg" alt="A magazine page with turquoise shoals seen from orbit" fetchpriority="high">
-      </a>
-      <div class="legend">
-        <div><h2 id="title">Earth from orbit</h2>
-        <p aria-live="polite" id="caption">Spread 3 of 4 · Turquoise banks</p></div>
-        <div class="arrows" hidden>
-          <button type="button" id="back" aria-label="Previous example">←</button>
-          <button type="button" id="next" aria-label="Next example">→</button>
-        </div>
-      </div>
-      <figcaption>Eight NASA archive JPEGs, five Darkroom picks. This example shows the layout without camera processing.
-        <a href="demo/Magazine.pdf">Open the full PDF</a> · <a href="demo/photographs/CREDITS.txt">Photo credits</a>
-      </figcaption>
-    </figure>
+    <div id="cameras">
+      <p class="kicker">Hardware records &nbsp; / &nbsp; USB slot writes</p>
+      <h2>Find your firmware.</h2>
+      <p>Each link opens the test record for that exact camera and firmware. These tests cover writing a custom slot, reading it back, restoring the backup and checking persistence after a restart.</p>
+      <table>
+        <thead><tr><th>Camera</th><th>Verified firmware</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">X100VI</th><td><a href="https://github.com/maam00/fujikit/blob/main/records/verified/X100VI-1.10.json">1.10</a> <a href="https://github.com/maam00/fujikit/blob/main/records/verified/X100VI-1.31.json">1.31</a> <a href="https://github.com/maam00/fujikit/blob/main/records/verified/X100VI-1.32.json">1.32</a></td></tr>
+          <tr><th scope="row">X100V</th><td><a href="https://github.com/maam00/fujikit/blob/main/records/verified/X100V-3.01.json">3.01</a></td></tr>
+          <tr><th scope="row">X-E5</th><td><a href="https://github.com/maam00/fujikit/blob/main/records/verified/X-E5-1.12.json">1.12</a></td></tr>
+          <tr><th scope="row">X-T4</th><td><a href="https://github.com/maam00/fujikit/blob/main/records/verified/X-T4-2.12.json">2.12</a></td></tr>
+          <tr><th scope="row">X-T30 III</th><td><a href="https://github.com/maam00/fujikit/blob/main/records/verified/X-T30%20III-1.10.json">1.10</a></td></tr>
+          <tr><th scope="row">X-T50</th><td><a href="https://github.com/maam00/fujikit/blob/main/records/verified/X-T50-1.32.json">1.32</a></td></tr>
+        </tbody>
+      </table>
+      <p class="small">A missing version stays unverified. RAW conversion, Bluetooth, Wi-Fi and imports have separate requirements.</p>
+      <p class="more"><a href="https://github.com/maam00/fujikit/blob/main/docs/COMPATIBILITY.md">Full compatibility guide ↗</a> · <a href="https://github.com/maam00/fujikit/blob/main/docs/QUALIFICATION-GUIDE.md">Add a test ↗</a></p>
+    </div>
   </section>
-  <div class="contact">
-    <p class="kicker">The original eight</p>
-    <div class="strip" aria-label="Original photographs from the NASA archive">
-      <a href="demo/photographs/iss007e08259.jpg"><img loading="lazy" src="demo/photographs/iss007e08259.jpg" alt="Dust across the coast"></a>
-      <a href="demo/photographs/iss022e005258.jpg"><img loading="lazy" src="demo/photographs/iss022e005258.jpg" alt="Repeating sand ridges"></a>
-      <a href="demo/photographs/iss023e057948.jpg"><img loading="lazy" src="demo/photographs/iss023e057948.jpg" alt="Layers at the horizon"></a>
-      <a href="demo/photographs/iss036e032513.jpg"><img loading="lazy" src="demo/photographs/iss036e032513.jpg" alt="Clouds over blue water"></a>
-      <a href="demo/photographs/iss037e026714.jpg"><img loading="lazy" src="demo/photographs/iss037e026714.jpg" alt="Mountains at dusk"></a>
-      <a href="demo/photographs/iss039e009160.jpg"><img loading="lazy" src="demo/photographs/iss039e009160.jpg" alt="Lights under an aurora"></a>
-      <a href="demo/photographs/iss039e012272.jpg"><img loading="lazy" src="demo/photographs/iss039e012272.jpg" alt="Turquoise banks"></a>
-      <a href="demo/photographs/iss039e012534.jpg"><img loading="lazy" src="demo/photographs/iss039e012534.jpg" alt="Snow behind clouds"></a>
-    </div>
-    <p class="small">Open Darkroom and choose <strong>Try a sample shoot</strong> to edit these same photographs on your Mac. Your picks may vary. <a href="demo/edit.json">See this edit’s file list</a>.</p>
-  </div>
-  <section id="cameras" class="chapter">
-    <div><p class="kicker">01 &nbsp; / &nbsp; Editing</p><h2>Start with<br>your photos.</h2></div>
+  <section class="chapter" id="sdk">
+    <div><p class="kicker">01 &nbsp; / &nbsp; Get started</p><h2>Try a camera<br>in code.</h2></div>
     <div class="rows">
-      <details open><summary>I have JPEGs or PNGs</summary>
-        <p>Choose <strong>Photo folder → Existing JPEGs → Make my edition</strong>. Darkroom creates a new folder with full-size picks, a PDF, 4:5 carousel frames and 9:16 Stories. Swap photos and choose <strong>Remake</strong> to keep a second version.</p>
-        <p>For an edit you already reviewed, choose your complete <a href="https://github.com/maam00/dialin-tools/tree/main/modules/photos">Dial In</a> finish folder. Darkroom verifies the files and keeps the sequence. Editing runs locally without an account.</p>
-      </details>
-      <details><summary>I want the X100VI to develop my RAWs</summary>
-        <p>Connect a charged X100VI in <strong>USB CARD READER</strong> mode. Choose <strong>Camera looks → Develop my shoot</strong>. When prompted after copying, reconnect in <strong>USB RAW CONV./BACKUP RESTORE</strong>. If the RAFs are on your Mac, start with the folder in RAW conversion mode.</p>
-        <p>The camera develops each look. Darkroom requests removal of verified temporary JPEGs and leaves your card originals and C1–C7 slots alone. The full import and reconnect workflow has been tested with a simulator. A physical run is still pending. <a href="https://github.com/maam00/fujikit/tree/main/Apps/Darkroom">Read the guide</a>.</p>
-      </details>
-      <details><summary>I use a different Fujifilm camera</summary>
-        <p>Start with a folder of camera JPEGs. Check <strong>Camera guide</strong> in the app to see which features have evidence for your model and firmware. The optional USB identification check reads device details only. You review the report before sharing it.</p>
-        <p><a href="https://github.com/maam00/fujikit#camera-compatibility--adding-your-body">Find your model</a> · <a href="https://github.com/maam00/fujikit/blob/main/docs/QUALIFICATION-GUIDE.md">Contribute a camera test</a></p>
-      </details>
-      <details><summary>Can it learn what I like?</summary>
-        <p>Turn on experimental <strong>Personal selection</strong>, compare a few photos, then explicitly teach it from your picks and alternatives. It stores numeric preferences locally. It starts off, and you can erase it at any time. A reviewed Dial In sequence always takes priority.</p>
-      </details>
+      <a class="row" href="https://github.com/maam00/fujikit/tree/main/examples/SDKStarter">Start with a simulated X100VI <span>↗</span></a>
+      <p>Run the Swift example from a checkout. It backs up C7, tries a recipe and verifies all seven slots after undo. No camera required.</p>
+      <pre><code>swift run --package-path examples/SDKStarter FujiKitStarter</code></pre>
+      <a class="row" href="https://github.com/maam00/fujikit#quickstart-macos-cli">Install the Mac command line <span>↗</span></a>
+      <p>On an Apple silicon Mac, install the CLI and rehearse qualification locally. The rehearsal uses a simulated camera.</p>
+      <pre><code>brew install maam00/tap/fuji
+fuji qualify-guide --rehearse</code></pre>
+      <a class="row" href="https://github.com/maam00/fujikit/blob/main/docs/FUJIFILM-PROTOCOL.md">Read the wire protocol <span>↗</span></a>
+      <p>Implement USB PTP, Bluetooth and Wi-Fi support in another language. Check which operations have hardware evidence and which still need testing.</p>
     </div>
   </section>
-  <section class="chapter" id="developers">
-    <div><p class="kicker">02 &nbsp; / &nbsp; Open source</p><h2>Make a look.<br>Build an app.</h2></div>
+  <section class="chapter">
+    <div><p class="kicker">02 &nbsp; / &nbsp; Interoperability</p><h2>Share a look.</h2></div>
     <div class="rows">
       <a class="row" href="recipes/">Build or check a recipe <span>↗</span></a>
-      <p>Edit a preset here in the browser. Save its JSON, then choose <strong>Looks → Use plan or recipe JSON</strong> in Darkroom. The browser checks the format. Camera support depends on your model.</p>
-      <a class="row" href="https://github.com/maam00/fujikit/tree/main/examples/SDKStarter">Run the Swift starter <span>↗</span></a>
-      <p>Try a backup, slot edit and restore on a simulated camera. The Swift package targets macOS 15 and iOS 18 with no third-party dependencies.</p>
-      <a class="row" href="https://github.com/maam00/fujikit#quickstart-macos-cli">Use the command line <span>↗</span></a>
-      <p><code>brew install maam00/tap/fuji</code></p>
+      <p>Edit a preset in the browser and download a Recipe Exchange file. Use the <a href="https://github.com/maam00/fujikit/tree/main/conformance/recipe-v1">schema and test vectors</a> to support the same files in your own app.</p>
+      <a class="row" href="https://github.com/maam00/fujikit#built-with-fujikit">Explore community projects <span>↗</span></a>
+      <p>See how other developers use the SDK, the protocol and the recipe format.</p>
+      <a class="row" href="darkroom.html">Darkroom for Mac <span>↗</span></a>
+      <p>Our optional reference app connects Dial In to the camera and turns a shoot into a magazine, a carousel and Stories. The SDK and CLI work independently.</p>
     </div>
   </section>
 </main>
-<footer>
-  <p>FujiKit is an independent community project. It has no affiliation with FUJIFILM Corporation.</p>
-  <p>Sample photographs courtesy of <a href="demo/photographs/CREDITS.txt">NASA</a>. No endorsement implied. <a href="https://www.nasa.gov/nasa-brand-center/images-and-media/">Media guidelines</a></p>
-</footer>
+<footer><p>FujiKit is an independent community project. It has no affiliation with FUJIFILM Corporation.</p><a href="https://github.com/maam00/fujikit/blob/main/CONTRIBUTING.md">Contribute ↗</a></footer>
 </body>
 </html>
