@@ -57,6 +57,30 @@ struct RecordsTests {
         }
     }
 
+    @Test func communitySuccessAndForkFlagsCannotGrantNativeAccess() throws {
+        for (model, firmware, target) in [("GFX100S", "2.13", "C6"), ("X-T5", "4.32", "C7")] {
+            let file = Self.root.appendingPathComponent("community/\(model)-\(firmware).json")
+            let record = try USBQualification.Record.decode(Data(contentsOf: file))
+            #expect(record.model == model && record.firmware == firmware && record.target == target)
+            #expect(record.schemaVersion == USBQualification.schema && record.transport == "usb")
+            #expect(record.supervised && record.backupBeforeWrite && record.checks.allPassed)
+            #expect(record.result == .qualified && record.coverage == nil)
+            #expect(throws: CameraError.self) {
+                try CameraCompatibility.requireUSBWrite(model: model, firmware: firmware)
+            }
+            if model == "GFX100S" {
+                #expect(record.verifiedBeforeRun && record.toolVersion == "0.2.6")
+                #expect(CameraCompatibility.usbWriteStatus(model: model, firmware: firmware) == .unsupported)
+                #expect(throws: CameraError.self) {
+                    try CameraCompatibility.requireUSBWrite(model: model, firmware: firmware, qualifying: true)
+                }
+            } else {
+                #expect(record.tool.contains("WebUSB") && record.host.contains("Linux"))
+                #expect(CameraCompatibility.usbWriteStatus(model: model, firmware: firmware) == .readOnly)
+            }
+        }
+    }
+
     @Test func noRecordCarriesASerialOrSlotBytes() throws {
         for folder in ["verified", "community"] {
             for (name, r) in try Self.records(folder) {

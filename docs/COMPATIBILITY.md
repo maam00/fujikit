@@ -18,7 +18,8 @@ Building a compatibility picker? The [USB slot catalog](../records/README.md#use
 | **X-T50** | Other firmware | Read-only | Qualify via `fuji qualify-usb` | Untested | Untested | Blocked |
 | **X-T30 III** | `1.10` | Verified | **Verified** (2026-12-19, owner's camera, [#29](https://github.com/maam00/fujikit/issues/29)) | Untested | Untested | Blocked |
 | **X-T30 III** | Other firmware | Read-only | Qualify via `fuji qualify-usb` | Untested | Untested | Blocked |
-| **X-T5** | `4.32` | Read-only | Qualify via `fuji qualify-usb`. Community-reported: the same test passed in a third-party port (see below) | Untested | Untested | Blocked |
+| **X-T5** | `4.32` | Read-only | [Community C7 pass, native retest needed](#next-checks-for-community-reports) | Untested | Untested | Blocked |
+| **GFX100S** | `2.13` | Read-only identification | [Community C6 pass, native qualification blocked](#next-checks-for-community-reports) | Untested | Untested | Blocked |
 | **X-H2, X-H2S, X-S20, X-M5, GFX100 II, GFX100S II, GFX100RF** | Any | Read-only | Qualify via `fuji qualify-usb` | Untested | Untested | Blocked |
 | **X100V** | `3.01` | Verified | **Verified** (2026-12-19, owner's camera, [#30](https://github.com/maam00/fujikit/pull/30)) | Untested | Untested | Blocked |
 | **X100V** | Other firmware | Read-only | Qualify via `fuji qualify-usb` | Untested | Untested | Blocked |
@@ -88,50 +89,59 @@ stay X100VI-only.
 
 | Model | Firmware | Report | What it covers | What it doesn't |
 | --- | --- | --- | --- | --- |
-| **X-T5** | `4.32` | [#6](https://github.com/maam00/fujikit/issues/6), 2026-12-02 | The `C7` test look: write, readback, exact restore and restart persistence all passed. Run with a TypeScript port of `qualify-usb` in a FilmKit fork, over WebUSB on Linux. The historical comparison covered nine simulated scenarios. The [current suite](../conformance/) has twelve and checks slot cursor readback. The earlier result does not establish a match today. | FujiKit's own code on a real X-T5, the macOS connection FujiKit uses, any value other than the test look. X-T5 slot writes stay blocked until a native `fuji qualify-usb` record. |
+| **X-T5** | `4.32` | [FilmKit record](../records/community/X-T5-4.32.json) from [#6](https://github.com/maam00/fujikit/issues/6), 2026-12-02 | A TypeScript port over WebUSB on Linux reported write, readback, restore and restart persistence on C7. | Native macOS qualification and the full value sweep. The historical comparison covered nine simulated scenarios. The [current suite](../conformance/) has twelve and checks slot cursor readback. |
+| **GFX100S** | `2.13` | [Fork record](../records/community/GFX100S-2.13.json), [source and notes](https://github.com/kostanye/fujikit/commit/143fee0b2dab3c0a21c4dcd2c7cfc8e09463f9bb), 2026-12-13 | A modified macOS CLI reported a C6 test look, readback and persistence across restart. All six slots matched the backup after restoration. | This project's native gate, a full sweep, other firmware or the GFX100S II. The fork enabled writes before testing. |
+
+### Next checks for community reports
+
+**X-T5 4.32.** A native 0.2.6 run exposed a Grain Off restore comparison issue in [#31](https://github.com/maam00/fujikit/issues/31). Version 0.2.7 fixed the comparison. A fresh owner-supervised run is still needed. On a Mac with the latest CLI, follow the [qualification guide](QUALIFICATION-GUIDE.md#x-t5-on-firmware-432). Rehearse offline, check that the attached camera reports `read_only`, and proceed only if you can spare C7. Review the final `record.json` for all four checks and any failed or skipped sweep values before sharing it on #31.
+
+**GFX100S 2.13.** Native qualification is blocked, even with the opt-in flag. For now connect only this camera in USB RAW CONV./BACKUP RESTORE mode, run `fuji info --json` and stop. In an [Add Camera issue](https://github.com/maam00/fujikit/issues/new?template=add_camera.yml), report only the reviewed model, firmware, `slot_editing`, `slot_block_advertised` and `usb_write_status`. Omit `serial_suffix`. The [fork notes](https://github.com/kostanye/fujikit/blob/143fee0b2dab3c0a21c4dcd2c7cfc8e09463f9bb/docs/COMPATIBILITY.md#verified-usb-value-coverage-gfx100s-213) describe an unadvertised but readable D18C cursor and DeviceBusy after connection.
+
+Before inviting a native GFX100S write test, maintainers need to check six-slot discovery, refusal of C7, cursor readback and DeviceBusy handling against a simulation. A reviewed qualification path would then need a supervised C6 run, proof that C1–C5 stayed unchanged, full value coverage results, restart persistence and restoration of all six slots. Keep ordinary writes disabled pending review.
 
 ---
 
 ## How to Qualify New Firmware or a New Body
 
-> `fuji qualify-usb` runs on the X100VI, the other X-Processor 5 bodies, the X100V and the X-T4 in the table above. Passing it doesn't switch on other slot writes: it produces the record we review before adding a firmware to the verified list. On any other body it refuses before reading or writing anything; send a read-only `fuji info --json` report in an Add Camera issue instead.
->
-> A body with fewer than seven custom slots stops at the backup, before anything is written. Tell us in an Add Camera issue if yours does.
+Use the [guided workflow](QUALIFICATION-GUIDE.md) for a supervised test on an eligible body. The commands below are the manual alternative. Choose one workflow per session. An unsupported model must stop at read-only identification. A passing record does not enable writes by itself.
 
-Qualification tests **only the last custom slot** (`C7` on most bodies; a body with fewer slots uses its last one). It takes a full backup of every slot first, writes a harmless test look, verifies every property on readback, checks that the other slots did not move, restores your original slot, and verifies restart persistence across a power cycle.
+Both workflows temporarily replace the last custom slot, usually C7. An interruption can leave the test look on the camera. Use a charged battery and a slot you can spare. Qualification backs up all detected slots before changing the last one. A missing slot on a body with a known count stops the test.
 
-### Step 1: Prepare your camera
+### Step 1. Prepare your camera
 
 1. Set **MENU → NETWORK/USB SETTING → CONNECTION MODE → USB RAW CONV./BACKUP RESTORE**.
 2. Set drive mode to **Single Shot** (Clarity writes can be refused in burst/bracketing modes).
 3. If your last custom slot (`C7`) has never been saved in the camera menu, save it once (or match the camera's live image quality to `C7`): on some bodies (confirmed on X-T50 [#26](https://github.com/maam00/fujikit/issues/26) and X-T30 III [#29](https://github.com/maam00/fujikit/issues/29)), the first write to a never-saved slot initializes `D18F` (Image Quality) from live shooting state, which FujiKit intentionally never writes back.
 4. Connect the camera to your Mac with a USB-C **data** cable.
 
-### Step 2: Run the qualification bar
+### Step 2. Run the manual checks
+
+Work in a fresh private directory. Keep the same backup for all three commands. Stop on any error or unexpected result and review the camera and private backup before attempting recovery.
+
+First run the test and restore. Expect `passed_current_session`. The optional `--full` sweep tests additional values.
 
 ```sh
-# 1. Run write, readback, protected-slot check, and restore on C7.
-#    --full also writes and reads back every film simulation, white balance,
-#    grain and chrome value in that slot (about a minute more). Leave it off for the short test.
-fuji qualify-usb --qualify-unverified-firmware --full \
-  --backup c7-backup.json \
-  --out qualify-record.json
-
-# 2. Power the camera OFF for 5 seconds, then back ON and reconnect
-
-# 3. Verify persistence across restart
-fuji qualify-usb --restart-check \
-  --record qualify-record.json \
-  --backup c7-backup.json \
-  --qualify-unverified-firmware
+fuji qualify-usb --qualify-unverified-firmware --full --backup backup.json --out initial.json
 ```
 
-### Step 3: Submit a Camera Profile PR / Issue
+Before switching off, arm the restart test. Expect `restart_pending`. The last slot now contains the test look.
 
-- **Never** upload raw `.dat` backup files or serial numbers (`.dat` files contain body identifiers and paired Wi-Fi credentials).
-- Open an **[Add Camera](https://github.com/maam00/fujikit/issues/new?template=add_camera.yml)** issue with your `qualify-record.json` (which holds no serial). A maintainer reviews it and adds the firmware to `CameraCompatibility.usbVerifiedFirmware`.
-- A record from another tool (a port, a fork) is welcome too: say which tool and host you used. It is listed under "Community reports" rather than as verified.
-- Accepted records are kept in [`records/`](../records/), and a test keeps the verified list in the code equal to them.
+```sh
+fuji qualify-usb --restart-check --qualify-unverified-firmware --record initial.json --backup backup.json --out pending.json
+```
+
+**Now switch the camera off and on.** Reconnect the same body in the same USB mode. Leave all settings unchanged. Use the pending record to check persistence, restore the original slot and verify all slots again.
+
+```sh
+fuji qualify-usb --restart-check --qualify-unverified-firmware --record pending.json --backup backup.json --out record.json
+```
+
+### Step 3. Review and share the final record
+
+Expect `qualified` and all four checks passed. Review the coverage section separately for skipped or failed values. Share only a reviewed final `record.json` in an [Add Camera issue](https://github.com/maam00/fujikit/issues/new?template=add_camera.yml). Keep all backups, logs, intermediate records, serial numbers and raw `.dat` files private.
+
+For a port or fork, include the exact tool revision and host. Maintainers review these as [community reports](../records/README.md).
 
 `--full` covers Kelvin white balance when the camera reports the test slot's Kelvin number, as the X100VI does under every white balance, so the number can be put back afterwards. On a body that doesn't report it, Kelvin is covered only when the slot is already on a Kelvin white balance, and the record says when it was skipped.
 
