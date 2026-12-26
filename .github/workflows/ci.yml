@@ -10,6 +10,15 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  web:
+    name: Check public examples and recipe exchange
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: node --test Tests/RecipeSite/*.test.cjs
+
   swift:
     name: Build & Test (macOS)
     runs-on: macos-latest
