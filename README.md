@@ -1,28 +1,18 @@
 # FujiKit
 
-**Open-source tools for Fujifilm X-series cameras. Render a RAW file on your camera, manage film recipes, or build your own camera app.**
+**An open-source Swift SDK, command-line tool and protocol reference for Fujifilm cameras.** Back up recipes over USB, transfer photos, or use a connected camera’s own processor to develop RAW files.
 
-[Explore the example magazine](https://maam00.github.io/fujikit/) · [Make a recipe](https://maam00.github.io/fujikit/recipes/) · [Download the Mac preview](https://github.com/maam00/fujikit/releases/latest)
+[Camera compatibility](https://maam00.github.io/fujikit/) · [Swift starter](examples/SDKStarter) · [Wire protocol](docs/FUJIFILM-PROTOCOL.md) · [Recipe Exchange](https://maam00.github.io/fujikit/recipes/) · [CLI quickstart](#quickstart-macos-cli)
 
-> **Unofficial.** FujiKit is an independent community project. It is not made by, affiliated with, or endorsed by FUJIFILM Corporation.
+> FujiKit is independent and has no affiliation with FUJIFILM Corporation.
 
-| I want to… | Start here |
+| Goal | Start here |
 | --- | --- |
-| Make a trip magazine, carousel and Stories | [FujiKit Darkroom for Mac](Apps/Darkroom) · [Download the preview](https://github.com/maam00/fujikit/releases/latest) |
-| Inspect or back up my camera | [Check the model and firmware](#camera-compatibility--adding-your-body) · [Install the CLI](#quickstart-macos-cli) |
-| Add support for my camera | [Guided USB test](docs/QUALIFICATION-GUIDE.md) with a private backup and a supervised restart |
-| Exchange recipes between apps | [Recipe Exchange v1](docs/RECIPE-EXCHANGE.md) · [JSON Schema](conformance/recipe-v1/schema.json) · [Test vectors](conformance/recipe-v1/vectors.json) |
-| Develop a Swift app | [Run the mock-camera starter](examples/SDKStarter) · [Explore the protocol](docs/FUJIFILM-PROTOCOL.md) · [See other apps](#built-with-fujikit) |
-
-### From a shoot to a finished edit
-
-**No camera handy?** Click **Try a sample shoot** for an offline magazine, carousel and Stories from eight [NASA photographs](Apps/Darkroom/Sample/CREDITS.txt). Swap frames, remake an edition, or teach an experimental local preference profile from choices you review. Check your model and firmware in **Camera guide** before connecting.
-
-Open [Darkroom](Apps/Darkroom) on your Mac. Connect your X100VI in USB CARD READER mode, choose **Camera looks** and click **Develop my shoot**. After copying the files, Darkroom prompts you to switch to USB RAW CONV./BACKUP RESTORE and reconnect. The camera develops your picks. Darkroom makes a magazine, a carousel and Stories for each look, plus a mixed edit. Start with a folder of RAFs to skip the mode change.
-
-**Existing JPEGs** works with a connected card reader camera or a local JPEG/PNG folder. You can also bring a [Dial In](https://github.com/maam00/dialin-tools) plan or preserve an already reviewed sequence. The automatic edit runs locally. No account or API key needed.
-
-[Download the Apple silicon DMG or ZIP](https://github.com/maam00/fujikit/releases/latest) · [Install and verify](Apps/Darkroom/PACKAGING.md) · [Quick start and limits](Apps/Darkroom). Ad hoc signed, without Developer ID notarization. The new USB workflow has been tested with simulated hardware.
+| Build a camera app | [Change and restore a simulated slot](examples/SDKStarter) · [Add the Swift package](#use-fujikit-in-your-swift--ios--macos-app) |
+| Inspect or back up a camera | [Check model and firmware](#camera-compatibility--adding-your-body) · [Install the CLI](#quickstart-macos-cli) |
+| Add support for a camera | [USB qualification guide](docs/QUALIFICATION-GUIDE.md) · [Hardware records](records/verified) |
+| Exchange recipes between apps | [JSON format](docs/RECIPE-EXCHANGE.md) · [Schema](conformance/recipe-v1/schema.json) · [Test vectors](conformance/recipe-v1/vectors.json) |
+| Implement another client | [USB, Bluetooth and Wi-Fi protocol](docs/FUJIFILM-PROTOCOL.md) · [Apps using FujiKit](#built-with-fujikit) |
 
 ### The toolkit
 
@@ -214,7 +204,7 @@ Add `FujiKit` via Swift Package Manager:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/maam00/fujikit.git", from: "0.5.1")
+    .package(url: "https://github.com/maam00/fujikit.git", from: "0.7.1")
 ]
 ```
 
@@ -352,6 +342,8 @@ Projects using the `FujiKit` Swift SDK, recipe schema, or qualification spec:
 - **[FujiTone](https://github.com/AbdulDavids/fujitone-site)** — iPhone app for building film recipes and syncing them to Fujifilm custom slots over USB.
 - **[FilmKit Studio](https://github.com/stefanovazzocell/filmkit)** — Browser/PWA darkroom over WebUSB (Linux, Windows, Android) implementing FujiKit's USB qualification flow.
 - **[OpenFugaku / Fujimod](https://github.com/openfugaku/openfugaku-tools)** — Rust camera tools and firmware emulator supporting FujiKit's recipe JSON format.
+
+**[Darkroom](Apps/Darkroom)** is our optional Mac reference app. It connects [Dial In](https://github.com/maam00/dialin-tools), the RAW converter and a local photo editor. [Try the example](https://maam00.github.io/fujikit/darkroom.html) or [install the preview](Apps/Darkroom/PACKAGING.md). It has a separate Swift package. Neither the SDK nor the CLI requires it.
 
 Building something on `FujiKit`? Open a PR to add it here.
 

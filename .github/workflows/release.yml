@@ -37,7 +37,7 @@ jobs:
           codesign --force --sign - "dist/${STAGE}/fuji"
           codesign --verify --strict "dist/${STAGE}/fuji"
           otool -P "dist/${STAGE}/fuji" | grep -q NSBluetoothAlwaysUsageDescription
-          Apps/Darkroom/verify-paths.sh "dist/${STAGE}/fuji"
+          scripts/verify-release-paths.sh "dist/${STAGE}/fuji"
           test "$("dist/${STAGE}/fuji" --version)" = "fuji ${VERSION#v}"
           cp LICENSE README.md THIRD_PARTY_NOTICES.md "dist/${STAGE}/"
           tar -C dist -czf "dist/${STAGE}.tar.gz" "${STAGE}"
@@ -169,7 +169,7 @@ jobs:
         run: |
           bash -n Apps/Darkroom/build.sh
           bash -n Apps/Darkroom/package-release.sh
-          bash -n Apps/Darkroom/verify-paths.sh
+          bash -n scripts/verify-release-paths.sh
           Apps/Darkroom/package-release.sh "$GITHUB_REF_NAME" dist
 
       - name: Attach the verified preview to the published release

@@ -83,7 +83,7 @@ else
   codesign --force --sign - "$app"
 fi
 codesign --verify --strict "$app"
-./verify-paths.sh "$app"
+../../scripts/verify-release-paths.sh "$app"
 if [[ "$notarize" == 1 ]]; then
   ditto -c -k --keepParent "$app" "$work/submit.zip"
   submit_and_staple "$work/submit.zip" "$app"
@@ -91,7 +91,7 @@ if [[ "$notarize" == 1 ]]; then
 fi
 
 ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
-./verify-paths.sh "$zip"
+../../scripts/verify-release-paths.sh "$zip"
 ditto -x -k "$zip" "$image"
 codesign --verify --strict "$image/FujiKit Darkroom.app"
 if [[ "$notarize" == 1 ]]; then xcrun stapler validate "$image/FujiKit Darkroom.app"; fi

@@ -20,7 +20,7 @@ jobs:
       - run: node --test Tests/RecipeSite/*.test.cjs
 
   swift:
-    name: Build & Test (macOS)
+    name: Swift SDK and standalone CLI
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -33,18 +33,6 @@ jobs:
 
       - name: Test the SDK starter
         run: swift test --package-path examples/SDKStarter
-
-      - name: Test Darkroom with Swift Testing
-        timeout-minutes: 10
-        env:
-          NSUnbufferedIO: "YES"
-        # All Darkroom tests use Swift Testing. Serialize Vision and PDF work on hosted Macs.
-        run: swift test --package-path Apps/Darkroom --disable-xctest --no-parallel
-
-      - name: Package the Mac app
-        timeout-minutes: 15
-        run: |
-          Apps/Darkroom/build.sh
 
       - name: Build CLI with embedded Info.plist
         run: make build

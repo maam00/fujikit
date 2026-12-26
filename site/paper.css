@@ -82,3 +82,19 @@ footer p { max-width:55ch }
   .arrows button { width:44px }
   .chapter h2 { font-size:2.8rem }
 }
+.toolkit { grid-template-columns:1fr 1fr; gap:clamp(38px,7vw,124px) }
+.toolkit h1 { font-size:clamp(4.5rem,8.65vw,8.6rem) }
+#cameras { padding-top:16px }
+#cameras h2 { font:normal clamp(2.4rem,3.4vw,3.6rem)/1 var(--serif); letter-spacing:-.04em; margin:14px 0 }
+#cameras p:not(.kicker) { color:var(--text) }
+#cameras table { width:100%; margin:18px 0 12px; border-collapse:collapse; text-align:left; border-block:1px solid var(--ink) }
+#cameras tr+tr,#cameras thead { border-bottom:1px solid var(--line) }
+#cameras th { font-weight:600; padding:7px 0 }
+#cameras thead { font-size:.85rem; color:var(--text) }
+#cameras td a { color:var(--red); display:inline-block; padding:8px 10px 8px 0; font-variant-numeric:tabular-nums }
+#cameras td a:hover { color:var(--ink) }
+#cameras .more { margin-top:12px; font-size:.96rem; font-weight:600 }
+.rows pre { background:#e9e7df; padding:18px; white-space:pre-wrap; margin-bottom:32px }
+.chapter>* { min-width:0 }
+@media(max-width:900px) { .toolkit { grid-template-columns:1fr } }
+@media(max-width:460px) { .toolkit h1 { font-size:19vw } }

@@ -13,3 +13,6 @@ captures/
 *.HIF
 *.hif
 *.log
+
+# Generated example photography lives on gh-pages.
+/site/demo/

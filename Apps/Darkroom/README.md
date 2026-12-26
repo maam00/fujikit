@@ -4,7 +4,7 @@ Turn one shoot into a PDF magazine, a 4:5 carousel and a set of Stories. Start w
 
 ## Get the app
 
-[Download the Mac preview](https://github.com/maam00/fujikit/releases/latest). The [drag-to-install DMG and ZIP](PACKAGING.md) target Apple silicon and macOS 15 or later. The preview is ad hoc signed, without Developer ID notarization. macOS may block the download. To build a local copy instead, use a checkout of this repository and Xcode 16 or newer.
+[Download the Mac preview](https://github.com/maam00/fujikit/releases/tag/v0.7.1). The [drag-to-install DMG and ZIP](PACKAGING.md) target Apple silicon and macOS 15 or later. The preview is ad hoc signed, without Developer ID notarization. macOS may block the download. To build a local copy instead, use a checkout of this repository and Xcode 16 or newer.
 
 ```sh
 Apps/Darkroom/build.sh

@@ -279,14 +279,12 @@ struct Release031Tests {
 
     // MARK: 5. Version bump
 
-    @Test("CLI, MCP and Darkroom report the same release")
+    @Test("CLI and MCP report the same release")
     func versionIsCurrent() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        for path in ["Sources/fuji/Info.plist", "Apps/Darkroom/Info.plist"] {
-            let bytes = try Data(contentsOf: root.appendingPathComponent(path))
-            let info = try PropertyListSerialization.propertyList(from: bytes, format: nil) as? [String: Any]
-            #expect(info?["CFBundleShortVersionString"] as? String == MCPServer.serverVersion)
-        }
+        let bytes = try Data(contentsOf: root.appendingPathComponent("Sources/fuji/Info.plist"))
+        let info = try PropertyListSerialization.propertyList(from: bytes, format: nil) as? [String: Any]
+        #expect(info?["CFBundleShortVersionString"] as? String == MCPServer.serverVersion)
     }
 }

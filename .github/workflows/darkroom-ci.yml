@@ -1,0 +1,42 @@
+name: Darkroom CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Apps/Darkroom/**"
+      - "Sources/FujiKit/**"
+      - "Package.swift"
+      - "scripts/verify-release-paths.sh"
+      - ".github/workflows/darkroom-ci.yml"
+  pull_request:
+    paths:
+      - "Apps/Darkroom/**"
+      - "Sources/FujiKit/**"
+      - "Package.swift"
+      - "scripts/verify-release-paths.sh"
+      - ".github/workflows/darkroom-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darkroom-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test Darkroom with Swift Testing
+        timeout-minutes: 10
+        env:
+          NSUnbufferedIO: "YES"
+        # All Darkroom tests use Swift Testing. Serialize Vision and PDF work on hosted Macs.
+        run: swift test --package-path Apps/Darkroom --disable-xctest --no-parallel
+
+      - name: Package the Mac app
+        timeout-minutes: 15
+        run: |
+          Apps/Darkroom/build.sh
