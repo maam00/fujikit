@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+swift build -c release --product Darkroom -j 4
+bin="$(swift build -c release --show-bin-path)"
+work="$(mktemp -d .build/app.XXXXXXXX)"
+app="$work/FujiKit Darkroom.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$work/Darkroom.iconset"
+install -m 755 "$bin/Darkroom" "$app/Contents/MacOS/Darkroom"
+cp Info.plist "$app/Contents/"
+swift Icon.swift "$work/Darkroom.iconset"
+iconutil -c icns "$work/Darkroom.iconset" -o "$app/Contents/Resources/Darkroom.icns"
+cp ../../LICENSE ../../THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
+cp -R ../../third_party/licenses "$app/Contents/Resources/"
+plutil -lint "$app/Contents/Info.plist"
+codesign --force --sign - "$app"
+codesign --verify --strict "$app"
+ditto "$app" ".build/FujiKit Darkroom.app"
+codesign --verify --strict ".build/FujiKit Darkroom.app"
+ditto -c -k --sequesterRsrc --keepParent "$app" ".build/FujiKit-Darkroom.zip"
+echo "Built $PWD/.build/FujiKit Darkroom.app"
