@@ -22,6 +22,8 @@ jobs:
           node-version: 22
       - run: node --test Tests/RecipeSite/*.test.cjs conformance/recipe-v1/check.test.mjs conformance/examples/filmkit-studio.test.mjs
       - run: node conformance/recipe-v1/check.mjs --reference
+      - name: Test portable firmware lookup and evidence checks
+        run: python3 -B -m unittest discover -s examples/usb_catalog -p 'test_*.py'
 
   swift:
     name: Swift SDK and standalone CLI
@@ -55,6 +57,7 @@ jobs:
         run: |
           otool -P .build/debug/fuji | grep -q NSBluetoothAlwaysUsageDescription
           .build/debug/fuji --help
+          scripts/verify-camera-examples.sh .build/debug/fuji
 
       - name: Build FujiKit library for iOS
         run: xcodebuild -scheme FujiKit -destination 'generic/platform=iOS' build CODE_SIGNING_ALLOWED=NO

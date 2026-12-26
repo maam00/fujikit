@@ -34,6 +34,14 @@ struct RawSessionTests {
     typealias Op = FujiRawConverter.Op
     static let busy = PTPResult(code: PTP.Response.deviceBusy)
 
+    @Test("A renamed rehearsal file still has no physical RAW payload")
+    func fixturePayload() {
+        var bytes = FakeRawConvCamera.tinyRAF(model: "GFX100S")
+        #expect(!RAFHeader.hasPayload(bytes))
+        bytes[bytes.count - 2] = 1
+        #expect(RAFHeader.hasPayload(bytes))
+    }
+
     @Test("An absent, short, oversized, unconfirmed or wrong USB mode stops before 900C")
     func requireMode() async throws {
         let six = PTPPack.u16(6)

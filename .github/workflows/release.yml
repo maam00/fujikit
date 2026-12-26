@@ -21,6 +21,9 @@ jobs:
       - name: Test the SDK starter
         run: swift test --package-path examples/SDKStarter
 
+      - name: Test offline import recovery
+        run: swift test --package-path examples/WirelessStarter
+
       - name: Build release binary (with embedded Info.plist)
         run: |
           make release
@@ -39,7 +42,9 @@ jobs:
           otool -P "dist/${STAGE}/fuji" | grep -q NSBluetoothAlwaysUsageDescription
           scripts/verify-release-paths.sh "dist/${STAGE}/fuji"
           test "$("dist/${STAGE}/fuji" --version)" = "fuji ${VERSION#v}"
+          scripts/verify-camera-examples.sh "dist/${STAGE}/fuji"
           cp LICENSE README.md THIRD_PARTY_NOTICES.md "dist/${STAGE}/"
+          cp -R third_party "dist/${STAGE}/"
           tar -C dist -czf "dist/${STAGE}.tar.gz" "${STAGE}"
           cd dist
           shasum -a 256 "${STAGE}.tar.gz" > "${STAGE}.tar.gz.sha256"

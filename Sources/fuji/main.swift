@@ -107,8 +107,21 @@ enum CLI {
         color: 1, sharpness: -1, noiseReduction: -2, clarity: 0, why: "fuji write-test")
 
     static func run(_ args: [String]) async -> Int32 {
-        let o = Options(args)
         do {
+            // These parsers own their entire argument list. In particular, --recipe is repeatable
+            // for develop. Never interpret a rejected option as a request for hardware.
+            if let command = args.first, DevelopCLI.commands.contains(command) {
+                return try await DevelopCLI.run(args)
+            }
+            if let command = args.first, ShootCLI.commands.contains(command) {
+                if args.contains("--inspect") {
+                    try await TetherInspection.run(args)
+                } else {
+                    try await ShootCLI.run(args)
+                }
+                return 0
+            }
+            let o = Options(args)
             if let error = o.parseError { throw error }
             guard !args.contains("--dry-run") || o.flags.contains("--dry-run") else {
                 throw CameraError.invalid("Ambiguous --dry-run. Nothing was written.")
@@ -212,6 +225,10 @@ enum CLI {
                                      EXPERIMENTAL Bluetooth restore (profile: python -m fuji_ble.restore_profile)
           import-usb | import-wifi | import-folder | import-photos
                                      copy today's photos to ~/Pictures/Dial In (fuji import-usb --help; IMPORT.md)
+          develop <RAFs> --recipe look.json --out dir
+                                     plan a batch offline, --rehearse to simulate, --camera for USB (develop --help)
+          shoot --rehearse | --inspect
+                                     simulate one tethered frame or read USB capabilities. Physical shutter disabled.
           rawconv <file.RAF> [--unchanged] [--recipe r.json | --variants v.json] [--out dir]
                                      re-render a RAF in the camera with other looks (D185 only, never C1–C7; rawconv --help)
           props --read [--all | --codes D001,5005] [--json [file]]

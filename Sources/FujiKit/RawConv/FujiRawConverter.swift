@@ -87,6 +87,12 @@ public enum RAFHeader {
         return String(decoding: raw, as: UTF8.self)
     }
 
+    /// The simulated camera creates a header followed by zero filler, with no sensor image.
+    /// Keep those fixtures off physical devices even if someone moves or renames a sample.
+    static func hasPayload(_ data: Data) -> Bool {
+        data.count <= Int(UInt32.max) && data.dropFirst(0x3C).contains { $0 != 0 }
+    }
+
     /// The RAF's embedded JPEG (offset/length big-endian u32 at 0x54/0x58). Used by the rehearsal fake only.
     public static func embeddedJPEG(_ d: Data) -> Data? {
         guard d.count >= 0x5C, d.prefix(magic.count) == magic else { return nil }
@@ -360,6 +366,9 @@ public actor FujiRawConverter {
         defer { busy = false }
         guard confirmedRawMode else { throw CameraError.needsUSBMode("Connect in USB RAW CONV./BACKUP RESTORE before uploading a RAF.") }
         guard let model = RAFHeader.model(data), !model.isEmpty else { throw RawConvError.notRAF("no FUJIFILMCCD-RAW header") }
+        if transport is ImageCaptureTransport, !RAFHeader.hasPayload(data) {
+            throw RawConvError.notRAF("Synthetic, empty or oversized RAF. Nothing was uploaded.")
+        }
         let cam = deviceInfo.model
         if cam.uppercased() != model.uppercased() {
             throw RawConvError.wrongModel(raf: model, camera: cam)

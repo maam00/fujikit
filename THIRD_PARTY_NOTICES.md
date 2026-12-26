@@ -4,6 +4,7 @@ FujiKit's original code and protocol documentation are licensed under [MIT](LICE
 
 | Project | Material referenced or adapted | License |
 | --- | --- | --- |
+| [kostanye/fujikit](https://github.com/kostanye/fujikit/tree/d16c8a081722bcfc83a233f7d3c8681ff78f3d7b) | Batch RAW development, tether protocol and simulated camera tests, GFX100S community record and USB reliability research | [MIT](third_party/licenses/kostanye-fujikit.txt) |
 | [FilmKit](https://github.com/eggricesoy/filmkit) by eggricesoy | PTP property, custom-slot, and in-camera RAW conversion encodings (`SlotEncoder`, `PresetValues`, `RawConv`) | [MIT](third_party/licenses/FilmKit.txt) |
 | [fuji-bridge](https://github.com/Th0rgal/fuji-bridge) by Thomas Marchand | USB/Bluetooth transport patterns, Wi-Fi PTP/IP gallery import, and secure BLE findings | [MIT](third_party/licenses/fuji-bridge.txt) |
 | [libfuji](https://github.com/petabyt/libfuji) by Daniel Cook | PTP/IP handshake, gallery session properties, and Bluetooth/settings-file protocol references | [MIT](third_party/licenses/libfuji.txt) |
