@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-macos:
-    name: Build macOS Release Binary
+    name: Publish the Swift SDK and macOS CLI
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -20,22 +20,6 @@ jobs:
 
       - name: Test the SDK starter
         run: swift test --package-path examples/SDKStarter
-
-      - name: Test Darkroom with Swift Testing
-        timeout-minutes: 10
-        env:
-          NSUnbufferedIO: "YES"
-        # All Darkroom tests use Swift Testing. Serialize Vision and PDF work on hosted Macs.
-        run: swift test --package-path Apps/Darkroom --disable-xctest --no-parallel
-
-      - name: Package and verify the Mac disk image and ZIP
-        timeout-minutes: 15
-        # Public hosted builds use ad hoc preview signing. No Apple submission credentials.
-        run: |
-          bash -n Apps/Darkroom/build.sh
-          bash -n Apps/Darkroom/package-release.sh
-          bash -n Apps/Darkroom/verify-paths.sh
-          Apps/Darkroom/package-release.sh "$GITHUB_REF_NAME" dist
 
       - name: Build release binary (with embedded Info.plist)
         run: |
@@ -65,13 +49,13 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
-          body_path: RELEASE.md
+          body: |
+            This tag publishes the FujiKit Swift package and the `fuji` CLI for Apple silicon.
+            For Darkroom, choose a [release with a DMG](https://github.com/maam00/fujikit/releases).
           fail_on_unmatched_files: true
           files: |
-            dist/*.dmg
-            dist/*.zip
-            dist/*.tar.gz
-            dist/*.sha256
+            dist/fuji-*.tar.gz
+            dist/fuji-*.tar.gz.sha256
 
       - name: Sync Formula/fuji.rb on main
         env:
@@ -150,3 +134,63 @@ jobs:
           )
           print(f"Updated maam00/homebrew-tap to {tag}")
           PY
+
+  darkroom:
+    name: Publish Darkroom for a matching app version
+    needs: build-macos
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check the app version at the tagged commit
+        id: version
+        run: |
+          version="$(plutil -extract CFBundleShortVersionString raw -o - Apps/Darkroom/Info.plist)"
+          if [[ "$GITHUB_REF_NAME" == "v$version" ]]; then
+            echo "matches=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping Darkroom $version for SDK and CLI tag $GITHUB_REF_NAME."
+          fi
+
+      - name: Test Darkroom with Swift Testing
+        if: steps.version.outputs.matches == 'true'
+        timeout-minutes: 10
+        env:
+          NSUnbufferedIO: "YES"
+        # All Darkroom tests use Swift Testing. Serialize Vision and PDF work on hosted Macs.
+        run: swift test --package-path Apps/Darkroom --disable-xctest --no-parallel
+
+      - name: Package and verify the Mac disk image and ZIP
+        if: steps.version.outputs.matches == 'true'
+        timeout-minutes: 15
+        # Public hosted builds use ad hoc preview signing. No Apple submission credentials.
+        run: |
+          bash -n Apps/Darkroom/build.sh
+          bash -n Apps/Darkroom/package-release.sh
+          bash -n Apps/Darkroom/verify-paths.sh
+          Apps/Darkroom/package-release.sh "$GITHUB_REF_NAME" dist
+
+      - name: Attach the verified preview to the published release
+        if: steps.version.outputs.matches == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          base="FujiKit-Darkroom-$tag-macos-arm64"
+          (cd dist && shasum -a 256 -c "$base.dmg.sha256" "$base.zip.sha256")
+          gh release view "$tag" --json tagName,isDraft,publishedAt,body > release.json
+          jq -e --arg tag "$tag" '.tagName == $tag and .isDraft == false and .publishedAt != null' release.json
+          marker="<!-- darkroom-$tag -->"
+          if ! jq -e --arg marker "$marker" '(.body // "") | contains($marker)' release.json; then
+            jq -r '.body // ""' release.json > notes.md
+            cat >> notes.md <<EOF
+
+          $marker
+          **Darkroom $tag preview** for Apple silicon and macOS 15+. The DMG and ZIP are ad hoc signed without Developer ID or Apple notarization. macOS may block the download. Keep your security settings in place. [Install and verify](https://github.com/maam00/fujikit/blob/$tag/Apps/Darkroom/PACKAGING.md).
+          EOF
+            gh release edit "$tag" --notes-file notes.md
+          fi
+          gh release upload "$tag" "dist/$base.dmg" "dist/$base.dmg.sha256" "dist/$base.zip" "dist/$base.zip.sha256"

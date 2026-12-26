@@ -2,7 +2,7 @@
 
 ## Install on an Apple silicon Mac
 
-Use macOS 15 or later. Download the **Darkroom DMG** for the desired [release](https://github.com/maam00/fujikit/releases). The ZIP contains the same app. The separate `fuji` tarball is for terminal users.
+Use macOS 15 or later. Choose the newest [release](https://github.com/maam00/fujikit/releases) with a **Darkroom DMG** and its matching checksum. Some releases contain only the Swift SDK and CLI. The ZIP contains the same app. The separate `fuji` tarball is for terminal users.
 
 1. Double-click the DMG and drag **FujiKit Darkroom** onto **Applications** in the disk image.
 2. Eject the disk image. Launch **FujiKit Darkroom** from Applications.
@@ -34,7 +34,13 @@ Apps/Darkroom/package-release.sh v0.7.1 dist
 (cd dist && shasum -a 256 -c *.sha256)
 ```
 
-The tag workflow builds the CLI tarball separately. It uses ad hoc signing on the hosted Mac. Review the signing status in the release notes before publication.
+## Independent releases
+
+A `v*` tag runs the SDK and CLI tests, publishes the CLI tarball with its checksum and runs the existing Homebrew formula sync for stable versions. The workflow uses generated release notes, so an old `RELEASE.md` cannot advertise an earlier preview. For an SDK and CLI update alone, leave the Darkroom version unchanged.
+
+To include Darkroom, set `CFBundleShortVersionString` in `Apps/Darkroom/Info.plist` to the exact tag version without the leading `v` and increment `CFBundleVersion` before tagging. After the core job succeeds, a separate job checks the app version in that tagged checkout. Only a match runs Darkroom tests and packages the app. The job verifies both archives and their checksums, confirms the release for that exact tag is published, adds the ad hoc preview warning and attaches the four app files.
+
+A failed or skipped app job leaves the SDK and CLI release available. If a packaging step fails, inspect the job log and retry the failed job. If an upload was interrupted, review the existing assets first. The workflow refuses to overwrite them. Darkroom's update checker currently inspects only GitHub's latest release, so a newer CLI-only tag may hide a previous app update. Check the release list directly in that case.
 
 ## Optional Developer ID and Apple notarization
 
