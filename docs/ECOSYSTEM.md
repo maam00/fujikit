@@ -35,6 +35,8 @@ These projects implement portions of the protocol or file format independently. 
 
 [FujiLink](https://github.com/clearmingxi/FujiLink/blob/main/README.md#L89), [Recipe Loader](https://github.com/sahanKurt/recipe-loader/blob/main/README.md#L71), [Fuji-transfer](https://github.com/gligorliviu1-source/Fuji-transfer/blob/main/THIRD_PARTY_NOTICES.md#L8), [Shutterline](https://github.com/ReVaas/shutterline/blob/main/docs/CREDITS.md#L11) and [Fuji AI Assistant](https://github.com/ai-camera-assistant/fuji-ai-assistant/blob/main/NOTICE.md) cite FujiKit research. A protocol credit alone doesn’t demonstrate an SDK dependency.
 
+**[Fujilink](https://github.com/cedarcreeks/Fujilink)** — Mac app (Swift, no dependencies) that copies photos over the camera's own Wi-Fi, by cable or from the card. Read-only by design: a closed list of orders and a second check of the bytes. Written from FujiKit's protocol notes, credited in [NOTICE.md](https://github.com/cedarcreeks/Fujilink/blob/main/NOTICE.md#L11); no code copied. Hardware: X-T30 II only. Looking for owners of newer bodies.
+
 Open design discussions and proposals include [X-H2 support in Photowalker](https://github.com/radiosilence/photowalker/issues/13), [USB in Fuji AI Assistant](https://github.com/ai-camera-assistant/fuji-ai-assistant/issues/8) and [a Dart USB implementation for Linux](https://github.com/Kianosh-Solheim/fuji-recipes/pull/1). These links record requests and experiments.
 
 ## Add a project or report a gap
