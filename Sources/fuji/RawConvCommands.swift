@@ -212,6 +212,9 @@ enum RawConvCLI {
             try dryRunPatches(a, variants: variants, layout: layout, manifest: &manifest, out: out)
             try folder.saveNew(manifest.jsonData(), as: "renders.json")
             print("wrote \(manifestURL.path) (dry run, no images)")
+            if let failure = manifest.variants.compactMap(\.error).first {
+                throw RawConvError.invalidSettings("One or more variants failed the dry run. See renders.json. \(failure)")
+            }
             return
         }
 
@@ -269,7 +272,7 @@ enum RawConvCLI {
                 let saved = Mutex<RenderManifest.Record?>(nil)
                 let first = job.keep ? nil : manifest.variants[i % perPass]
                 do {
-                    let patch = try D185Patch.apply(job.variant.settings, to: base, layout: layout)
+                    let patch = try base.applying(job.variant.settings, layout: layout)
                     rec.changes = patch.changes
                     rec.notes = patch.notes
                     let planned = rec
@@ -367,7 +370,7 @@ enum RawConvCLI {
         for v in variants {
             var rec = RenderManifest.Record(variant: v, pass: 1, thumbnail: false, startValue: 0)
             do {
-                let patch = try D185Patch.apply(v.settings, to: base, layout: layout)
+                let patch = try base.applying(v.settings, layout: layout)
                 rec.changes = patch.changes
                 rec.notes = patch.notes
                 print("\(v.name): \(v.settings.summary)")

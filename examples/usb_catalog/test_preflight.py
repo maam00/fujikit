@@ -19,6 +19,21 @@ def candidate():
 
 
 class PreflightTests(unittest.TestCase):
+    def test_optional_test_look_digest_accepts_legacy_and_current_reports(self):
+        legacy = candidate()
+        legacy.pop("test_look_sha256", None)
+        current = dict(legacy, test_look_sha256="0123456789abcdef" * 4)
+        self.assertEqual(preflight(current), preflight(legacy))
+        self.assertEqual(preflight(current)["status"], "complete_for_review")
+        self.assertFalse(preflight(current)["authorizes_writes"])
+        with self.assertRaises(ValueError):
+            preflight(dict(current, unexpected=True))
+
+    def test_malformed_test_look_digest_is_rejected(self):
+        for value in (None, False, 42, [], {}, "", "a" * 63, "a" * 65, "A" * 64, "x" * 64, "a" * 64 + "\n"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                preflight(dict(candidate(), test_look_sha256=value))
+
     def test_archive_match_does_not_hide_the_legacy_kelvin_gap(self):
         for path in (RECORDS / "verified").glob("*.json"):
             with self.subTest(path=path.stem):

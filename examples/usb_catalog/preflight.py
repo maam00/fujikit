@@ -69,12 +69,16 @@ def sweep(report, gaps):
 def preflight(report):
     """Return fixed findings and counts only. Never echo submitted text."""
     fields(report, TEXT_FIELDS | FLAGS | {"checks", "coverage", "not_covered", "backup_sha256",
-                                         "tool_version", "restart_probe_sha256"})
+                                         "tool_version", "restart_probe_sha256", "test_look_sha256"})
     if (not all(isinstance(report.get(k), str) and report[k].strip() for k in TEXT_FIELDS)
             or not all(type(report.get(k)) is bool for k in FLAGS)
             or report["schema_version"] != "dialin.camera-hardware-evidence.v1"
             or not re.fullmatch(r"[0-9]+\.[0-9]+", report["firmware"])):
         raise ValueError("Invalid evidence schema")
+    if "test_look_sha256" in report:
+        digest = report["test_look_sha256"]
+        if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+            raise ValueError("Invalid test look digest")
     strings(report["not_covered"])
     datetime.date.fromisoformat(report["date"])
     model, firmware = report["model"], report["firmware"]
