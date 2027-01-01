@@ -82,7 +82,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - run: node --test Tests/RecipeSite/*.test.cjs conformance/recipe-v1/check.test.mjs conformance/examples/filmkit-studio.test.mjs
+      - run: node --test Tests/RecipeSite/*.test.cjs conformance/recipe-v1/check.test.mjs conformance/examples/filmkit-studio.test.mjs conformance/wifi-remote-promotion-v1/check.test.mjs conformance/pc-auto-save-v1/check.test.mjs
       - run: node conformance/recipe-v1/check.mjs --reference
       - run: node conformance/clients/check.mjs
       - name: Run portable JavaScript and Python recipe archive checks

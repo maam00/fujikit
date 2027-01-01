@@ -1,12 +1,13 @@
-## FujiKit 0.9.2 · Camera backups and predictable rehearsals
+## FujiKit 0.10.0 · iOS sandbox fixes, builder ergonomics, and multi-model capabilities
 
-- **Browser Lab.** Importing a look keeps the camera’s original backup available under its own filename. Long recipe names stay intact in the exported archive. Slot files show the temporary alias.
-- **Recipe editor.** Open archives from Lab and inspect extra settings without losing the original. A failed replacement disables export. Review changes before converting to v1.
-- **Swift.** Simulated slot loads check model restrictions and process targets in the same order as the USB adapter. An X-T4 simulator now rejects Reala Ace before the backup callback.
-- **CLI.** Request help without discovering a camera. Commands that need v1 recipes explain how to inspect a v2 archive first.
+- **iOS & path safety.** Photo imports and batch RAW output now pin directories bottom-up with `O_NOFOLLOW_ANY` so iOS app sandboxes can traverse search-only ancestors like `/private` (#44, #45), with component-level percent decoding and raw UTF-8 separator checks.
+- **Apple USB & shared sessions.** Added `FujiUSBDeviceMatcher` (`0x04CB` plus safe iOS `VID == 0` Fujifilm fallback), off-`@MainActor` iOS `ImageCaptureCore` authorization checks with suspension and disconnect hooks, `SharedCameraSession.identifyMode()`, single-browser `withCardReader()`, and session preservation after local pre-wire validation errors.
+- **Slot editing & diagnostics.** Added monochrome tint zeroing (`monoWC`/`monoMG`), `SlotExtraSettings`, backup-gated `writeSlot`/`restoreSlot`, `SlotSnapshot.semanticallyEqual(to:)`, and actionable `SlotDiagnostic` `0x201C` explanations.
+- **BLE, Wi-Fi & media probes.** Added multi-camera `BLECameraStoring` with legacy single-camera migration, `FujiBLEEvent` streams, cancellation-safe experimental `FujiBLEShutter`, `FujiWifiCamera.probeLiveness()`, opt-in `fastBrowse` deferred `D226`/`D227` negotiation, `0x200F` drop detection, `CardCatalogFingerprint`, and zero-dependency HEIF/MP4/RAF header and thumbnail probes (`ISOBaseMedia`, `ExifReader`, `FujiMovieProbe`).
+- **Multi-model capabilities & conformance.** Added a 22-model `CameraCompatibility.CameraCapabilities` registry (4/6/7-slot counts, 1/2-axis mono toning, direct slot access, `D185` cell counts) mirrored in `conformance/camera-capabilities.v1.json`, variable 23–30 cell `D185Profile` support with `D185Layout.recommended`, updated `docs/FUJIFILM-PROTOCOL.md` and `docs/ECOSYSTEM.md` (#43), and shipped offline `conformance/wifi-remote-promotion-v1/` and `conformance/pc-auto-save-v1/` suites.
 
-The browser tools have a separate Pages deployment. The SDK and CLI retain their existing interfaces and firmware allowlist. Simulation does not qualify new hardware.
+All existing `v0.9.1`/`v0.9.2` public Swift declarations, CLI commands, and firmware write allowlists are preserved. New iOS USB, BLE shutter, and Wi-Fi fast-browse paths remain unverified on physical hardware until tested by device owners.
 
 For an existing Homebrew installation, run `brew upgrade maam00/tap/fuji`. For a new installation on Apple silicon with macOS 15 or newer, run `brew install maam00/tap/fuji`.
 
-[Upgrade notes](https://github.com/maam00/fujikit/blob/main/docs/UPGRADING.md) · [Camera support](https://github.com/maam00/fujikit/blob/main/docs/COMPATIBILITY.md) · [Recovery](https://github.com/maam00/fujikit/blob/main/docs/SAFETY.md)
+[Upgrade notes](https://github.com/maam00/fujikit/blob/main/docs/UPGRADING.md) · [Camera support](https://github.com/maam00/fujikit/blob/main/docs/COMPATIBILITY.md) · [Ecosystem](https://github.com/maam00/fujikit/blob/main/docs/ECOSYSTEM.md) · [Recovery](https://github.com/maam00/fujikit/blob/main/docs/SAFETY.md)

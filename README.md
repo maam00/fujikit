@@ -14,9 +14,9 @@
 | **2. macOS CLI (`fuji`)** | Apple Silicon binary via `brew install maam00/tap/fuji` (no Xcode required). Qualify firmware (`qualify-usb`), inspect/diff/backup/load slots (`backup`, `load`, `set`, `restore`), import photos (`import-usb`, `import-wifi`), develop RAFs (`rawconv`, `develop`), and connect agents via built-in stdio MCP (`fuji mcp`). | [Install & quickstart](#quickstart-macos-cli) · [Qualification guide](docs/QUALIFICATION-GUIDE.md) · [MCP & agent skill](#use-with-claude-code-codex-cursor-or-claude-desktop) |
 | **3. Protocol spec & conformance vectors** | Evidence-tagged wire specification for USB PTP, BLE, `FUJIFILMX-BACKUP`, and Wi-Fi PTP/IP, backed by verified hardware records and language-neutral conformance suites for Rust, TypeScript, Python, and other clients. | [`docs/FUJIFILM-PROTOCOL.md`](docs/FUJIFILM-PROTOCOL.md) · [`records/verified/`](records/verified/) · [`conformance/safety-contract.v1.json`](conformance/safety-contract.v1.json) · [`conformance/`](conformance/) |
 
-### Changes in 0.9.2
+### Changes in 0.10.0
 
-Simulated slot changes follow the same model checks and target order as the USB adapter. Use `fuji help <command>` for offline help and `fuji recipe-archive check FILE` to inspect a Lab export. [Upgrade notes](docs/UPGRADING.md#from-091-to-092) · [Release details](RELEASE.md)
+Fixes iOS sandbox photo imports through search-only ancestors (#44, #45), hardens Apple USB discovery (`VID == 0` fallback, off-`@MainActor` iOS auth) and `SharedCameraSession` (`identifyMode()`, single-browser `withCardReader()`, non-destructive preflight), adds full-fidelity slot editing (`SlotExtraSettings`, `semanticallyEqual`, `SlotDiagnostic`), multi-camera BLE hub & experimental shutter, Wi-Fi `probeLiveness()`/`fastBrowse`/`CardCatalogFingerprint`, HEIF/MP4 container probes, a 22-model `CameraCapabilities` JSON registry, and offline Wi-Fi Remote & `PC AUTO SAVE` conformance suites. [Upgrade notes](docs/UPGRADING.md#from-092-to-0100) · [Release details](RELEASE.md)
 
 ### What’s new in `v0.9.1`
 

@@ -1,5 +1,15 @@
 # Upgrading an existing FujiKit client
 
+## From 0.9.2 to 0.10.0
+
+All `v0.9.1` and `v0.9.2` public Swift declarations, CLI commands, and firmware write gates remain backwards-compatible (`swift package diagnose-api-breaking-changes v0.9.1 --products FujiKit` reports zero breaking changes).
+
+- **iOS sandbox photo imports (#44, #45):** `ImportDirectory` and `DevelopBatch.Output` now open directories bottom-up with `O_NOFOLLOW_ANY`, resolving `Cannot safely open folder private` inside iOS app containers.
+- **Apple USB & `SharedCameraSession`:** `ImageCaptureTransport` and `ImageCaptureFileSource` now match Fujifilm cameras when iOS reports `usbVendorID == 0` (`FujiUSBDeviceMatcher`), run iOS authorization status checks off `@MainActor`, expose suspension and unexpected-disconnect hooks, and support single-browser `SharedCameraSession.identifyMode()` and `withCardReader()`. Pure pre-wire local validation errors no longer retire a healthy live USB session.
+- **Full-fidelity slot writes & `D185`:** Use `SlotExtraSettings`, `CameraLink.writeSlot`/`restoreSlot`, `SlotSnapshot.semanticallyEqual(to:)`, and `SlotDiagnostic` instead of falling back to raw `restore([snapshot])`. For RAW conversion, pass `layout: .recommended` (`D185Layout.full`) to avoid FilmKit’s legacy cell-4/cell-11 offsets; `.filmKit` stays the default for existing call sites.
+- **BLE, Wi-Fi & media:** Adopt `BLECameraStoring` / `UserDefaultsBLECameraStore` for multi-camera pairing (existing single-camera keys migrate automatically), `FujiBluetoothLink` event streams (`FujiBLEEvent`), `FujiWifiCamera.probeLiveness()`, opt-in `config.fastBrowse = true`, `CardCatalogFingerprint`, and zero-dependency HEIF/MP4 metadata/thumbnail probes (`ExifReader`, `FujiMovieProbe`).
+- **Multi-model capabilities:** Query `CameraCompatibility.capabilities(for:)` (or consume `conformance/camera-capabilities.v1.json` in non-Swift clients) for 4/6/7-slot counts, 1/2-axis monochrome toning, direct slot access, and `D185` cell counts.
+
 ## From 0.9.1 to 0.9.2
 
 Existing public Swift declarations, CLI command names and firmware permissions are unchanged. If your UI tests use `MockCameraLink`, supply a recipe supported by the simulated model. Invalid values and unsupported simulations now fail before backup. Multiple destinations are reported in ascending slot order, matching the camera adapter. Keep using the slot number as the identifier.
