@@ -7,7 +7,7 @@
 	<key>CFBundleName</key>
 	<string>fuji</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.10.0</string>
+	<string>0.10.1</string>
 	<key>CFBundleVersion</key>
 	<string>23</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>

@@ -10,13 +10,19 @@
 
 | Destination | What you get | Start |
 | --- | --- | --- |
-| **1. Swift 6 SDK (`FujiKit`)** | Zero-dependency Swift package for macOS 15+ and iOS 18+ (`ImageCaptureCore`, `CoreBluetooth`, `Network`, `Foundation`). USB custom slots, photo import, in-camera RAW conversion, BLE wake/backup, and `.dat` inspection. **Note:** macOS USB hardware verification in [`records/verified/`](records/verified/) does **not** automatically verify iOS hardware (see [platform scope](docs/COMPATIBILITY.md#platform--transport-verification-scope)). | [Add `FujiKit`](#use-fujikit-in-your-swift-ios--macos-app) · [Swift starter](examples/SDKStarter) · [Shared USB session](docs/SHARED-SESSION.md) · [Upgrade to `v0.9.1`](docs/UPGRADING.md#from-090-to-091) |
+| **1. Swift 6 SDK (`FujiKit`)** | Zero-dependency Swift package for macOS 15+ and iOS 18+ (`ImageCaptureCore`, `CoreBluetooth`, `Network`, `Foundation`). USB custom slots, photo import, in-camera RAW conversion, BLE wake/backup, and `.dat` inspection. **Note:** macOS USB hardware verification in [`records/verified/`](records/verified/) does **not** automatically verify iOS hardware (see [platform scope](docs/COMPATIBILITY.md#platform--transport-verification-scope)). | [Add `FujiKit`](#use-fujikit-in-your-swift-ios--macos-app) · [Swift starter](examples/SDKStarter) · [Shared USB session](docs/SHARED-SESSION.md) · [Upgrade to `v0.10.1`](docs/UPGRADING.md#from-0100-to-0101) |
 | **2. macOS CLI (`fuji`)** | Apple Silicon binary via `brew install maam00/tap/fuji` (no Xcode required). Qualify firmware (`qualify-usb`), inspect/diff/backup/load slots (`backup`, `load`, `set`, `restore`), import photos (`import-usb`, `import-wifi`), develop RAFs (`rawconv`, `develop`), and connect agents via built-in stdio MCP (`fuji mcp`). | [Install & quickstart](#quickstart-macos-cli) · [Qualification guide](docs/QUALIFICATION-GUIDE.md) · [MCP & agent skill](#use-with-claude-code-codex-cursor-or-claude-desktop) |
 | **3. Protocol spec & conformance vectors** | Evidence-tagged wire specification for USB PTP, BLE, `FUJIFILMX-BACKUP`, and Wi-Fi PTP/IP, backed by verified hardware records and language-neutral conformance suites for Rust, TypeScript, Python, and other clients. | [`docs/FUJIFILM-PROTOCOL.md`](docs/FUJIFILM-PROTOCOL.md) · [`records/verified/`](records/verified/) · [`conformance/safety-contract.v1.json`](conformance/safety-contract.v1.json) · [`conformance/`](conformance/) |
 
+### Changes in 0.10.1
+
+Fast Wi-Fi imports now distinguish a smaller Photos copy from an original. Targeted slot edits preserve monochrome tint. Checked loads and restores stop before changing the first slot if any planned write lacks an undo value. This patch also fixes short RAW profiles and USB qualification report checks.
+
+[Experimental X-E5 dial editing](docs/SETTINGS-FILE-MAP.md#x-e5-still-photo-dial-on-firmware-112) works offline on firmware 1.12 backups with explicit opt-in. [Upgrade notes](docs/UPGRADING.md#from-0100-to-0101) · [Release details](RELEASE.md)
+
 ### Changes in 0.10.0
 
-Fixes iOS sandbox photo imports through search-only ancestors (#44, #45), hardens Apple USB discovery (`VID == 0` fallback, off-`@MainActor` iOS auth) and `SharedCameraSession` (`identifyMode()`, single-browser `withCardReader()`, non-destructive preflight), adds full-fidelity slot editing (`SlotExtraSettings`, `semanticallyEqual`, `SlotDiagnostic`), multi-camera BLE hub & experimental shutter, Wi-Fi `probeLiveness()`/`fastBrowse`/`CardCatalogFingerprint`, HEIF/MP4 container probes, a 22-model `CameraCapabilities` JSON registry, and offline Wi-Fi Remote & `PC AUTO SAVE` conformance suites. [Upgrade notes](docs/UPGRADING.md#from-092-to-0100) · [Release details](RELEASE.md)
+Fixes iOS sandbox photo imports through search-only ancestors (#44, #45), hardens Apple USB discovery (`VID == 0` fallback, off-`@MainActor` iOS auth) and `SharedCameraSession` (`identifyMode()`, single-browser `withCardReader()`, non-destructive preflight), adds full-fidelity slot editing (`SlotExtraSettings`, `semanticallyEqual`, `SlotDiagnostic`), multi-camera BLE hub & experimental shutter, Wi-Fi `probeLiveness()`/`fastBrowse`/`CardCatalogFingerprint`, HEIF/MP4 container probes, a 22-model `CameraCapabilities` JSON registry, and offline Wi-Fi Remote & `PC AUTO SAVE` conformance suites. [Upgrade notes](docs/UPGRADING.md#from-092-to-0100) · [Release details](https://github.com/maam00/fujikit/releases/tag/v0.10.0)
 
 ### What’s new in `v0.9.1`
 
@@ -42,7 +48,7 @@ Beyond Swift, a [**FilmKit Studio fork**](https://github.com/stefanovazzocell/fi
 
 ## Use `FujiKit` in Your Swift (iOS & macOS) App
 
-Already using FujiKit? [Review the `v0.9.1` upgrade notes and test fixtures](docs/UPGRADING.md).
+Already using FujiKit? [Review the upgrade notes and test fixtures](docs/UPGRADING.md).
 
 Add `FujiKit` via Swift Package Manager:
 

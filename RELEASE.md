@@ -1,13 +1,16 @@
-## FujiKit 0.10.0 · iOS sandbox fixes, builder ergonomics, and multi-model capabilities
+## FujiKit 0.10.1 · Wi-Fi originals, reversible slot edits and RAW conversion
 
-- **iOS & path safety.** Photo imports and batch RAW output now pin directories bottom-up with `O_NOFOLLOW_ANY` so iOS app sandboxes can traverse search-only ancestors like `/private` (#44, #45), with component-level percent decoding and raw UTF-8 separator checks.
-- **Apple USB & shared sessions.** Added `FujiUSBDeviceMatcher` (`0x04CB` plus safe iOS `VID == 0` Fujifilm fallback), off-`@MainActor` iOS `ImageCaptureCore` authorization checks with suspension and disconnect hooks, `SharedCameraSession.identifyMode()`, single-browser `withCardReader()`, and session preservation after local pre-wire validation errors.
-- **Slot editing & diagnostics.** Added monochrome tint zeroing (`monoWC`/`monoMG`), `SlotExtraSettings`, backup-gated `writeSlot`/`restoreSlot`, `SlotSnapshot.semanticallyEqual(to:)`, and actionable `SlotDiagnostic` `0x201C` explanations.
-- **BLE, Wi-Fi & media probes.** Added multi-camera `BLECameraStoring` with legacy single-camera migration, `FujiBLEEvent` streams, cancellation-safe experimental `FujiBLEShutter`, `FujiWifiCamera.probeLiveness()`, opt-in `fastBrowse` deferred `D226`/`D227` negotiation, `0x200F` drop detection, `CardCatalogFingerprint`, and zero-dependency HEIF/MP4/RAF header and thumbnail probes (`ISOBaseMedia`, `ExifReader`, `FujiMovieProbe`).
-- **Multi-model capabilities & conformance.** Added a 22-model `CameraCompatibility.CameraCapabilities` registry (4/6/7-slot counts, 1/2-axis mono toning, direct slot access, `D185` cell counts) mirrored in `conformance/camera-capabilities.v1.json`, variable 23–30 cell `D185Profile` support with `D185Layout.recommended`, updated `docs/FUJIFILM-PROTOCOL.md` and `docs/ECOSYSTEM.md` (#43), and shipped offline `conformance/wifi-remote-promotion-v1/` and `conformance/pc-auto-save-v1/` suites.
+- **Photo imports.** Fast Wi-Fi browsing checks the size of a selected file before skipping it. A smaller copy in Photos no longer hides the original. A stale selection fails individually so other files can still import.
+- **Custom settings.** Editing clarity through a proposal keeps the slot’s monochrome tint. Checked loads and restores verify that every planned change has an undo value before changing the first slot.
+- **RAW conversion.** `fuji rawconv` handles shorter camera profiles. If a requested setting is missing from the profile, a dry run now returns a failure status and records the reason in `renders.json`.
+- **USB reports.** The offline checker accepts and validates the test look digest in current qualification reports.
 
-All existing `v0.9.1`/`v0.9.2` public Swift declarations, CLI commands, and firmware write allowlists are preserved. New iOS USB, BLE shutter, and Wi-Fi fast-browse paths remain unverified on physical hardware until tested by device owners.
+### Experimental X-E5 still-photo dial
 
-For an existing Homebrew installation, run `brew upgrade maam00/tap/fuji`. For a new installation on Apple silicon with macOS 15 or newer, run `brew install maam00/tap/fuji`.
+Thanks to [bethings for the firmware 1.12 measurements](https://github.com/maam00/fujikit/issues/46). The backup probe now reads the X-E5 checksum at `0x120`. With `--experimental-xe5 --firmware 1.12`, you can inspect FS1–FS3 and edit a separate backup file offline. Keep the original private for recovery.
 
-[Upgrade notes](https://github.com/maam00/fujikit/blob/main/docs/UPGRADING.md) · [Camera support](https://github.com/maam00/fujikit/blob/main/docs/COMPATIBILITY.md) · [Ecosystem](https://github.com/maam00/fujikit/blob/main/docs/ECOSYSTEM.md) · [Recovery](https://github.com/maam00/fujikit/blob/main/docs/SAFETY.md)
+The [dial guide](https://github.com/maam00/fujikit/blob/v0.10.1/docs/SETTINGS-FILE-MAP.md#x-e5-still-photo-dial-on-firmware-112) lists supported settings. The Swift editor was tested on synthetic files. The hardware report covers one camera using a separate editor. Camera write permissions are unchanged.
+
+Upgrade with `brew upgrade maam00/tap/fuji` or install with `brew install maam00/tap/fuji` on Apple silicon with macOS 15 or newer.
+
+[Upgrade notes](https://github.com/maam00/fujikit/blob/v0.10.1/docs/UPGRADING.md#from-0100-to-0101) · [Camera support](https://github.com/maam00/fujikit/blob/v0.10.1/docs/COMPATIBILITY.md) · [Recovery](https://github.com/maam00/fujikit/blob/v0.10.1/docs/SAFETY.md)

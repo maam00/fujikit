@@ -1,5 +1,14 @@
 # Upgrading an existing FujiKit client
 
+## From 0.10.0 to 0.10.1
+
+Existing calls still compile. Check these behaviors when upgrading.
+
+- With `fastBrowse`, selection can request the exact file size before import. When the camera refuses to report it, a normal import compares the downloaded bytes with local copies. `requireOriginal` rejects files whose original size is unknown.
+- A checked slot load or restore stops if the camera omitted a value it would need for undo. A targeted edit keeps the existing monochrome tint. Regenerate saved proposals if the corrected write plan differs from the one reviewed.
+- A failed `rawconv --dry-run` returns a nonzero status. Inspect `renders.json` for each variant. The USB catalog checker now accepts the optional `test_look_sha256` field.
+- [X-E5 FS1–FS3 editing](SETTINGS-FILE-MAP.md#x-e5-still-photo-dial-on-firmware-112) is experimental, offline and opt-in. The camera write allowlist is unchanged.
+
 ## From 0.9.2 to 0.10.0
 
 All `v0.9.1` and `v0.9.2` public Swift declarations, CLI commands, and firmware write gates remain backwards-compatible (`swift package diagnose-api-breaking-changes v0.9.1 --products FujiKit` reports zero breaking changes).
