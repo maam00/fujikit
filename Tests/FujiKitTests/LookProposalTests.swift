@@ -162,6 +162,71 @@ struct LookProposalTests {
         }
     }
 
+    private func tintedSession() async throws -> (FaultInjectingPTPTransport, FujiCamera, SlotBackup) {
+        let wire = FaultInjectingPTPTransport(seededSlots: [1: Recipe(name: "Noir", filmSim: .acros)])
+        await wire.setStored(1, FujiProp.monoWarmCool, PTPPack.i16(20))
+        await wire.setStored(1, FujiProp.monoMagentaGreen, PTPPack.i16(-30))
+        let (camera, backup) = try await session(wire)
+        return (wire, camera, backup)
+    }
+
+    @Test(arguments: [true, false])
+    func clarityEditPreservesTint(strict: Bool) async throws {
+        let (wire, camera, backup) = try await tintedSession()
+        let policy = LookProposal.Policy(requireStrictProjection: strict)
+        #expect(throws: LookProposalError.invalid("No slot changes to apply.")) {
+            try LookProposal.proposeSet(slot: 1, changes: SlotEdit.parse(["clarity=0"]), against: backup, policy: policy)
+        }
+        let changes = try SlotEdit.parse(["clarity=1"])
+        let edit = try SlotEdit.plan(changes, on: backup.slots[0], model: backup.model)
+        let proposal = try LookProposal.proposeSet(slot: 1, changes: changes, against: backup, policy: policy)
+        let reviewed = try JSONDecoder().decode(LookProposal.Proposal.self, from: JSONEncoder().encode(proposal))
+        try LookProposal.verify(reviewed, against: backup)
+        let placement = reviewed.placements[0]
+        #expect(placement.expectedWrites == edit.writes.map(\.description))
+        #expect(placement.projection.isStrictSafe)
+        for axis in ["mono_wc", "mono_mg"] {
+            #expect(placement.projection.decisions.contains { $0.field == axis && $0.outcome == .preserved })
+        }
+        let result = try await LookProposal.execute(reviewed, on: camera) { saved in
+            #expect(saved.slots == backup.slots)
+        }
+        #expect(result.clean && result.appliedSlots == [1])
+        let sent = await wire.writes.filter { $0.propID != FujiProp.slot && $0.propID != FujiProp.name }
+        #expect(sent == edit.writes)
+        let updated = try await camera.readSlot(1)
+        #expect(updated.values.clarity == 1)
+        #expect(updated.rawProps.filter { $0.id != FujiProp.clarity } == backup.slots[0].rawProps.filter { $0.id != FujiProp.clarity })
+    }
+
+    @Test func setRejectsRedigestedTintResetButLoadCanReplaceTint() async throws {
+        let (wire, camera, backup) = try await tintedSession()
+        let policy = LookProposal.Policy(requireStrictProjection: false)
+        var set = try LookProposal.proposeSet(slot: 1, changes: SlotEdit.parse(["clarity=1"]), against: backup, policy: policy)
+        let placements = [Placement(slot: 1, recipe: set.placements[0].recipe)]
+        #expect(throws: LookProposalError.notStrictSafe(["C1 mono_wc", "C1 mono_mg"])) {
+            try LookProposal.proposeLoad(placements: placements, against: backup)
+        }
+        let load = try LookProposal.proposeLoad(placements: placements, against: backup, policy: policy)
+        // Older set proposals encoded a full recipe replacement. A valid digest alone must not authorize that plan.
+        set.placements = load.placements
+        set.proposalDigest = ""
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        set.proposalDigest = Data(SHA256.hash(data: try encoder.encode(set))).hexString
+        let stale = set
+        try LookProposal.verifyOffline(stale)
+        #expect(throws: LookProposalError.self) { try LookProposal.verify(stale, against: backup) }
+        await #expect(throws: LookProposalError.self) {
+            try await LookProposal.execute(stale, on: camera, onBackup: { _ in Issue.record("unexpected backup") })
+        }
+        #expect(await wire.writes.allSatisfy { $0.propID == FujiProp.slot })
+        let result = try await LookProposal.execute(load, on: camera, onBackup: { _ in })
+        #expect(result.clean && result.appliedSlots == [1])
+        let updated = try await camera.readSlot(1)
+        #expect(updated.values.monoWC == 0 && updated.values.monoMG == 0)
+    }
+
     @Test func strictDRRefusal() async throws {
         let t = FaultInjectingPTPTransport(rejectDRAbove: 200)
         let (camera, backup) = try await session(t)

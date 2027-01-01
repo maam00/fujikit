@@ -30,6 +30,8 @@ struct CameraLinkTests {
     func loadStates() async throws {
         let fake = FakePTPCamera(firmware: "1.32")
         for s in 1...4 { await fake.seed(slot: s, recipe: Recipe(name: "Old \(s)", filmSim: .provia)) }
+        // The second vector switches WB to Kelvin. This body exposes the hidden undo value.
+        await fake.configure { $0.slots[2]?[FujiProp.colorTemperature] = PTPPack.u16(5000) }
         let link = CameraLink(transport: fake, timing: .immediate)
         let states = collect(link.state) { if case .done = $0 { true } else { false } }
         let report = try await link.load(looks: looks)
@@ -60,7 +62,10 @@ struct CameraLinkTests {
     @Test("Unplugged mid-load → failed(reason) and the error is thrown")
     func unplugged() async throws {
         let fake = FakePTPCamera(firmware: "1.32")
-        await fake.configure { $0.disconnectOnWrite = 25 }
+        await fake.configure {
+            $0.slots[2]?[FujiProp.colorTemperature] = PTPPack.u16(5000)
+            $0.disconnectOnWrite = 25
+        }
         let link = CameraLink(transport: fake, timing: .immediate)
         await #expect(throws: CameraError.disconnected("camera unplugged")) { try await link.load(looks: looks) }
         guard case .failed(let reason) = link.currentState else { Issue.record("expected failed, got \(link.currentState)"); return }
@@ -72,6 +77,33 @@ struct CameraLinkTests {
         let link = CameraLink(transport: FakePTPCamera(), timing: .immediate)
         let eight = Array(repeating: Recipe(name: "x", filmSim: .provia), count: 8)
         await #expect(throws: CameraError.self) { try await link.load(looks: eight) }
+    }
+
+    @Test("Every property about to change must have an undo before any target is written")
+    func hiddenPropertyPreflight() async throws {
+        let wire = FaultInjectingPTPTransport(seededSlots: [3: Recipe(name: "Mono", filmSim: .acros)])
+        let link = CameraLink(transport: wire, timing: .immediate)
+        let color = Recipe(name: "Color", filmSim: .classicChrome)
+        let kelvin = Recipe(name: "Warm", filmSim: .classicChrome, whiteBalance: .kelvin, kelvin: 5800)
+        let original = await wire.slots
+        await #expect(throws: CameraError.invalid("C2 lacks a backup of Kelvin (0xd19c). Nothing was written.")) {
+            try await link.writeSlot(2, recipe: kelvin) { _ in Issue.record("Missing Kelvin") }
+        }
+        await #expect(throws: CameraError.self) {
+            try await link.load(placements: [.init(slot: 1, recipe: color), .init(slot: 3, recipe: color)],
+                                onBackup: { _ in Issue.record("Missing hidden color") })
+        }
+        #expect(await wire.writes.allSatisfy { $0.propID == FujiProp.slot })
+        #expect(await wire.slots == original)
+
+        await wire.setStored(2, FujiProp.colorTemperature, PTPPack.u16(5000))
+        let before = await wire.slots
+        let write = try await link.writeSlot(2, recipe: kelvin) { _ in }
+        #expect(write.isClean)
+        let undo = try #require(await link.lastBackup)
+        let restore = try await link.restoreSlot(2, from: undo) { _ in }
+        #expect(restore.isClean)
+        #expect(await wire.slots == before)
     }
 
     @Test("Each state stream starts with the current state")

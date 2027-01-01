@@ -145,7 +145,7 @@ public enum LookProposal {
             throw LookProposalError.invalid("The recipe writer would rename C\(slot). Specify a camera-safe name explicitly.")
         }
         return try propose(.set, [.init(slot: slot, recipe: plan.recipe)], protectedSlots, backup, policy, ttl, now,
-                           setChanges: canonical(parsed))
+                           setChanges: canonical(parsed), edit: plan)
     }
 
     private static func canonical(_ changes: SlotEdit.Changes) -> [String: String] {
@@ -156,13 +156,14 @@ public enum LookProposal {
 
     private static func propose(
         _ kind: Kind, _ placements: [FujiSettingsFile.LookPlacement], _ protected: Set<Int>,
-        _ backup: SlotBackup, _ policy: Policy, _ ttl: TimeInterval, _ now: Date, setChanges: [String: String]? = nil
+        _ backup: SlotBackup, _ policy: Policy, _ ttl: TimeInterval, _ now: Date,
+        setChanges: [String: String]? = nil, edit: SlotEdit.Plan? = nil
     ) throws -> Proposal {
         guard backup.hasCameraIdentity, let serial = backup.serial, let firmware = backup.firmware,
               ttl.isFinite, ttl > 0, now.addingTimeInterval(ttl) < Date.distantFuture else {
             throw LookProposalError.invalid("A camera serial, firmware and positive, finite lifetime are required.")
         }
-        let plans = try plan(placements, protected, backup, firmware, policy)
+        let plans = try plan(placements, protected, backup, firmware, policy, edit: edit)
         let camera = CameraBinding(model: backup.model, firmware: firmware, serialSHA256: serialDigest(serial))
         var proposal = Proposal(proposalID: UUID().uuidString, kind: kind, setChanges: setChanges, createdAt: SlotBackup.timestamp(now),
                                 expiresAt: SlotBackup.timestamp(now.addingTimeInterval(ttl)), camera: camera,
@@ -175,7 +176,7 @@ public enum LookProposal {
 
     private static func plan(
         _ placements: [FujiSettingsFile.LookPlacement], _ protected: Set<Int>, _ backup: SlotBackup,
-        _ firmware: String, _ policy: Policy
+        _ firmware: String, _ policy: Policy, edit: SlotEdit.Plan?
     ) throws -> [PlacementProposal] {
         try SlotBackup.validateTargets(placements.map(\.slot), protected: protected)
         try CameraCompatibility.requireRecipeModel(backup.model)
@@ -210,7 +211,8 @@ public enum LookProposal {
                     throw LookProposalError.invalid("C\(p.slot) \(hex16(w.propID)) cannot round-trip through restore.")
                 }
             }
-            let writes = SlotEncoder.writes(for: p.recipe, base: props, model: backup.model)
+            // Recipe alone would clear monochrome tint even when only clarity was requested.
+            let writes = edit?.writes ?? SlotEncoder.writes(for: p.recipe, base: props, model: backup.model)
             for w in writes {
                 guard let saved = original[w.propID] else {
                     throw LookProposalError.invalid("C\(p.slot) lacks the original \(hex16(w.propID)) for recovery.")
@@ -219,7 +221,7 @@ public enum LookProposal {
             }
             if before.name != p.recipe.slotName { hasChanges = true }
             let projection = LookProjection.compile(source: .recipe(p.recipe),
-                target: .slot(model: backup.model, firmware: firmware, existing: before))
+                target: .slot(model: backup.model, firmware: firmware, existing: before), slotWrites: writes)
             if policy.requireStrictProjection && !projection.isStrictSafe {
                 losses += projection.unresolved.map { "C\(p.slot) \($0.field)" }
             }
@@ -248,6 +250,11 @@ public enum LookProposal {
     }
 
     public static func verify(_ proposal: Proposal, against currentBackup: SlotBackup, now: Date = Date()) throws {
+        _ = try verifiedEdit(proposal, against: currentBackup, now: now)
+    }
+
+    /// Rebuild set values from the bound snapshot and typed edits. Loads use the whole recipe.
+    private static func verifiedEdit(_ proposal: Proposal, against currentBackup: SlotBackup, now: Date) throws -> SlotEdit.Plan? {
         try verifyOffline(proposal, now: now)
         let camera = proposal.camera
         do { try CameraCompatibility.requireUSBWrite(model: currentBackup.model, firmware: currentBackup.firmware) }
@@ -268,24 +275,28 @@ public enum LookProposal {
         var normalized = currentBackup
         normalized.model = camera.model
         let targets = proposal.placements.map { FujiSettingsFile.LookPlacement(slot: $0.slot, recipe: $0.recipe) }
-        let rebuilt = try plan(targets, Set(proposal.protectedSlots), normalized, camera.firmware, proposal.policy)
+        let edit: SlotEdit.Plan?
         switch proposal.kind {
         case .set:
-            guard rebuilt.count == 1, let fields = proposal.setChanges,
-                  let before = normalized.slots.first(where: { $0.slot == rebuilt[0].slot }) else {
+            guard targets.count == 1, let fields = proposal.setChanges,
+                  let before = normalized.slots.first(where: { $0.slot == targets[0].slot }) else {
                 throw LookProposalError.invalid("Expected one slot and typed edits.")
             }
             let changes = try SlotEdit.parse(fields.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" })
-            let edit = try SlotEdit.plan(changes, on: before, model: normalized.model)
-            guard canonical(changes) == fields, edit.recipe == rebuilt[0].recipe, edit.name == rebuilt[0].nameAfter else {
+            let planned = try SlotEdit.plan(changes, on: before, model: normalized.model)
+            guard canonical(changes) == fields, planned.recipe == targets[0].recipe, planned.name == targets[0].recipe.slotName else {
                 throw LookProposalError.invalid("Set edits do not match the reviewed placement.")
             }
+            edit = planned
         case .load:
             guard proposal.setChanges == nil else { throw LookProposalError.invalid("Unexpected set edits.") }
+            edit = nil
         }
+        let rebuilt = try plan(targets, Set(proposal.protectedSlots), normalized, camera.firmware, proposal.policy, edit: edit)
         guard proposal.writeAuthorization == .verified, rebuilt == proposal.placements else {
             throw LookProposalError.invalid("Reviewed plan no longer matches the encoder or write authorization.")
         }
+        return edit
     }
 
     /// The caller must have exclusive use of the camera and persist the backup before returning from onBackup.
@@ -294,7 +305,7 @@ public enum LookProposal {
         onBackup: @Sendable (SlotBackup) throws -> Void, now: Date = Date(), clock: @Sendable () -> Date = Date.init
     ) async throws -> ExecutionReport {
         let fresh = try await camera.backup()
-        try verify(proposal, against: fresh, now: now)
+        let edit = try verifiedEdit(proposal, against: fresh, now: now)
         try onBackup(fresh)
         var applied: [Int] = []
         var notes: [String] = []
@@ -308,8 +319,13 @@ public enum LookProposal {
                 guard let before = fresh.slots.first(where: { $0.slot == p.slot }) else {
                     throw LookProposalError.invalid("Missing backup for C\(p.slot).")
                 }
-                let report = try await camera.writeChecked(before, recipe: p.recipe,
-                                                           allowDRStepDown: allowDRStepDown && proposal.policy.allowDRStepDown)
+                let stepDown = allowDRStepDown && proposal.policy.allowDRStepDown
+                let report: FujiCamera.WriteReport
+                if let edit {
+                    report = try await camera.writeChecked(before, name: edit.name, values: edit.values, allowDRStepDown: stepDown)
+                } else {
+                    report = try await camera.writeChecked(before, recipe: p.recipe, allowDRStepDown: stepDown)
+                }
                 if !report.isClean {
                     notes.append(report.line)
                     break
@@ -318,7 +334,7 @@ public enum LookProposal {
             }
             phase = "checking the full slot bank"
             let afterAll = try await camera.backup()
-            notes += drift(proposal, before: fresh, after: afterAll, applied: applied)
+            notes += drift(proposal, before: fresh, after: afterAll, applied: applied, edit: edit)
         } catch {
             throw LookProposalError.invalid("Stopped while \(phase). Confirmed slots \(applied). State may be partial. Inspect the backup before retrying. \(error)")
         }
@@ -328,7 +344,7 @@ public enum LookProposal {
                                notes: notes)
     }
 
-    private static func drift(_ proposal: Proposal, before: SlotBackup, after: SlotBackup, applied: [Int]) -> [String] {
+    private static func drift(_ proposal: Proposal, before: SlotBackup, after: SlotBackup, applied: [Int], edit: SlotEdit.Plan?) -> [String] {
         var notes: [String] = []
         for old in before.slots {
             let label = (proposal.protectedSlots.contains(old.slot) ? "Protected " : "") + "C\(old.slot)"
@@ -346,7 +362,8 @@ public enum LookProposal {
             let actual = Dictionary(uniqueKeysWithValues: current.rawProps.map { ($0.id, $0.bytes) })
             var written = Set<UInt16>()
             if let placement {
-                for w in SlotEncoder.writes(for: placement.recipe, base: old.rawProps, model: before.model) {
+                let writes = edit?.writes ?? SlotEncoder.writes(for: placement.recipe, base: old.rawProps, model: before.model)
+                for w in writes {
                     expected[w.propID] = w.bytes
                     written.insert(w.propID)
                 }

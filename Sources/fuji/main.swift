@@ -524,7 +524,7 @@ enum CLI {
     }
 
     /// A saved file is only an undo if restore will accept it for every target.
-    static func requireUndo(_ backup: SlotBackup, for targets: [Int]) throws {
+    static func requireUndo(_ backup: SlotBackup, for targets: [Int], recipes: [Int: Recipe] = [:]) throws {
         guard backup.hasCameraIdentity else {
             throw CameraError.invalid("The camera identity is incomplete. Nothing was written.")
         }
@@ -533,7 +533,8 @@ enum CLI {
             guard let entry = backup.slots.first(where: { $0.slot == target }) else {
                 throw CameraError.invalid("Could not back up C\(target) for restore. Nothing was written.")
             }
-            try entry.requireLosslessRestore(for: backup.model)
+            let writes = recipes[target].map { SlotEncoder.writes(for: $0, base: entry.rawProps, model: backup.model) }
+            try entry.requireLosslessRestore(for: backup.model, covering: writes)
         }
     }
 
@@ -553,7 +554,7 @@ enum CLI {
             // 1. Safety net first: every slot, saved before anything changes.
             let t = ContinuousClock.now
             let backup = try await cam.backup()
-            try requireUndo(backup, for: [slot])
+            try requireUndo(backup, for: [slot], recipes: [slot: look])
             guard let before = backup.slots.first(where: { $0.slot == slot }) else { throw CameraError.invalid("Missing C\(slot)") }
             let path = try save(backup, to: nil, o)
             print("backed up \(backup.slots.count) slots in \(ms(since: t)) → \(path)")
@@ -676,7 +677,7 @@ enum CLI {
             for look in looks { try look.validate(for: model) }
             let t = ContinuousClock.now
             let backup = try await cam.backup()
-            try requireUndo(backup, for: placements.map(\.slot))
+            try requireUndo(backup, for: targetSlots, recipes: Dictionary(uniqueKeysWithValues: zip(targetSlots, looks)))
             let path = try save(backup, to: nil, o)
             if !asJSON { print("backed up \(backup.slots.count) slots in \(ms(since: t)) → \(path)") }
             let tw = ContinuousClock.now

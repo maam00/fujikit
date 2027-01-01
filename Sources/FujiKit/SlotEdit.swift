@@ -348,7 +348,7 @@ public enum SlotEdit {
             return Outcome(slot: slot, before: before, after: before, changes: [], report: nil, backupPath: nil, missed: [], stray: [],
                            otherSlotsChanged: [])
         }
-        try before.requireLosslessRestore(for: backup.model)
+        try before.requireLosslessRestore(for: backup.model, covering: plan.writes)
         guard backup.hasCameraIdentity else {
             throw CameraError.invalid("C\(slot) lacks a restorable backup or camera identity. Nothing was written.")
         }

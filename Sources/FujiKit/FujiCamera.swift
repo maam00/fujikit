@@ -453,7 +453,8 @@ public actor FujiCamera {
                       extras: SlotExtraSettings = .init()) async throws -> WriteReport {
         try claimCursor()
         defer { cursorBusy = false }
-        try before.requireLosslessRestore(for: model)
+        let writes = SlotEncoder.writes(for: values, base: before.rawProps, model: model, extras: extras)
+        try before.requireLosslessRestore(for: model, covering: writes)
         guard name.utf16.count < 255, !name.utf8.contains(0) else {
             throw CameraError.invalid("Incomplete safety backup or invalid slot name.")
         }

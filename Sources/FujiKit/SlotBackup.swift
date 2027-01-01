@@ -80,11 +80,23 @@ public struct SlotSnapshot: Codable, Equatable, Hashable, Sendable {
     /// Hidden tint, Kelvin and monochrome color use the saved bytes directly,
     /// as does priority after its temporary Off. Other fields stay in place.
     package func requireLosslessRestore(for model: String) throws {
+        try requireLosslessRestore(for: model, covering: nil)
+    }
+
+    package func requireLosslessRestore(for model: String, covering writes: [PropWrite]?) throws {
         guard isComplete(for: model) else {
             throw CameraError.invalid("C\(slot) could not be fully backed up. Nothing was written.")
         }
         let raw = rawProps
         let saved = Dictionary(uniqueKeysWithValues: raw.map { ($0.id, $0.bytes) })
+        // A complete backup of the old recipe can omit hidden settings used by the new one.
+        // For example, switching from Auto WB to Kelvin also writes the stored temperature.
+        if let writes {
+            guard !writes.isEmpty else { throw CameraError.invalid("No valid slot write plan.") }
+            if let missing = writes.first(where: { saved[$0.propID] == nil })?.propID {
+                throw CameraError.invalid("C\(slot) lacks a backup of \(FujiProp.label(missing)) (\(hex16(missing))). Nothing was written.")
+            }
+        }
         let drPriorityOn = saved[FujiProp.dRangePriority].map { $0 != PTPPack.u16(0) } ?? false
         for write in SlotEncoder.writes(for: PresetValues(props: raw), base: raw, model: model) {
             let id = write.propID

@@ -227,8 +227,11 @@ struct SlotEditRunTests {
         let (fake, cam) = try await camera()
         let m = await refusal(cam, ["kelvin=5200"])
         #expect(m.contains("the slot is on white balance Daylight, not Kelvin"), "\(m)")
+        let missing = await refusal(cam, ["white_balance=Kelvin", "kelvin=5200"])
+        #expect(missing.contains("lacks a backup of Kelvin"))
         #expect(await valueWrites(fake).isEmpty)
 
+        await fake.configure { $0.slots[1]?[FujiProp.colorTemperature] = PTPPack.u16(5000) }
         let out = try await SlotEdit.run(cam, slot: 1, changes: try SlotEdit.parse(["white_balance=Kelvin", "kelvin=5200"]), keepBackup: BackupSink().keep)
         #expect(out.ok)
         #expect(out.changes == [.init(field: "white_balance", before: "Daylight", after: "Kelvin (5200K)")])

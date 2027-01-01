@@ -285,13 +285,9 @@ public actor CameraLink: CameraLinking {
         guard backup.hasCameraIdentity else {
             throw CameraError.invalid("The camera's identity could not be backed up. Nothing was written.")
         }
-        for slot in backup.slots {
-            try slot.requireLosslessRestore(for: model)
-            let ids = Set(slot.rawProps.map(\.id))
-            if (extras.monoWC != nil && !ids.contains(FujiProp.monoWarmCool)) ||
-                (extras.monoMG != nil && !ids.contains(FujiProp.monoMagentaGreen)) {
-                throw CameraError.invalid("C\(slot.slot) could not back up Monochromatic Color. Nothing was written.")
-            }
+        for (target, slot) in zip(targets, backup.slots) {
+            let writes = SlotEncoder.writes(for: target.recipe, base: slot.rawProps, model: model, extras: extras)
+            try slot.requireLosslessRestore(for: model, covering: writes)
         }
         try onBackup(backup) // Durable barrier: no name or value is written before this returns.
         var reports: [FujiCamera.WriteReport] = []

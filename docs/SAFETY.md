@@ -14,6 +14,12 @@ Choose the API by the recovery guarantee you need. If you are building a slot ed
 
 For the native checked load and restore paths, FujiKit compares the selected target with the fresh backup again just before changing it. A stale target stops the operation.
 
+Checked recipe loads also compare every planned property with the backup before changing the first slot.
+For example, a slot on Auto WB can omit its hidden Kelvin temperature. If the new recipe would change
+that temperature, the load stops because undo would have no value to put back. A targeted clarity edit
+preserves the existing monochrome tint. Loading a whole monochrome recipe resets reported tint axes to
+zero unless you supply them through `SlotExtraSettings`.
+
 **Single-slot actor lock (`FujiCamera`):** Swift actor isolation yields across `await` suspension points, while the camera exposes only one shared edit cursor (`D18C`). `FujiCamera` enforces an internal exclusive cursor lock (`cursorBusy`) across `connect`, `writeProp`, `selectSlot`, `readSlot`, `readExistingSlots`, `writeSlot`, `renameSlot`, `restore`, and `putSettingsFile`. Any overlapping operation on the same `FujiCamera` instance fails immediately with `CameraError.invalid` instead of moving `D18C` out from under an in-flight write; slot selection confirms `D18C` immediately after moving the cursor, followed by full property readback verification. The camera has no atomic transaction across slots: if `C2` fails, `C1` may already have changed.
 
 Read the per-slot verdicts. A refusal, a value that did not stick, and a disconnect need different recovery. Slot verification accounts for equivalent Grain Off values (1, 6 and 7). Protecting a slot rejects it as a target. For a full-bank comparison, explicitly read the bank before and after the operation as the [starter](../examples/SDKStarter/README.md) does. A readback in the current session cannot establish persistence across a restart.

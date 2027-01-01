@@ -26,10 +26,17 @@ struct SlotReportTests {
     let looks: [Recipe] = (try? Fixture.vectors().map(\.recipe)) ?? []
     let clarityHint = "clarity skipped (camera must be in single-shot drive mode)"
 
+    // The second vector switches to Kelvin, so these successful loads require the stored temperature.
+    private func cameraForVectors() async -> FakePTPCamera {
+        let fake = FakePTPCamera(firmware: "1.32")
+        await fake.configure { $0.slots[2]?[FujiProp.colorTemperature] = PTPPack.u16(5000) }
+        return fake
+    }
+
     @Test("onSlot fires once per slot, in order, right after that slot's read-back and before the next slot starts")
     func liveOrdering() async throws {
         let events = EventLog()
-        let fake = FakePTPCamera(firmware: "1.32")
+        let fake = await cameraForVectors()
         await fake.configure { $0.eventLog = events }
         let link = CameraLink(transport: fake, timing: .immediate)
         let sink = ReportSink(log: events)
@@ -49,7 +56,7 @@ struct SlotReportTests {
 
     @Test("A refused prop → partial with the plain hint; the rest of the load continues")
     func partialRefusal() async throws {
-        let fake = FakePTPCamera(firmware: "1.32")
+        let fake = await cameraForVectors()
         await fake.configure { $0.rejectProps = [FujiProp.clarity] }
         let link = CameraLink(transport: fake, timing: .immediate)
         let sink = ReportSink()
@@ -67,6 +74,7 @@ struct SlotReportTests {
             f.ignoreWrites = [FujiProp.highlight]
         }
         await fake.seed(slot: 1, recipe: Recipe(name: "Old", filmSim: .provia))
+        await fake.configure { $0.slots[1]?[FujiProp.colorTemperature] = PTPPack.u16(5000) }
         let link = CameraLink(transport: fake, timing: .immediate)
         let sink = ReportSink()
         try await link.load(looks: [.testLook(name: "Dusk")], onSlot: { sink.add($0) })
@@ -102,7 +110,7 @@ struct SlotReportTests {
 
     @Test("Unplugged mid-load: earlier slots confirmed, the broken slot failed(reason), then load throws")
     func failedSlot() async throws {
-        let fake = FakePTPCamera(firmware: "1.32")
+        let fake = await cameraForVectors()
         await fake.configure { $0.disconnectOnWrite = 25 }
         let link = CameraLink(transport: fake, timing: .immediate)
         let sink = ReportSink()
@@ -117,7 +125,7 @@ struct SlotReportTests {
 
     @Test("load(looks:) is unchanged: same result, no callback needed")
     func wrapper() async throws {
-        let report = try await CameraLink(transport: FakePTPCamera(firmware: "1.32"), timing: .immediate).load(looks: looks)
+        let report = try await CameraLink(transport: cameraForVectors(), timing: .immediate).load(looks: looks)
         #expect(report.slots.count == 4 && report.slotReports.allSatisfy { $0.isConfirmed })
     }
 

@@ -75,9 +75,14 @@ public enum LookProjection {
     }
 
     public static func compile(source: Source, target: Target) -> Result {
+        compile(source: source, target: target, slotWrites: nil)
+    }
+
+    // A targeted edit can preserve slot values that Recipe cannot represent, such as tint.
+    static func compile(source: Source, target: Target, slotWrites: [PropWrite]?) -> Result {
         var projection = Compiler()
         projection.read(source)
-        projection.project(target)
+        projection.project(target, slotWrites: slotWrites)
         return projection.result
     }
 
@@ -161,7 +166,7 @@ public enum LookProjection {
             return value == .off ? nil : value?.label ?? p.bytes.hexString
         }
 
-        mutating func project(_ destination: Target) {
+        mutating func project(_ destination: Target, slotWrites: [PropWrite]?) {
             switch destination {
             case .slot(let m, let fw, _):
                 target = "slot"
@@ -200,7 +205,7 @@ public enum LookProjection {
                 }
                 switch destination {
                 case .slot(_, _, let existing):
-                    let plan = SlotEncoder.writes(for: r, base: existing?.rawProps ?? [], model: model)
+                    let plan = slotWrites ?? SlotEncoder.writes(for: r, base: existing?.rawProps ?? [], model: model)
                     wire(r, plan, existing: existing)
                 case .live(_, let capabilities):
                     wire(r, LiveLook.plan(for: r), capabilities: capabilities)

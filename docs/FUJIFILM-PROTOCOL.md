@@ -152,14 +152,14 @@ Seven looks written into C1–C7 this way and read back clean: `VERIFIED-HW 2026
 | `D18E` | Image size | u16 | `7` = L 3:2 | Never written; read and shown | Reads `7` on all seven slots `VERIFIED-HW 2026-10-09`; value table `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` |
 | `D18F` | Image quality | u16 | `4` RAW+FINE, `5` RAW+NORMAL | Never written; read and shown | Both values `VERIFIED-HW 2026-10-13`; other values `HYPOTHESIS` |
 | `D190` | Dynamic range | u16 | `100`, `200`, `400` | Written only after `D191` = 0 | `VERIFIED-HW 2026-10-09`. DR Auto reads `0xFFFF` on fw 1.32 `CITED ctl0v0 (MIT)`; writing Auto: unknown |
-| `D191` | D-Range Priority | u16 | `0` Off, `1` Weak, `2` Strong, `0x8000` Auto | **Always written 0** | `0` `VERIFIED-HW 2026-10-15`; other values `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` |
+| `D191` | D-Range Priority | u16 | `0` Off, `1` Weak, `2` Strong, `0x8000` Auto | Defaults to 0. See §2.6 for Swift overrides. | `0` `VERIFIED-HW 2026-10-15`; other values `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` |
 | `D192` | Film simulation | u16 | 1–20 (section 2.4) | First look property written | All 20 codes written and read back: 7 on `VERIFIED-HW 2026-10-09` (C1–C7), the other 13 on `VERIFIED-HW 2026-10-13` (each to C7, with Reala Ace and Acros+R as controls) |
-| `D193` | Monochrome warm/cool | i16 | ×10, −180…+180, multiples of 10 | Not written | `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` (X-H2) |
-| `D194` | Monochrome magenta/green | i16 | as `D193` | Not written | as above |
+| `D193` | Monochrome warm/cool | i16 | ×10, −180…+180, multiples of 10 | Swift Acros and Monochrome, see §2.5 | `CODE`, `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` (X-H2) |
+| `D194` | Monochrome magenta/green | i16 | as `D193` | Same as `D193` | as above |
 | `D195` | Grain | u16 | Write: `1` Off, `2` Weak-Small, `3` Strong-Small, `4` Weak-Large, `5` Strong-Large. Read: also `6` Off-Small, `7` Off-Large | Writes `1` for Off; accepts 1, 6 or 7 on read-back | Wrote `1`, read `7` `VERIFIED-HW 2026-10-15`; `6` `CITED libgphoto2 (LGPL-2.1)` |
 | `D196` | Color Chrome | u16 | `1` Off, `2` Weak, `3` Strong | Colour simulations only | `VERIFIED-HW 2026-10-09` |
 | `D197` | Color Chrome FX Blue | u16 | `1`/`2`/`3` | Colour simulations only | `VERIFIED-HW 2026-10-09` |
-| `D198` | Smooth Skin | u16 | `1` Off, `2` Weak, `3` Strong | **Always written 1 (Off)** | `1` `VERIFIED-HW 2026-10-15`; `2`/`3` `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` |
+| `D198` | Smooth Skin | u16 | `1` Off, `2` Weak, `3` Strong | Defaults to 1. See §2.6 for Swift overrides. | `1` `VERIFIED-HW 2026-10-15`; `2`/`3` `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` |
 | `D199` | White balance | u16 | `0x0002` Auto, `0x0004` Daylight, `0x8007` Kelvin; others in section 2.4 | Written | These three `VERIFIED-HW 2026-10-09`; others `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` |
 | `D19A` | WB shift red | i16 | −9…+9, **1:1, not ×10** | Colour simulations only | `VERIFIED-HW 2026-10-09` |
 | `D19B` | WB shift blue | i16 | −9…+9 | Colour simulations only | `VERIFIED-HW 2026-10-09` |
@@ -239,6 +239,12 @@ What our USB writer sends for one slot (`CODE`, `modules/camera/usb.ts`). This s
 7. Re-read the target slot's full block: properties outside the written set must not have changed.
 8. Re-read every protected slot and compare it with the backup.
 
+**Swift tint handling (`CODE`).** For Acros and Monochrome, including filter variants, `SlotEncoder`
+can send `D193` and `D194` immediately after `D192`. It skips both for Sepia. A full recipe load
+clears reported tint axes unless supplied through `SlotExtraSettings`. A targeted edit keeps the
+slot's tint through planning and readback. Checked loads require the original bytes for each
+planned write in every target before the first name or setting changes.
+
 **Changing one setting of one slot** (`fuji set`; `CODE`, not yet run on hardware). There is no shorter wire
 sequence for it. The slot is read, the change is applied to the look it holds, and the sequence above is sent again
 with the slot's own name and, for every other property, the value the slot already holds. Before anything is sent the
@@ -259,8 +265,8 @@ Other working orders exist and are reported to work on their bodies:
 | Rule | Detail | Evidence |
 |---|---|---|
 | D-Range Priority locks tone | While `D191` ≠ 0, the camera owns DR, Highlight and Shadow, and refuses `D190`/`D19D`/`D19E` with `0x201C` | `CITED fujifilm-ptp-recipes (CC BY 4.0 docs)` (X-H2); `HYPOTHESIS` on the X100VI |
-| D-Range Priority forced Off | Our writer always writes `D191` = 0 before `D190`, so a look's DR and tones always land. A look cannot express D-Range Priority | `CODE` |
-| Smooth Skin forced Off | Our writer always writes `D198` = 1. A look cannot express Smooth Skin | `CODE` |
+| D-Range Priority | A recipe defaults to `D191` = 0. When Swift `SlotExtraSettings` sets a nonzero priority, the encoder omits `D190`, `D19D` and `D19E`. | `CODE` |
+| Smooth Skin | A recipe defaults to `D198` = 1. Swift `SlotExtraSettings.smoothSkin` accepts 0–2 and adds one for the wire value on supported models. | `CODE` |
 | Monochrome skip set | Under a monochrome simulation the writer skips `D196`, `D197`, `D19A`, `D19B` and `D19F`. A design choice: a monochrome look has no use for them, and skipping keeps the slot's stored values | `CODE` |
 | What the camera refuses under monochrome | `D19F` (Color) was refused with Acros selected. `D196`, `D197`, `D19A` and `D19B` were accepted while a monochrome simulation was active | `VERIFIED-HW 2026-10-13` |
 | Hidden colour values | The slot keeps its old colour-only values under a monochrome simulation. A slot holding a monochrome look read back Color +3 | `VERIFIED-HW 2026-10-09` |

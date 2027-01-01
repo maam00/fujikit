@@ -71,6 +71,20 @@ struct CommandSafetyTests {
         #expect(await fake.slots == original)
     }
 
+    @Test @MainActor func loadChecksHiddenKelvinBeforeWritingAnySlot() async throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("plan.json")
+        let kelvin = Recipe(name: "Warm", filmSim: .provia, whiteBalance: .kelvin, kelvin: 5800)
+        try JSONEncoder().encode([USBQualification.testLook, kelvin]).write(to: file)
+        let fake = FakePTPCamera(firmware: "1.32")
+        let options = CLI.Options(["load", file.path, "--slots", "1,7", "--backups", dir.path])
+        let error = CameraError.invalid("C7 lacks a backup of Kelvin (0xd19c). Nothing was written.")
+        await #expect(throws: error) { try await CLI.load(options, transport: fake) }
+        #expect(await fake.writes.allSatisfy { $0.propID == FujiProp.slot })
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["plan.json"])
+    }
+
     @Test @MainActor func restoreRefusesBadTargetsAndForeignBackups() async throws {
         let dir = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
