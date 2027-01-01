@@ -34,8 +34,8 @@ public actor FujiWifiCamera: PhotoSource {
         public var reconnectPauses: [Duration]
         /// Originals (default) or the camera's resized copies; switch later with `setPhotoSize(_:)`.
         public var photoSize: PhotoSize = .original
-        /// Defer transfer mode and exact ObjectInfo sizes until file data is requested.
-        /// Leave off for imports that require the original byte count up front.
+        /// Defer transfer mode and exact ObjectInfo sizes until import or download.
+        /// Leave off when the listing itself needs byte counts.
         public var fastBrowse = false
 
         public init(transport: FujiPTPIPTransport.Config = .init(), clientState: Int = FujiWifiProp.clientStateGallery,
@@ -198,6 +198,12 @@ public actor FujiWifiCamera: PhotoSource {
 
     public func read(_ item: ImportItem, offset: Int, length: Int) async throws -> Data? {
         try await withReconnect("reading \(item.name)") { try await $0.read(item, offset: offset, length: length) }
+    }
+
+    func resolveDeferredSize(_ item: ImportItem, requireOriginal: Bool) async throws -> Int? {
+        try await withReconnect("checking the size of \(item.name)") {
+            try await $0.resolveDeferredSize(item, requireOriginal: requireOriginal)
+        }
     }
 
     public func download(_ item: ImportItem, to destination: URL, progress: @escaping @Sendable (Int, Int?) -> Void) async throws -> Int {

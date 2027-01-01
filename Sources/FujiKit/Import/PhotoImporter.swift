@@ -24,9 +24,13 @@ public protocol PhotoSource: AnyObject, Sendable {
 private protocol SizeSelectableSource: PhotoSource {
     var photoSize: PhotoSize { get async }
     func setPhotoSize(_ size: PhotoSize) async
+    var fastBrowse: Bool { get async }
+    func resolveDeferredSize(_ item: ImportItem, requireOriginal: Bool) async throws -> Int?
 }
 
-extension FujiWifiCamera: SizeSelectableSource {}
+extension FujiWifiCamera: SizeSelectableSource {
+    fileprivate var fastBrowse: Bool { config.fastBrowse }
+}
 extension PTPCardSource: SizeSelectableSource {}
 
 public enum PhotoImporter {
@@ -131,12 +135,23 @@ public enum PhotoImporter {
         options: ImportOptions, events: @escaping @Sendable (ImportEvent) -> Void
     ) async throws -> ImportSummary {
         let route = source.route
+        let camera = source as? any SizeSelectableSource
+        // A client can wrap a Wi-Fi gallery in its own PhotoSource. In that case
+        // only the downloaded bytes can disambiguate a missing size.
+        let deferredSizes = (await camera?.fastBrowse ?? (route == .wifi)) && !options.thumbsOnly
         var todo: [(item: ImportItem, day: String, fileName: String)] = []
         var already = 0
-        for item in inRange {
+        for var item in inRange {
             try ImportPath.check(item.name)
             let day = item.dayKey
-            if options.reimport {
+            if deferredSizes, item.size == nil, let camera {
+                // A smaller Photos copy can have exactly the same name and timestamp.
+                // Resolve only selected files, never the rest of a fast gallery.
+                if let limit = options.limit, todo.count >= limit { continue }
+                item.size = try await camera.resolveDeferredSize(item, requireOriginal: options.requireOriginal)
+                try Task.checkCancellation()
+            }
+            if options.reimport || (deferredSizes && item.size == nil) {
                 todo.append((item, day, item.name))
                 continue
             }
@@ -249,10 +264,15 @@ public enum PhotoImporter {
                 var fileName = entry.fileName
                 // The strict lookup also considers the capture second. A listing
                 // rounded to minutes must not produce a fresh duplicate on every run.
-                if let c = captured, c.dayKey != day || (options.requireOriginal && c != item.captured) {
-                    day = c.dayKey
+                // If the size is still unknown, compare both local files after downloading.
+                // Never suppress an original based only on its name and timestamp.
+                let compareDownload = deferredSizes && item.size == nil && !options.reimport
+                let actualDay = captured?.dayKey ?? day
+                if compareDownload || actualDay != day || (options.requireOriginal && captured != item.captured) {
+                    day = actualDay
                     var identified = item
-                    identified.captured = c
+                    identified.captured = captured
+                    if compareDownload { identified.size = bytes }
                     if options.reimport {
                         fileName = item.name
                     } else if case .new(let n) = try await library.status(

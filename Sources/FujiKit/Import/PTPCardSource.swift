@@ -34,7 +34,7 @@ public actor PTPCardSource: PhotoSource {
 
     public nonisolated let route: ImportRoute
     public let layout: Layout
-    /// When true, ObjectInfo sizes that require D227 are nil until download.
+    /// When true, ObjectInfo sizes that require D227 are nil until import or download.
     public let fastBrowse: Bool
     private let transport: any PTPTransport
     private let log: @Sendable (String) -> Void
@@ -258,6 +258,33 @@ public actor PTPCardSource: PhotoSource {
         return r.data
     }
 
+    // Resolve a fast-browse selection before a library lookup. A refused D227 leaves the
+    // size unknown, even when ObjectInfo supplies the camera's 100 KB placeholder.
+    func resolveDeferredSize(_ item: ImportItem, requireOriginal: Bool) async throws -> Int? {
+        try Task.checkCancellation()
+        guard fastBrowse, item.size == nil else { return item.size }
+        let h = try handle(of: item)
+        guard !downloading else { throw ImportError.invalid("A photo transfer is already in progress.") }
+        downloading = true
+        defer { downloading = false }
+        realSizeWanted = true
+        try await prepareWifi(forceOriginal: requireOriginal)
+        let current = try await checkedDescription(h, for: item, refreshSize: true)
+        try Task.checkCancellation()
+        return realSizeApplied ? current.size : nil
+    }
+
+    // A reconnect can expose another card or reuse a handle. Never apply a fresh
+    // size or append bytes to an item whose name or known capture time has changed.
+    private func checkedDescription(_ h: UInt32, for item: ImportItem, refreshSize: Bool) async throws -> ImportItem {
+        guard let current = try await describe(h, kind: item.kind, requireObjectInfo: refreshSize), current.name == item.name,
+              current.size == item.size || refreshSize,
+              current.captured == nil || item.captured == nil || current.captured == item.captured else {
+            throw ImportError.invalid("\(item.name) changed or is no longer on the camera. Refresh the photo list and try again.")
+        }
+        return current
+    }
+
     public func download(_ item: ImportItem, to destination: URL, progress: @escaping @Sendable (Int, Int?) -> Void) async throws -> Int {
         let h = try handle(of: item)
         guard !downloading else { throw ImportError.invalid("A photo transfer is already in progress.") }
@@ -274,15 +301,8 @@ public actor PTPCardSource: PhotoSource {
         }
         try SourceDownload.requireUnused(destination)
         try await prepareWifi()
-        // A reconnect can expose another card or reuse a handle. Never append a different object's bytes onto a
-        // previous partial file or label them as the original photo. The metadata cache is cleared on reopening.
         if layout == .fujiWifi {
-            guard let current = try await describe(h, kind: item.kind, requireObjectInfo: refreshSize), current.name == item.name,
-                  current.size == item.size || refreshSize,
-                  current.captured == nil || item.captured == nil || current.captured == item.captured else {
-                throw ImportError.invalid("\(item.name) changed or is no longer on the camera. Refresh the photo list and try again.")
-            }
-            expectedSize = current.size
+            expectedSize = try await checkedDescription(h, for: item, refreshSize: refreshSize).size
         }
         guard let expectedSize, expectedSize > 0 else {
             throw ImportError.invalid("\(item.name): the camera didn't say how big it is")
@@ -446,8 +466,11 @@ public actor PTPCardSource: PhotoSource {
             item = ImportItem(id: "ptp:\(h)", name: info.filename, size: !deferred && info.size > 0 ? info.size : nil,
                               captured: info.captureDate.flatMap(CaptureTime.parsePTP))
         }
-        if let item {
+        if var item {
             previousDescriptionDenied = false
+            // A download can probe past an untrusted size, but a later listing must
+            // never pass that placeholder to the library as a known byte count.
+            if fastBrowse && mayHavePlaceholderSize { item.size = nil }
             described[h] = (item, mayHavePlaceholderSize)
         }
         return item
@@ -482,11 +505,11 @@ public actor PTPCardSource: PhotoSource {
 
     /// Wi-Fi: D226 = 2 once (originals; fuji-bridge's ImageForceCompression) or D22E = 1 + D226 = 1 (resized copies), and
     /// D227 again after a reconnect.
-    private func prepareWifi() async throws {
+    private func prepareWifi(forceOriginal: Bool = false) async throws {
         try Task.checkCancellation()
         guard layout == .fujiWifi else { return }
-        if appliedPhotoSize != photoSize {
-            let requested = photoSize
+        let requested: PhotoSize = forceOriginal ? .original : photoSize
+        if appliedPhotoSize != requested {
             if requested == .resized {
                 let rate = try await setProp(FujiWifiProp.resizeRate, u16: FujiWifiProp.resizeRateS)
                 guard rate.isOK || rate.code == PTP.Response.devicePropNotSupported else {

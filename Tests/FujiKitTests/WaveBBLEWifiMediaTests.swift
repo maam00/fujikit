@@ -305,6 +305,116 @@ struct WaveBWifiTests {
         #expect(sizes() == [0, 0, 2, 1, 0, 0])
     }
 
+    @Test("A Photos copy cannot hide a Wi-Fi original with a deferred size", arguments: [false, true])
+    func fastBrowsePhotosFirst(strict: Bool) async throws {
+        let day = "2026-10-09"
+        let root = try TempDir.make("fast-browse-original")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = ImportLibrary(root: root)
+        let small = SyntheticJPEG.make(dateTimeOriginal: exifDate(day), payloadBytes: 4_000)
+        let full = SyntheticJPEG.make(dateTimeOriginal: exifDate(day), payloadBytes: 240_000)
+        let photo = ImportItem(id: "photos:1", name: "DSCF0001.JPG", captured: CaptureTime.parsePTP(ptpDate(day)))
+        let photos = ScriptedSource(route: .photos, items: [photo], bodies: [photo.id: small])
+        var options = ImportOptions(since: day, thumbnails: false)
+        let first = try await PhotoImporter.run(source: photos, library: library, options: options)
+        #expect(first.saved.map(\.file) == [photo.name])
+
+        var behavior = FakeFujiWifiCamera.Behavior()
+        behavior.answersObjectProps = false
+        behavior.lieAboutSize = true
+        let frame = FakeFujiWifiCamera.Frame(handle: 1, name: photo.name, data: full, date: ptpDate(day), resized: small)
+        let fake = FakeFujiWifiCamera(frames: [frame], behavior: behavior)
+        let port = try await fake.start()
+        defer { fake.stop() }
+        var config = FujiWifiCamera.Config(transport: .init(host: "127.0.0.1", port: port))
+        config.fastBrowse = true
+        config.photoSize = strict ? .resized : .original
+        let camera = FujiWifiCamera(config: config)
+        let items = try await camera.list(hint: .init())
+        let selected = try #require(items.first)
+        #expect(selected.size == nil && selected.captured == photo.captured)
+        let thumbs = try await PhotoImporter.importItems([selected], from: camera, into: library,
+                                                        options: .init(thumbsOnly: true))
+        #expect(thumbs.saved.isEmpty)
+        #expect(fake.record.sets.filter { $0.prop == 0xD227 }.compactMap { $0.value.first } == [0])
+
+        options.requireOriginal = strict
+        let result = try await PhotoImporter.importItems([selected], from: camera, into: library, options: options)
+        #expect(result.failures.isEmpty && result.plan.already == 0)
+        #expect(result.saved.map(\.file) == ["DSCF0001_2.JPG"])
+        #expect(await camera.photoSize == config.photoSize)
+        let reads = fake.record.partials.count
+        let again = try await PhotoImporter.importItems([selected], from: camera, into: library, options: options)
+        await camera.close()
+        #expect(again.plan.already == 1 && again.saved.isEmpty && again.failures.isEmpty)
+        #expect(fake.record.partials.count == reads)
+        let dir = library.folder(for: day)
+        #expect(try Data(contentsOf: dir.appendingPathComponent(photo.name)) == small)
+        #expect(try Data(contentsOf: dir.appendingPathComponent("DSCF0001_2.JPG")) == full)
+        #expect(try await library.manifest(for: day).files.count == 2)
+    }
+
+    @Test("A third-party Wi-Fi source with deferred sizes must compare the downloaded bytes")
+    func wrappedWifiPhotosFirst() async throws {
+        let day = "2026-10-09"
+        let root = try TempDir.make("wrapped-wifi")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = ImportLibrary(root: root)
+        let item = ImportItem(id: "1", name: "A.JPG", captured: CaptureTime.parsePTP(ptpDate(day)))
+        let small = SyntheticJPEG.make(dateTimeOriginal: exifDate(day), payloadBytes: 4_000)
+        let full = SyntheticJPEG.make(dateTimeOriginal: exifDate(day), payloadBytes: 240_000)
+        let photos = ScriptedSource(route: .photos, items: [item], bodies: [item.id: small])
+        let wifi = ScriptedSource(route: .wifi, items: [item], bodies: [item.id: full])
+        _ = try await PhotoImporter.importItems([item], from: photos, into: library)
+        let result = try await PhotoImporter.importItems([item], from: wifi, into: library)
+        #expect(result.saved.first?.size == full.count)
+        let again = try await PhotoImporter.importItems([item], from: wifi, into: library)
+        #expect(again.saved.isEmpty && again.failures.isEmpty)
+        #expect(try await library.manifest(for: day).files.count == 2)
+    }
+
+    @Test("Refused D227 cannot authorize an original or suppress a different download")
+    func fastBrowsePlaceholder() async throws {
+        let day = "2026-10-09"
+        let root = try TempDir.make("fast-browse-placeholder")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = ImportLibrary(root: root)
+        let frames = FakeFujiWifiCamera.sampleCard(day: day, todayCount: 1, olderCount: 0)
+        var behavior = FakeFujiWifiCamera.Behavior()
+        behavior.answersObjectProps = false
+        behavior.lieAboutSize = true
+        behavior.refuseProps = [0xD227]
+        let fake = FakeFujiWifiCamera(frames: frames, behavior: behavior)
+        let port = try await fake.start()
+        defer { fake.stop() }
+        var config = FujiWifiCamera.Config(transport: .init(host: "127.0.0.1", port: port))
+        config.fastBrowse = true
+        let camera = FujiWifiCamera(config: config)
+        var options = ImportOptions(since: day, thumbnails: false)
+        options.requireOriginal = true
+        let strict = try await PhotoImporter.run(source: camera, library: library, options: options)
+        #expect(strict.failures.count == 1 && strict.saved.isEmpty && fake.record.partials.isEmpty)
+
+        options.requireOriginal = false
+        let first = try await PhotoImporter.run(source: camera, library: library, options: options)
+        #expect(first.saved.first?.size == frames[0].data.count)
+        #expect(first.saved.first?.listedSize == nil)
+        let again = try await PhotoImporter.run(source: camera, library: library, options: options)
+        await camera.close()
+        #expect(again.saved.isEmpty && again.failures.isEmpty)
+        #expect(try await library.manifest(for: day).files.count == 1)
+    }
+
+    @Test func deferredSizeChecksHandleIdentity() async throws {
+        let wire = WaveBCard(descriptions: [1: info("1.JPG")])
+        let card = PTPCardSource(transport: wire, layout: .fujiWifi, route: .wifi, handles: [1], fastBrowse: true)
+        for stale in [ImportItem(id: "ptp:1", name: "OLD.JPG"),
+                      ImportItem(id: "ptp:1", name: "1.JPG", captured: CaptureTime.parsePTP("20251009T123456"))] {
+            await #expect(throws: ImportError.self) { try await card.resolveDeferredSize(stale, requireOriginal: true) }
+        }
+        await card.close()
+    }
+
     @Test func deferredSizeRefresh() async throws {
         let bytes = Data(repeating: 0xAB, count: 1024)
         let wire = WaveBCard(descriptions: [1: info("1.JPG")], reads: [PTPResult(code: PTP.Response.ok, data: bytes)])
