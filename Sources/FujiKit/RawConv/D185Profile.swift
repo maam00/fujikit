@@ -3,17 +3,17 @@
 //
 // Layout (interoperability study of FUJIFILM's desktop RAW conversion, cross-checked against libfuji and FilmKit and
 // our own D185 reads on an X100VI):
-//   - u16 field count at 0 (0x1D = 29 in full profiles), a PTP string (u8 char count + UTF-16LE) holding the IOP code in a
+//   - u16 count at 0 (0x1D = 29 on the X100VI), a PTP string (u8 char count + UTF-16LE) holding the IOP code in a
 //     fixed 0x1FF-byte area from offset 2, then int32 LE fields at FIXED absolute offsets from 0x201.
 //   - The X100VI's 625 bytes are exactly 0x201 + 28 × 4: every field up to the digital teleconverter, without the
 //     29th (Portrait Enhancer, which this body doesn't offer).
 //   - Our indices keep FilmKit's numbering (https://github.com/eggricesoy/filmkit, MIT, Copyright (c) 2026 eggricesoy):
-//     params at `length − count·4` = 509, so index i sits at absolute 0x1FD + 4i and the profile's field k is our index k+1.
+//     index i sits at absolute 0x1FD + 4i and the profile's field k is our index k+1.
 //     Index 0 is the last 4 bytes of the IOP string area, not a parameter.
 //   - Where FilmKit and the full map differ, the full map wins: exposure bias is index 5 (FilmKit said 4, which is image quality),
 //     index 11 is the WB shoot condition (FilmKit said smooth skin, which is 24), mono warm/cool and magenta/green are
 //     23 and 26 (libfuji fp/src/d185.c, MIT, Copyright 2025 Daniel C, had these right). `D185Layout.full` encodes
-//     the full map (`fuji rawconv --layout full`); `D185Layout.filmKit` stays the default until that is verified.
+//     the full map (`fuji rawconv --layout full`). Existing entry points retain their FilmKit defaults.
 // Header: u8 IOP-code character count at offset 2, then UTF-16LE characters (libfuji `fp_parse_d185` agrees).
 import Foundation
 
@@ -21,9 +21,9 @@ import Foundation
 public struct D185Profile: Sendable, Equatable {
     /// Every byte, exactly as read. Patching never changes the length or anything outside the touched parameters.
     public private(set) var bytes: Data
-    /// Parameter count (u16 at offset 0). 29 in every profile the references describe.
+    /// Number of addressable cells including reserved index 0. The X100VI has 28 fields and count 29.
     public let count: Int
-    /// Where the int32 parameters start: `length − count·4`.
+    /// Byte offset of cell zero, normally 0x1FD.
     public let paramsOffset: Int
     /// The processor code in the header ("FF179503"-style), for the log.
     public let iopCode: String
@@ -33,7 +33,22 @@ public struct D185Profile: Sendable, Equatable {
         guard b.count >= 16 else { throw RawConvError.badProfile("only \(b.count) bytes; is a RAF loaded?") }
         let n = Int(LE.u16(b, 0))
         guard (8...64).contains(n) else { throw RawConvError.badProfile("parameter count \(n) is implausible (\(b.count) bytes)") }
-        let off = b.count - n * 4
+        // Camera reads usually count cell zero. A 629-byte host write can say 29, and
+        // a shorter camera read can echo that 29. Never shift the map into the IOP area.
+        // https://github.com/zgrimz/fujifilm-ptp-reference/blob/main/docs/06-conversion-profile.md
+        let tableBytes = b.count - 0x1FD
+        if ((23 * 4)...(30 * 4)).contains(tableBytes) {
+            let cells = tableBytes / 4
+            guard tableBytes.isMultiple(of: 4),
+                  n == cells || n == 29 || (cells == 29 && n == 28) else {
+                throw RawConvError.badProfile("count \(n) disagrees with the \(b.count)-byte D185 layout")
+            }
+            count = cells
+        } else {
+            // Retain the original tail-relative layout for other profile formats.
+            count = n
+        }
+        let off = b.count - count * 4
         guard off >= 3 else { throw RawConvError.badProfile("\(n) parameters don't fit in \(b.count) bytes") }
         var units: [UInt16] = []
         var o = 3
@@ -45,12 +60,12 @@ public struct D185Profile: Sendable, Equatable {
             units.append(u)
         }
         bytes = data
-        count = n
         paramsOffset = off
         iopCode = String(decoding: units, as: UTF16.self)
     }
 
-    /// Parameter `index` as int32. Indices outside 0..<count read 0.
+    /// Parameter `index` as int32. Reads outside 0..<count return 0. Out-of-range writes have no effect.
+    /// Use `applying(_:layout:)` for a throwing edit.
     public subscript(index: Int) -> Int32 {
         get {
             guard index >= 0, index < count else { return 0 }
@@ -59,7 +74,7 @@ public struct D185Profile: Sendable, Equatable {
             return Int32(bitPattern: LE.u32(b, 0))
         }
         set {
-            precondition(index >= 0 && index < count, "D185 index \(index) outside 0..<\(count)")
+            guard contains(index: index) else { return }
             let o = bytes.startIndex + paramsOffset + index * 4
             let u = UInt32(bitPattern: newValue)
             bytes.replaceSubrange(o ..< o + 4, with: [UInt8(u & 0xFF), UInt8(u >> 8 & 0xFF), UInt8(u >> 16 & 0xFF), UInt8(u >> 24)])
@@ -67,6 +82,50 @@ public struct D185Profile: Sendable, Equatable {
     }
 
     public func contains(index: Int) -> Bool { index >= 0 && index < count }
+
+    /// Apply a look to the cells actually present. Short profiles can use the common fields
+    /// without granting access to absent ones. A custom layout must fit in its entirety.
+    @available(macOS 15, iOS 18, *)
+    public func applying(_ settings: RenderSettings, layout: D185Layout = .recommended) throws -> D185Patch.Result {
+        guard paramsOffset == 0x1FD, (23..<29).contains(count), layout == .full || layout == .filmKit else {
+            return try D185Patch.apply(settings, to: self, layout: layout)
+        }
+
+        // D185Patch validates every layout index, including fields the caller left unset.
+        // Check requested tail fields first, even when their requested value is zero.
+        let tail: [(Int?, Bool)] = [
+            (layout.monoWarmCool, settings.monoWarmCool != nil),
+            (layout.smoothSkin, settings.smoothSkin != nil),
+            (layout.colorChromeFxBlue, settings.colorChromeFxBlue != nil),
+            (layout.monoMagentaGreen, settings.monoMagentaGreen != nil),
+            (layout.clarity, settings.clarity != nil),
+            (layout.digitalTeleConv, settings.teleconverter != nil),
+        ]
+        for case let (index?, true) in tail where !contains(index: index) {
+            throw RawConvError.invalidSettings("D185 cell \(index) is absent from this \(count)-cell profile.")
+        }
+        for key in (settings.raw ?? [:]).keys {
+            guard let index = Int(key), (1..<count).contains(index) else {
+                throw RawConvError.invalidSettings("raw[\(key)] is outside this D185 parameter block.")
+            }
+        }
+
+        // Run the same encoders and validation on a private full-size copy. Only the
+        // original profile with checked edits can leave this method or reach the camera.
+        var scratch = bytes
+        scratch[scratch.startIndex] = 29
+        scratch.append(Data(count: (29 - count) * 4))
+        var result = try D185Patch.apply(settings, to: D185Profile(scratch), layout: layout)
+        var patched = self
+        for change in result.changes {
+            guard (1..<count).contains(change.index) else {
+                throw RawConvError.invalidSettings("D185 cell \(change.index) is absent from this profile.")
+            }
+            patched[change.index] = result.profile[change.index]
+        }
+        result.profile = patched
+        return result
+    }
 
     /// All parameters in order.
     public var params: [Int32] { (0..<count).map { self[$0] } }
@@ -191,6 +250,11 @@ public struct D185Layout: Codable, Sendable, Equatable {
         l.digitalTeleConv = 28
         return l
     }()
+
+    /// Prefer the complete map for new renders. Exposure uses cell 5 and an explicit WB
+    /// mode selects source 2 in cell 11. Existing callers can still select `.filmKit`.
+    @available(macOS 15, iOS 18, *)
+    public static let recommended: D185Layout = .full
 
     /// "full" / "fuji", "filmkit", or a JSON file of indices.
     public static func named(_ name: String) -> D185Layout? {
@@ -363,6 +427,7 @@ public struct D185AsShot: Codable, Sendable, Equatable {
 
     public init(_ p: D185Profile, layout: D185Layout = .filmKit, exposureIndex: Int) {
         func tone(_ i: Int) -> Double? {
+            guard p.contains(index: i) else { return nil }
             let raw = Int(p[i])
             return raw == 0x8000 || raw == -32768 ? nil : Double(raw) / 10   // preset-translate.ts:89-92
         }
@@ -374,7 +439,8 @@ public struct D185AsShot: Codable, Sendable, Equatable {
         dRangePriority = Int(p[layout.dRangePriority])
         grain = grainNames[Int(p[layout.grain])]?.rawValue
         colorChrome = effect(p[layout.colorChrome], base: 1)
-        colorChromeFxBlue = effect(p[layout.colorChromeFxBlue], base: layout.colorChromeFxBlueBase)
+        colorChromeFxBlue = p.contains(index: layout.colorChromeFxBlue)
+            ? effect(p[layout.colorChromeFxBlue], base: layout.colorChromeFxBlueBase) : nil
         whiteBalanceCode = Int(p[layout.whiteBalance]) & 0xFFFF
         wbShiftR = Int(p[layout.wbShiftR])
         wbShiftB = Int(p[layout.wbShiftB])

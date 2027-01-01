@@ -1,0 +1,83 @@
+[
+  {
+    "case": "state 3 accepts a read-only RAF import",
+    "kind": "session",
+    "events": [
+      "D212 DF00 3", "1016 DF01 0300 2001", "1015 DF23 01000000", "1016 DF23 01000000",
+      "1016 D227 0100", "1008", "101B", "1016 D227 0000"
+    ],
+    "want": {"state": "complete", "clientState": 3, "forwarded": 7}
+  },
+  {
+    "case": "only an explicit refusal of 3 permits fallback to 5",
+    "kind": "session",
+    "events": [
+      "D212 DF00 3", "1016 DF01 0300 201C", "1016 DF01 0500 2001",
+      "1015 DF23 02000000", "1016 DF23 02000000", "1016 D227 0100", "1008", "101B", "1016 D227 0000"
+    ],
+    "want": {"state": "complete", "clientState": 5, "forwarded": 8}
+  },
+  {
+    "case": "gallery does not grant PC AUTO SAVE",
+    "kind": "session",
+    "events": ["D212 DF00 20", "1016 DF01 0300 2001"],
+    "want": {"state": "refused", "clientState": 0, "forwarded": 0}
+  },
+  {
+    "case": "no fallback on timeout",
+    "kind": "session",
+    "events": ["D212 DF00 3", "1016 DF01 0300 timeout", "1016 DF01 0500 2001"],
+    "want": {"state": "interrupted", "clientState": 0, "forwarded": 1}
+  },
+  {
+    "case": "wrong DF23 echo never reaches the wire",
+    "kind": "session",
+    "events": ["D212 DF00 3", "1016 DF01 0300 2001", "1015 DF23 02000000", "1016 DF23 01000000"],
+    "want": {"state": "refused", "clientState": 3, "forwarded": 2}
+  },
+  {
+    "case": "version write without a read",
+    "kind": "session",
+    "events": ["D212 DF00 3", "1016 DF01 0300 2001", "1016 DF23 01000000"],
+    "want": {"state": "refused", "clientState": 3, "forwarded": 1}
+  },
+  {
+    "case": "reject each destructive or unrecognized command during import",
+    "kind": "firewall",
+    "attempts": [
+      "100B", "100F", "100C", "100D", "900C", "900D", "1016 D19D 0a00",
+      "1016 DF01 1300", "1016 D228 0100", "1016 D227 0200", "FFFF"
+    ],
+    "want": {"state": "refused", "forwarded": 0}
+  },
+  {
+    "case": "unlisted RAF refused in gallery",
+    "kind": "response",
+    "mode": "gallery", "format": "RAF", "listed": false, "completed": 0, "response": "200F",
+    "want": {"state": "gallery-raf-refused"}
+  },
+  {
+    "case": "listed file refused after ten copies, possible power-off",
+    "kind": "response",
+    "mode": "gallery", "format": "JPEG", "listed": true, "completed": 10, "response": "200F",
+    "want": {"state": "interrupted"}
+  },
+  {
+    "case": "a listed RAF can also be interrupted",
+    "kind": "response",
+    "mode": "auto-save", "format": "RAF", "listed": true, "completed": 1, "response": "200F",
+    "want": {"state": "interrupted"}
+  },
+  {
+    "case": "access denied alone gives no cause",
+    "kind": "response",
+    "mode": "auto-save", "format": "RAF", "listed": false, "completed": 0, "response": "200F",
+    "want": {"state": "access-denied"}
+  },
+  {
+    "case": "invalid handle is a different response",
+    "kind": "response",
+    "mode": "gallery", "format": "RAF", "listed": false, "completed": 0, "response": "2009",
+    "want": {"state": "invalid-handle"}
+  }
+]

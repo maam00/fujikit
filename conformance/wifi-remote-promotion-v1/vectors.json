@@ -1,0 +1,51 @@
+[
+  {
+    "case": "gallery to remote with both version echoes",
+    "kind": "promotion",
+    "events": [
+      "set DF01 1400", "props 6", "get DF28 03000000", "set DF28 03000000",
+      "set DF00 0600", "set DF01 1600", "wait 12000", "get DF2A 02000000",
+      "set DF2A 02000000", "set DF24 0c000200", "props 27"
+    ],
+    "want": {"state": "ready", "properties": 27, "elapsedMs": 12000}
+  },
+  {
+    "case": "state 6 and another 33 seconds cannot replace the echoes",
+    "kind": "promotion",
+    "events": ["set DF01 1400", "props 6", "set DF00 0600", "set DF01 1600", "wait 33000", "props 6"],
+    "want": {"state": "limited", "properties": 6, "elapsedMs": 33000}
+  },
+  {
+    "case": "reading DF2A without echoing it is insufficient",
+    "kind": "promotion",
+    "events": [
+      "set DF01 1400", "props 6", "get DF28 01000000", "set DF28 01000000",
+      "set DF00 0600", "set DF01 1600", "wait 12000", "get DF2A 07000000", "props 6"
+    ],
+    "want": {"state": "limited", "properties": 6, "elapsedMs": 12000}
+  },
+  {
+    "case": "a changed DF28 value is not an echo",
+    "kind": "promotion",
+    "events": ["set DF01 1400", "props 6", "get DF28 01000000", "set DF28 03000000"],
+    "want": {"state": "refused", "properties": 6, "elapsedMs": 0}
+  },
+  {
+    "case": "photo format reads back then silently reverts",
+    "kind": "readback",
+    "events": ["get D018 0200", "set D018 0300", "get D018 0300", "wait 350", "get D018 0200"],
+    "want": {"state": "reverted", "elapsedMs": 350}
+  },
+  {
+    "case": "immediate exposure mode readback is inconclusive",
+    "kind": "readback",
+    "events": ["get 500E 0100", "set 500E 0200", "get 500E 0200"],
+    "want": {"state": "unconfirmed", "elapsedMs": 0}
+  },
+  {
+    "case": "synthetic control still matches on the delayed read",
+    "kind": "readback",
+    "events": ["get D001 0100", "set D001 0b00", "get D001 0b00", "wait 400", "get D001 0b00"],
+    "want": {"state": "matched", "elapsedMs": 400}
+  }
+]

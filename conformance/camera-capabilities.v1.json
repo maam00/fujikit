@@ -1,0 +1,27 @@
+{
+  "format": "fujikit.camera-capabilities.v1",
+  "models": [
+    {"model": "X100VI", "processor": "X-Processor 5", "slotCount": 7, "monoToningAxes": 2, "halfStepTone": true, "directSlotAccess": true, "d185CellCount": 28, "evidence": "verified-record"},
+    {"model": "X-T5", "processor": "X-Processor 5", "slotCount": 7, "monoToningAxes": 2, "halfStepTone": true, "directSlotAccess": true, "d185CellCount": 28, "evidence": "community-report"},
+    {"model": "X-T50", "processor": "X-Processor 5", "slotCount": 7, "monoToningAxes": 2, "halfStepTone": true, "directSlotAccess": true, "d185CellCount": 28, "evidence": "verified-record"},
+    {"model": "X-T30 III", "processor": "X-Processor 5", "slotCount": 7, "monoToningAxes": 2, "halfStepTone": true, "directSlotAccess": true, "d185CellCount": null, "evidence": "verified-record"},
+    {"model": "X-E5", "processor": "X-Processor 5", "slotCount": 7, "monoToningAxes": 2, "halfStepTone": true, "directSlotAccess": true, "d185CellCount": null, "evidence": "verified-record"},
+    {"model": "X-S20", "processor": "X-Processor 5", "slotCount": 4, "monoToningAxes": 2, "halfStepTone": true, "directSlotAccess": true, "d185CellCount": null, "evidence": "published-reference"},
+    {"model": "X-M5", "processor": "X-Processor 5", "slotCount": 4, "monoToningAxes": 2, "halfStepTone": true, "directSlotAccess": true, "d185CellCount": 30, "evidence": "community-report"},
+    {"model": "X-H2", "processor": "X-Processor 5", "slotCount": 7, "monoToningAxes": 2, "halfStepTone": true, "directSlotAccess": true, "d185CellCount": null, "evidence": "published-reference"},
+    {"model": "X-H2S", "processor": "X-Processor 5", "slotCount": 7, "monoToningAxes": 2, "halfStepTone": true, "directSlotAccess": true, "d185CellCount": null, "evidence": "published-reference"},
+    {"model": "GFX100 II", "processor": "X-Processor 5", "slotCount": 6, "monoToningAxes": 2, "halfStepTone": true, "directSlotAccess": true, "d185CellCount": null, "evidence": "published-reference"},
+    {"model": "GFX100S II", "processor": "X-Processor 5", "slotCount": 6, "monoToningAxes": 2, "halfStepTone": true, "directSlotAccess": true, "d185CellCount": null, "evidence": "published-reference"},
+    {"model": "GFX100RF", "processor": "X-Processor 5", "slotCount": 7, "monoToningAxes": 2, "halfStepTone": true, "directSlotAccess": true, "d185CellCount": null, "evidence": "published-reference"},
+    {"model": "X-T3", "processor": "X-Processor 4", "slotCount": 7, "monoToningAxes": 1, "halfStepTone": false, "directSlotAccess": false, "d185CellCount": null, "evidence": "published-reference"},
+    {"model": "X-T30", "processor": "X-Processor 4", "slotCount": 7, "monoToningAxes": 1, "halfStepTone": false, "directSlotAccess": false, "d185CellCount": null, "evidence": "published-reference"},
+    {"model": "X-Pro3", "processor": "X-Processor 4", "slotCount": 7, "monoToningAxes": 2, "halfStepTone": false, "directSlotAccess": false, "d185CellCount": null, "evidence": "published-reference"},
+    {"model": "X100V", "processor": "X-Processor 4", "slotCount": 7, "monoToningAxes": 2, "halfStepTone": false, "directSlotAccess": true, "d185CellCount": null, "evidence": "verified-record"},
+    {"model": "X-T4", "processor": "X-Processor 4", "slotCount": 7, "monoToningAxes": 2, "halfStepTone": true, "directSlotAccess": true, "d185CellCount": null, "evidence": "verified-record"},
+    {"model": "X-S10", "processor": "X-Processor 4", "slotCount": 4, "monoToningAxes": 2, "halfStepTone": true, "directSlotAccess": true, "d185CellCount": null, "evidence": "published-reference"},
+    {"model": "X-E4", "processor": "X-Processor 4", "slotCount": 7, "monoToningAxes": 2, "halfStepTone": true, "directSlotAccess": true, "d185CellCount": null, "evidence": "published-reference"},
+    {"model": "X-T30 II", "processor": "X-Processor 4", "slotCount": 7, "monoToningAxes": 2, "halfStepTone": true, "directSlotAccess": true, "d185CellCount": null, "evidence": "community-report"},
+    {"model": "GFX100S", "processor": "X-Processor 4", "slotCount": 6, "monoToningAxes": 2, "halfStepTone": true, "directSlotAccess": true, "d185CellCount": null, "evidence": "community-report"},
+    {"model": "X100F", "processor": "X-Processor Pro", "slotCount": 7, "monoToningAxes": 1, "halfStepTone": false, "directSlotAccess": false, "d185CellCount": 23, "evidence": "published-reference"}
+  ]
+}

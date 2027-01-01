@@ -5,8 +5,9 @@ Bluetooth LE service backs up, restores and launches Wi-Fi, and how its Wi-Fi PT
 written for people working on open camera tooling (libgphoto2, libfuji, FilmKit, fuji-bridge, fujifilm-ptp-recipes,
 furble, fffw and similar). Corrections and counter-observations are welcome, especially from other bodies and firmware.
 
-**Hardware evidence through 2026-10-16.** Hardware observations come from **one X100VI on firmware 1.10** (the older "basic" Bluetooth
-profile). Everything else is labelled with its actual evidence. Nothing here is endorsed by or affiliated with
+**Hardware scope.** The October 2026 observations come from **one X100VI on firmware 1.10** (the older "basic"
+Bluetooth profile). Later tests name the firmware. Community reports and offline replays carry separate labels.
+Nothing here is endorsed by or affiliated with
 FUJIFILM Corporation. FUJIFILM, X100VI and related names are FUJIFILM's trademarks.
 
 For supported user routes, see [Camera Compatibility](COMPATIBILITY.md) and [Safety Architecture](SAFETY.md). A protocol observation is not automatically a production capability.
@@ -18,9 +19,14 @@ For supported user routes, see [Camera Compatibility](COMPATIBILITY.md) and [Saf
 - [Conventions and safety](#conventions-and-safety)
 - [1. Transports overview](#1-transports-overview)
 - [2. USB PTP](#2-usb-ptp)
+  - [Native USB bulk PTP](#211-native-usb-bulk-ptp)
+  - [D185 profile sizes and errata](#212-d185-profile-sizes-and-errata)
 - [3. Bluetooth LE](#3-bluetooth-le)
+  - [X-T50 registration and settings backup](#39-x-t50-registration-and-settings-backup)
 - [4. The settings file (FUJIFILMX-BACKUP)](#4-the-settings-file-fujifilmx-backup)
 - [5. Wi-Fi PTP/IP gallery session](#5-wi-fi-ptpip-gallery-session)
+  - [Wi-Fi remote promotion](#59-wi-fi-remote-promotion)
+  - [PC AUTO SAVE over Wi-Fi](#510-pc-auto-save-over-wi-fi)
 - [6. More than one body](#6-more-than-one-body)
 - [7. What is not known](#7-what-is-not-known)
 - [8. Sources](#8-sources)
@@ -47,7 +53,7 @@ Every claim carries one of these labels. A claim is never stated more strongly t
 
 | Label | Meaning |
 |---|---|
-| `VERIFIED-HW <date>` | Observed on a physical X100VI running firmware 1.10, on that date. One body, one firmware. |
+| `VERIFIED-HW <date>` | Observed on a physical X100VI on that date, firmware 1.10 unless another version is stated. |
 | `CODE` | Implemented in this repository and exercised against fakes, simulators or recorded data. Not observed on hardware in the form stated. |
 | `CITED <source> (<license>)` | From a named published source: an open-source project (license given) or FUJIFILM's public documentation. Their hardware and firmware, not ours, unless a `VERIFIED-HW` label is also given. |
 | `HYPOTHESIS` | An inference, or a behavior seen only in study of FUJIFILM's app that we have neither implemented nor observed. Treat as unproven. |
@@ -76,7 +82,7 @@ When a row carries two labels, each applies to the part it names.
 | USB, other modes | USB CARD READER, USB WEBCAM. The X100VI has no USB tether-shooting mode | No | `CITED FUJIFILM X100VI owner's manual` |
 | Bluetooth LE | Registration, Wi-Fi launch, settings backup (download), settings restore (upload, whole file), time, location, shutter | Only by restoring an edited whole file | Backup and unchanged upload `VERIFIED-HW 2026-10-13`; one experimental C7 modification `VERIFIED-HW 2026-10-16`, restart unchecked; production writes blocked |
 | Wi-Fi PTP/IP, camera as access point | Image browsing and import; remote shooting and live view | No property path known | Gallery session `VERIFIED-HW 2026-10-15`; seven full-size JPEG downloads `VERIFIED-HW 2026-10-16`; remote mode `CITED libfuji (MIT)` |
-| Wireless tether, PC AutoSave | Camera joins a LAN; AutoSave reportedly removed from 2022 firmware | Untested | `CITED libfuji (MIT)` |
+| PC AUTO SAVE | On bodies offering this menu, the camera joins a LAN and contacts a registered computer. Availability on the X100VI is unconfirmed here | Untested | `CITED Fujilink (MIT)`, section 5.10 |
 
 What no transport is known to do on the X100VI:
 
@@ -128,7 +134,7 @@ Our policy (`CODE`, `lib/fuji/claim.ts`):
 - Otherwise fail with instructions (quit Photos and Image Capture; the kill command; the opt-in flag).
 - Re-run with the opt-in on 2026-10-15: claim succeeded and slot writes verified (`VERIFIED-HW 2026-10-15`).
 
-Linux: detach the kernel driver from interface 0 before claiming (`CODE`; no Linux host tested). Windows: untested.
+For other hosts see section 2.11.
 
 ### 2.3 Custom slot properties (C1–C7)
 
@@ -274,6 +280,7 @@ Other working orders exist and are reported to work on their bodies:
 | Never write 6 or 7 | Writing a 6/7 read-back value back was refused on an X-T5 | `CITED helios (MIT)` |
 | DR Auto | `D190` reads `0xFFFF` for a DR-Auto look or while D-Range Priority is active | `CITED ctl0v0 (MIT)` (X100VI fw 1.32) |
 | Empty slot | An unset slot reads `0xFFFF` across the block | `CITED AlPeFe/fuji-ptp-core (no license stated)` |
+| Empty name | On X-T50 fw 1.32 through iOS 27.0.1 ImageCaptureCore, writing `D18D` as `00` and then writing settings left the old name. `01 00 00` (one UTF-16 NUL) cleared it. Direct USB accepted both forms. Read the name again after the settings | `CITED zgrimz (CC BY 4.0)`, [property table](https://github.com/zgrimz/fujifilm-ptp-reference/blob/0b5f6c27aa7e6ee267979d21f86453f69403e34f/docs/02-properties.md#L12) |
 | Signedness | 2-byte values decode as signed for the i16 fields; mask unsigned fields with `0xFFFF` | `CODE` |
 | Hidden values | Colour-only properties keep reading their stored values under a monochrome simulation (section 2.6) | `VERIFIED-HW 2026-10-09` |
 | Reading changes nothing | Enumerating all seven slots over USB left the downloaded settings file byte-identical | `VERIFIED-HW 2026-10-13` |
@@ -314,10 +321,62 @@ Whether live changes persist across power-off, and whether they fold into a sele
 |---|---|---|
 | Download | `GetObjectInfo(0)`, then `GetObject(0)` (object handle 0, ObjectFormat `0x5000`). Returns the plain 70,524-byte file (not compressed) | `VERIFIED-HW 2026-10-09`, `VERIFIED-HW 2026-10-13`, `VERIFIED-HW 2026-10-15`; `CITED libfuji (MIT)` |
 | Repeatability | Two back-to-back downloads are byte-identical | `VERIFIED-HW 2026-10-13` |
-| Upload | `SendObjectInfo` with params `[0, 0]` and an ObjectInfo of **exactly 1076 bytes**: all zero except ObjectFormat `0x5000` at +4 and ObjectCompressedSize = file length at +8. Then `SendObject` with the file | `CITED helios (MIT)` (X-T5, hardware-confirmed there); `CODE`; **never sent to an X100VI** |
+| Upload | `SendObjectInfo` with params `[0, 0]` and an ObjectInfo of **exactly 1076 bytes**, all zero except ObjectFormat `0x5000` at +4 and ObjectCompressedSize = file length at +8. Then `SendObject` with the file | `CITED helios (MIT)` (X-T5), `CODE`. For X100VI fw 1.31 results see 4.8 |
 | Wrong ObjectInfo size | A 1088-byte ObjectInfo is refused with `0x200F` at the data phase | `CITED helios (MIT)` (X-T5) |
 | Upload preconditions | Restore must be the first operation after power-on; a bad checksum, an unclean session or seven names totalling more than about 95 characters all give `0x200F`; power-cycle afterwards | `CITED helios (MIT)` (X-T5); `HYPOTHESIS` on the X100VI |
 | Scope | An upload replaces every setting the file carries, not one slot | `CITED helios (MIT)` |
+
+### 2.11 Native USB bulk PTP
+
+`CITED zgrimz (CC BY 4.0)` [platform notes](https://github.com/zgrimz/fujifilm-ptp-reference/blob/0b5f6c27aa7e6ee267979d21f86453f69403e34f/docs/09-platform-notes.md#L85-L87).
+Find the still-image interface (class `0x06`) and its bulk IN and OUT endpoints in the descriptors. The VID
+`0x04CB` identifies the vendor. Check the selected device, mode and interface before claiming it. These are
+porting notes. FujiKit has no hardware qualification on the following hosts.
+
+| Host | Before opening a session | Evidence |
+|---|---|---|
+| Linux | On a systemd desktop, check the existing camera ACL first. An example early udev rule for the USB ID in 2.1 is `SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="04cb", ATTR{idProduct}=="0305", TAG+="uaccess"`. Match the actual PID. If busy, finish imports and unmount the camera in the file manager so the GVfs gphoto2 backend releases it. Check for a competing `gvfs-gphoto2-volume-monitor` | `CITED` [systemd rules (LGPL-2.1+)](https://github.com/systemd/systemd/blob/main/rules.d/70-uaccess.rules.in) and [libgphoto2 #297](https://github.com/gphoto/libgphoto2/issues/297) |
+| Windows | Check which driver owns that interface. A raw WinUSB client needs a compatible driver binding. Changing it can disrupt the existing photo importer | `CITED` [Microsoft, WinUSB architecture](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/winusb-architecture) |
+| Android | Request device permission through USB Host, open the device, claim the interface, run transfers off the UI thread and release the interface on close or detach | `CITED` [Android USB Host](https://developer.android.com/develop/connectivity/usb/host) |
+
+- **Exclusive access and stale sessions are different failures.** On macOS see 2.2 for `ptpcamerad`. Once
+  the client owns the interface, recover a stale `0x201E` (SessionAlreadyOpen) with `CloseSession`, reset the
+  transaction ID to zero and retry `OpenSession(1)` once (2.1, `CITED fuji-cli (MIT)`). Never replay a pending write.
+- **Partial reads.** For a resumed `GetPartialObject`, request from `offset − (offset mod 512)` and discard
+  the overlap before appending. Check the final size. The timing evidence is for Wi-Fi (5.6,
+  `CITED fuji-bridge (MIT)`). A USB speed benefit is `HYPOTHESIS`. This alignment says nothing about USB packet size.
+
+### 2.12 D185 profile sizes and errata
+
+`CODE` [D185Profile](../Sources/FujiKit/RawConv/D185Profile.swift) uses FilmKit indices. The signed little-endian
+word at index *i* starts at `0x1FD + 4 × i`. Index 0 overlaps the reserved end of the IOP string area. The first
+field starts at `0x201`. Keep the original header, length and untouched bytes.
+
+| Read size | Addressable indices | Evidence and counting convention |
+|---|---|---|
+| 601 B | 0–22 | `CITED zgrimz (CC BY 4.0)` reports this length for X100F via grawji. The 23-cell libfuji sample has an IOP code consistent with X100F, with uncertain body provenance. |
+| 625 B | 0–28 | 28 fields plus index 0. `CODE` [X100VI fixture](../conformance/raw-usb.v1.json) has a header count of 29. `CITED zgrimz (CC BY 4.0)` reports X-T50 captures and an implementation-derived X-T5 shape. |
+| 629 B | 0–29 | `CITED` [FilmKit #18](https://github.com/eggricesoy/filmkit/issues/18) reports this length for X-M5 fw 1.30. Room for 30 cells is an inference. Its count word and last cell are unpublished. |
+
+`CITED zgrimz (CC BY 4.0)` [chapter 6](https://github.com/zgrimz/fujifilm-ptp-reference/blob/0b5f6c27aa7e6ee267979d21f86453f69403e34f/docs/06-conversion-profile.md#L17-L44)
+also describes 629-byte host writes with count 29 and short reads echoing that count. Subtracting four times the
+header count from the length can shift every field. The registry's `d185CellCount` records the conventions above
+(23 cells, 28 fields, 30 possible cells). Use the received profile's `contains(index:)` for bounds.
+
+**FilmKit errata.** `CITED zgrimz (CC BY 4.0)` [corrections](https://github.com/zgrimz/fujifilm-ptp-reference/blob/0b5f6c27aa7e6ee267979d21f86453f69403e34f/docs/errata.md#L5-L17)
+and [editor captures](https://github.com/zgrimz/fujifilm-ptp-reference/blob/0b5f6c27aa7e6ee267979d21f86453f69403e34f/docs/06-conversion-profile.md#L75-L106).
+
+| Cell | Meaning |
+|---|---|
+| 4, 5 | Image quality (Fine/Normal), then exposure bias in milli-EV. Writing EV to 4 overwrites quality. |
+| 11, 12 | WB source (1 as shot, 2 use cell 12), then WB mode. A mode change can be ignored while 11 remains 1. |
+| 22–26 | Colour space, mono warm/cool, Smooth Skin, Color Chrome FX Blue, mono magenta/green, in that order. The X-T50 toning captures use signed ×10 at 23 and 26. |
+
+`CODE` For new renders pass `layout: .recommended` (the `.full` map) or use `fuji rawconv --layout full`.
+The existing `render`, `D185Patch.apply` and `D185AsShot` defaults preserve `.filmKit`, including exposure
+detection and leaving cell 11 alone. For short profiles use `profile.applying(settings)` or the converter.
+The lower-level patcher validates the entire layout. The [synthetic tests](../Tests/FujiKitTests/WaveCCapabilitiesAndProtocolTests.swift)
+exercise bounds and byte placement. They do not establish a camera's acceptance of a modified profile.
 
 ---
 
@@ -555,6 +614,25 @@ Access-point state values: u16 `0x8000` not launched, `0x8001` launched, `0x8002
 - Keep the Bluetooth link until the PTP/IP session answers: a body that loses its client on both radios gives up about
   77 s after the wake (`CITED fuji-bridge (MIT)`, FujiBluetooth.swift:438-440). `fuji import-wifi` keeps it for the
   whole import (`CODE`).
+
+### 3.9 X-T50 registration and settings backup
+
+`CITED zgrimz (CC BY 4.0)` [chapter 13](https://github.com/zgrimz/fujifilm-ptp-reference/blob/0b5f6c27aa7e6ee267979d21f86453f69403e34f/docs/13-bluetooth-backup.md#L96-L159)
+reports these differences on **X-T50 fw 1.32**. Keep them separate from the basic X100VI sequence in 3.6.
+
+1. On the bonded connection, read `f557d96b` once, reply with byte 3 set to `20` hex and write the client name.
+   A second successful read after the reply left the camera buttons frozen until disconnect.
+2. Subscribe to transaction, backup and restore state **and** `ad06c7b7` before requesting the backup.
+   Without that last subscription the backup did not start. No location write was needed.
+3. After the client reported `03 00` to `68052e8a`, the camera sent another transaction state, `05 00 FF FF`.
+   The same ending followed accepted restores. It only establishes transfer completion. Verify contents
+   separately by readback and, for persistence, after a power cycle.
+4. Level 6 reproduced all 56 distinct compressed streams in the report byte for byte (32 KiB window, memory
+   level 8, default strategy). The transport sum covers compressed bytes. Preserve the original stream.
+
+`CITED zgrimz (CC BY 4.0)` [chapter 12](https://github.com/zgrimz/fujifilm-ptp-reference/blob/0b5f6c27aa7e6ee267979d21f86453f69403e34f/docs/12-settings-file.md#L19-L61)
+reports a 70,524-byte expanded file, a checksum at `0x108`, C1 at `0xF800` and a `0x400` stride. Some fields
+precede their slot's anchor (Kelvin at −`0x74`). Equal file length alone cannot identify a settings layout.
 
 ---
 
@@ -908,7 +986,7 @@ establish RAW delivery, date-filtered import, phone/Photos behavior or reliable 
 
 ### 5.8 Remote shooting and live view (not tested here)
 
-- Client state `DF01` = 5 (remote), version echo `DF24`, then `InitiateOpenCapture` and the event and live-view
+- The older remote path uses client state `DF01` = 5 (remote), version echo `DF24`, then `InitiateOpenCapture` and the event and live-view
   sockets (`CITED libfuji (MIT)`, `CITED libgphoto2 (LGPL-2.1)`).
 - Live view on 55742: u32 total length, a short header, then JPEG data from `FF D8` (`CITED libfuji (MIT)`).
 - Aperture, shutter and exposure compensation are relative steps (`0x902D`, `0x902C`, `0x902E`; param 1 up, 0 down)
@@ -918,12 +996,109 @@ establish RAW delivery, date-filtered import, phone/Photos behavior or reliable 
 - Over USB, the Wi-Fi-only properties (`D212`, `DF00`–`DF28` and others) answer `0x200A` on fw 1.32
   (`CITED fuji-bridge (MIT)`).
 
+### 5.9 Wi-Fi remote promotion
+
+**X-T50, gallery to shooting.** `CITED Shutterline (MIT)` [protocol](https://github.com/ReVaas/shutterline/blob/main/docs/PROTOCOL.md#L145-L167)
+and PRs [#72](https://github.com/ReVaas/shutterline/pull/72), [#73](https://github.com/ReVaas/shutterline/pull/73),
+[#74](https://github.com/ReVaas/shutterline/pull/74), [#75](https://github.com/ReVaas/shutterline/pull/75),
+[#76](https://github.com/ReVaas/shutterline/pull/76), [#77](https://github.com/ReVaas/shutterline/pull/77)
+and [#78](https://github.com/ReVaas/shutterline/pull/78). The last report revises the earlier timing theories.
+
+| # | Sequence in [#78](https://github.com/ReVaas/shutterline/blob/f3badac75d551ee6eafab8e73753046903cd6b0b/app/src/main/java/dev/revaas/shutterline/ptp/PtpClient.kt#L116-L157) |
+|---|---|
+| 1 | Enter gallery with `DF01 = 20` (u16). Refresh `D212`. Read `DF28` and write the same bytes back. |
+| 2 | Set `DF00 = 6` (remote access), then `DF01 = 22` (live view, `16 00`). Read `DF2A` and echo its bytes. Allow for a stall of about 12 s on the read. |
+| 3 | Shutterline then attempts `DF24 = 0x0002000C` (u32). Check the accumulated property set with bounded, spaced reads of `D212`. |
+
+The full run exposed 27 properties, including usable ISO, shutter and aperture. Removing both read/echo
+pairs left six properties even after 33 s of polling. Keep both pairs on this path. The comparison did
+not isolate each echo's effect. `DF00 = 6` alone can arrive early. Shutterline uses at least 15 distinct
+properties as its readiness test. Neither that threshold nor 12 s is a protocol constant.
+
+**X100VI fw 1.32.** `CITED Darkgrade (Apache-2.0)` [#180](https://github.com/darkgrade/darkgrade/pull/180)
+and [driver observations](https://github.com/darkgrade/darkgrade/blob/87c10566565c2ecbf88d823b4ba9faa63fc1cec6/AGENTS.md#L337-L407).
+Wi-Fi shooting was the driver's only live-control path on this body. The
+[X100VI connection menu](https://app.fujifilm-dsc.com/en-int/manual/x100vi/connections/network_usb_menu/index.html)
+offers no USB tether shooting mode (`CITED FUJIFILM owner's manual`).
+
+- **Before AP launch**, complete the bonded `f557d96b` exchange, write the client name, then subscribe to
+  the available state characteristics in the [driver's list](https://github.com/darkgrade/darkgrade/blob/87c10566565c2ecbf88d823b4ba9faa63fc1cec6/packages/slate/src/vendors/fujifilm/bluetooth-wifi.ts#L48-L71)
+  (11 of 13 present). With only AP and date-sync subscriptions, TCP 55740 accepted the connection but the
+  82-byte registration went unanswered and the camera displayed **NOT FOUND**.
+- **Shooting** uses `DF00 = 6`, `DF01 = 22`, the `DF2A` read/echo, then `InitiateOpenCapture`. **Omit the
+  Shutterline `DF24` write here.** Darkgrade reports that it silenced this session. Switch back to viewing
+  for object operations after capture has finished.
+- **Clock sync** uses the Bluetooth time request (`timeSyncRequest`, called `dateSyncState` in
+  [Darkgrade](https://github.com/darkgrade/darkgrade/blob/87c10566565c2ecbf88d823b4ba9faa63fc1cec6/packages/slate/src/vendors/fujifilm/bluetooth-wifi.ts#L276-L311)).
+  Wait for `01 00` on `f9150137` on the first connection after wake. Only the 12-byte UTC write in that
+  window took effect. Writes outside it could be acknowledged and dropped.
+- **Silent reverts.** Treat photo format `D018`, focus mode `500A` and exposure mode `500E` as read-only
+  on this route. The reported write answered OK and initially read back as requested. About 300 ms later
+  the old value returned. The `D212` state never changed.
+
+`CODE` The [offline replay](../conformance/wifi-remote-promotion-v1/) separates Shutterline promotion
+from delayed readback. No shooting command runs on a camera.
+
+### 5.10 PC AUTO SAVE over Wi-Fi
+
+**Gallery refusal.** `CITED Fujilink (MIT)` [X-T30 II observations](https://github.com/cedarcreeks/Fujilink/blob/a737a75e2da1435e77dafae6fb660257dfdfb5c6/docs/PROTOCOL.md#L137-L159).
+The gallery listed JPEGs and movies but omitted RAFs. Sampled handles in the suspected RAW range returned
+`0x200F` (AccessDenied) in modes 20 and 11. A handle beyond the card count gave `0x2009` instead.
+With `D226 = 2` and `D227 = 1`, `GetObjectInfo` took about 0.60 s against 0.12 s with both switches off
+(roughly 5×). Fujilink browses with both off and asks for the real size when copying.
+
+**Separate LAN session.** On bodies with **PC AUTO SAVE**, the camera contacts a registered computer on
+the same LAN. [fuji-autosave-to-immich](https://github.com/nyaadesu/fuji-autosave-to-immich/blob/195f7987a9379c10eb40c8d946ce2bdfd18eea5d/README.md#L14-L27)
+reports receiving RAW+JPEG batches from an X-T30 II fw 2.06 (`CITED`, owner report).
+[Fujilink](https://github.com/cedarcreeks/Fujilink/blob/a737a75e2da1435e77dafae6fb660257dfdfb5c6/docs/PROTOCOL.md#L80-L105)
+tested this route in simulation. [OpenFugaku #1349](https://github.com/openfugaku/openfugaku-tools/pull/1349)
+reports an X70 1.10 emulator test. Neither is a FujiKit hardware record.
+
+| # | Client action | Evidence |
+|---|---|---|
+| 1 | Handle LAN discovery and registration (51542) or import (51541). After the camera requests import, connect to its TCP 55740. Require camera state `DF00 = 3` from `D212` before selecting this mode | `CITED` [Fujilink (MIT)](https://github.com/cedarcreeks/Fujilink/blob/a737a75e2da1435e77dafae6fb660257dfdfb5c6/Sources/FujilinkKit/Session.swift#L283-L298), [OpenFugaku (GPL-2.0)](https://github.com/openfugaku/openfugaku-tools/blob/2147f11c5fe2e40885331c754db6e0f377b2fe96/crates/fuji-wireless/README.md#L22-L49) |
+| 2 | Set `DF01 = 3` (u16). Fujilink tries `5` only after a refusal that leaves the link usable. OpenFugaku uses `3`. This fallback belongs to an Auto Save offer | `CITED` [Fujilink (MIT)](https://github.com/cedarcreeks/Fujilink/blob/a737a75e2da1435e77dafae6fb660257dfdfb5c6/Sources/FujilinkKit/Session.swift#L376-L390), [OpenFugaku (GPL-2.0)](https://github.com/openfugaku/openfugaku-tools/blob/2147f11c5fe2e40885331c754db6e0f377b2fe96/crates/fuji-wireless/src/autosave.rs#L26-L73) |
+| 3 | Refresh events, read version `DF23` and echo the exact reply. Set `D227 = 1`. For the offered count `D222 = N`, these clients use positions 1…N, read object info and fetch parts with `0x101B`. Reset `D227` to 0 at the end | `CITED Fujilink (MIT)`, `CITED OpenFugaku (GPL-2.0)`. The gallery handle rules in 5.5 still apply to gallery sessions |
+
+**Interrupted copy.** `CITED Fujilink (MIT)` [power-off test](https://github.com/cedarcreeks/Fujilink/blob/a737a75e2da1435e77dafae6fb660257dfdfb5c6/docs/PROTOCOL.md#L48-L50).
+An X-T30 II returned `0x200F` on the eleventh listed photo, 28 ms after completing the tenth, during a planned
+power-off. Preserve completed files and re-establish the session before resuming. The code alone cannot tell
+an interruption from a gallery restriction.
+
+`CODE` The [offline replay](../conformance/pc-auto-save-v1/) permits only the session switches and version echo
+above, plus the file reads. It rejects deletion, formatting, uploads, arbitrary property writes and unknown
+commands before transport. This fixture does not extend FujiKit's production import allowlist.
+
 ---
 
 ## 6. More than one body
 
-**Rule: never apply the X100VI fw 1.10 offsets, codes or checksum model to another model or firmware.** Our tools
-refuse anything that is not exactly an X100VI on 1.10, for USB writes and for the settings-file decoder (`CODE`).
+**Rule: never apply the X100VI fw 1.10 offsets, codes or checksum model to another model or firmware.**
+Check [compatibility](COMPATIBILITY.md) for the exact model, firmware and operation.
+
+**Body capabilities.** `CODE` [CameraCompatibility](../Sources/FujiKit/CameraCompatibility.swift) and the
+[portable registry](../conformance/camera-capabilities.v1.json) share a model table. `verified-record` means
+there is a [native USB slot record](../records/verified/) for at least one firmware. `community-report` marks
+an owner or fork report. `published-reference` draws on published tables and manuals. These tags describe
+slot evidence. They do not qualify every field, firmware or transport.
+
+- `slotCount` is the menu or dial count. C1–C4 on X-S10, X-S20 and X-M5. C1–C6 on GFX100S,
+  [GFX100 II](https://fujifilm-dsc.com/en/manual/gfx100ii/taking_photo/shooting_mode/index.html) and
+  [GFX100S II](https://app.fujifilm-dsc.com/en-int/manual/gfx100s-ii/taking_photo/shooting_mode/).
+  The other listed bodies have seven, including [X-E4](https://fujifilm-dsc.com/en/manual/x-e4/menu_shooting/image_quality_setting/),
+  [X-H2S](https://fujifilm-dsc.com/en/manual/x-h2s/taking_photo/shooting_mode/) and
+  [X100F](https://app.fujifilm-dsc.com/en/manual/x100f/menu_shooting/edit-save_custom_setting/).
+  `CITED FUJIFILM owner's manuals` and [manual index](https://github.com/zgrimz/fujifilm-ptp-reference/blob/0b5f6c27aa7e6ee267979d21f86453f69403e34f/docs/07-cameras.md#L245-L255).
+  The [GFX100S C6 report](../records/community/GFX100S-2.13.json) remains community evidence.
+- `directSlotAccess` describes the expected `D18C`–`D1A4` route. X100F, X-T3, X-T30 and X-Pro3 lack a
+  demonstrated working direct path in the [body reports](https://github.com/zgrimz/fujifilm-ptp-reference/blob/0b5f6c27aa7e6ee267979d21f86453f69403e34f/docs/07-cameras.md#summary)
+  (`CITED zgrimz (CC BY 4.0)`). An unadvertised block can still answer, as on X-T30 II. Where only a
+  family or dial reference exists, direct access is `HYPOTHESIS`. Never use this flag to authorize a write.
+- `halfStepTone` follows the [tone variants](https://github.com/ILFforever/fujifilm-ptp-recipes/blob/daba2d97d6b37bd1d5dbc68ca974f6b22f433071/docs/reverse-engineering/xrfc-value-tables.md#L317-L328)
+  (`CITED fujifilm-ptp-recipes (CC BY 4.0 docs)`). X100V, X-Pro3, X-T3, X-T30 and X100F use whole steps.
+  For `monoToningAxes`, the [menu evidence](https://github.com/zgrimz/fujifilm-ptp-reference/blob/0b5f6c27aa7e6ee267979d21f86453f69403e34f/docs/03-encodings.md#L115-L131)
+  distinguishes X-T3/X-T30 warm–cool from the later two-axis controls. The X100F single-axis entry is
+  `HYPOTHESIS`. Its short profile ends before either toning cell. See 2.12 for `d185CellCount` and its limits.
 
 **Bluetooth table lineage** (`CITED fffw (MIT)`; fffw names tables by a hash of their contents):
 
@@ -955,7 +1130,7 @@ refuse anything that is not exactly an X100VI on 1.10, for USB writes and for th
 
 - The X100VI's film-simulation file codes differ from the X-T5's for Reala Ace and the Acros filters
   (`VERIFIED-HW 2026-10-09` against `CITED helios (MIT)`).
-- Slot counts differ: C1–C7 on most bodies, C1–C4 on the X-S20, X-M5 and X-S10 (`CITED FUJIFILM owner's manuals`).
+- A repeated block in a settings file need not represent a selectable slot. See the GFX100S count above.
 - USB slot properties work on the X-H2 and X-T5 and fail on the X-Pro3 (`CITED fujifilm-ptp-recipes (CC BY 4.0
   docs)`). On X-T3-era bodies the WB shift is stored per white-balance mode rather than per slot
   (`CITED fujifilm-ptp-recipes (CC BY 4.0 docs)`).
@@ -1032,6 +1207,12 @@ Open-source projects (license as stated by each project):
 
 | Key | Project | License | Used for |
 |---|---|---|---|
+| Shutterline | [ReVaas/shutterline](https://github.com/ReVaas/shutterline) | MIT | X-T50 gallery-to-shooting sequence |
+| Darkgrade | [darkgrade/darkgrade](https://github.com/darkgrade/darkgrade/pull/180) | Apache-2.0 | X100VI fw 1.32 shooting, Bluetooth and clock observations |
+| Fujilink | [cedarcreeks/Fujilink](https://github.com/cedarcreeks/Fujilink) | MIT | X-T30 II gallery behavior and simulated Auto Save |
+| OpenFugaku | [openfugaku/openfugaku-tools](https://github.com/openfugaku/openfugaku-tools/pull/1349) | GPL-2.0 | Auto Save client and emulator results |
+| fuji-autosave-to-immich | [nyaadesu/fuji-autosave-to-immich](https://github.com/nyaadesu/fuji-autosave-to-immich) | No license stated | X-T30 II owner report of wireless RAW+JPEG delivery |
+| zgrimz | [fujifilm-ptp-reference contributors](https://github.com/zgrimz/fujifilm-ptp-reference) | [Docs CC BY 4.0](https://github.com/zgrimz/fujifilm-ptp-reference/blob/main/LICENSE) | Summarized body tables, corrections, X-T50 settings and Bluetooth measurements |
 | FilmKit | eggricesoy/filmkit | MIT | USB slot properties on the X100VI, NR table, 100 ms settle |
 | fujifilm-ptp-recipes | ILFforever/fujifilm-ptp-recipes | Docs CC BY 4.0, code MIT | Slot and live property tables, gating, X-H2 bench results, capability tables |
 | ctl0v0 | ctl0v0/omarchy-fujifilm-recipes | MIT | X100VI fw 1.32 write order, 20 ms gap, 25-character names, DR Auto read-back |
@@ -1062,7 +1243,7 @@ charts.
 | `0x2006` | ParameterNotSupported | X-T5 `OpenSession` retry with a non-zero transaction id |
 | `0x2009` | InvalidObjectHandle | Gallery setup after a Wi-Fi reconnect (`VERIFIED-HW 2026-10-15`) |
 | `0x200A` | DevicePropNotSupported | Property absent in this mode or transport (`D307` over USB, `VERIFIED-HW 2026-10-13`) |
-| `0x200F` | AccessDenied | X-T5 settings restore refused (bad checksum, unclean session, ObjectInfo size) |
+| `0x200F` | AccessDenied | X-T5 settings restore refused (bad checksum, unclean session, ObjectInfo size). Also X-T30 II gallery RAF refusal and interrupted copy (5.10) |
 | `0x2019` | DeviceBusy | PTP/IP init fail reason and property writes during mode changes |
 | `0x201C` | InvalidDevicePropValue | Property exists but the value or a prerequisite is wrong (gating, section 2.6) |
 | `0x201E` | SessionAlreadyOpen | Stale session, typically after the macOS daemon |

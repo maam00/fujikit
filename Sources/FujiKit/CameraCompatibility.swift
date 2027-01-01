@@ -3,6 +3,25 @@
 // https://www.fujifilm-x.com/en-us/support/compatibility/software/ (checked 2026-10-13).
 import Foundation
 
+/// Body-level reference data. Use CameraCompatibility.usbWriteStatus for a particular firmware.
+@available(macOS 15, iOS 18, *)
+public struct CameraCapabilities: Sendable, Equatable, Codable {
+    public let model: String
+    public let processor: String
+    /// Custom settings in the menu or on the dial, including bodies without a direct USB path.
+    public let slotCount: Int
+    public let monoToningAxes: Int
+    /// Highlight and Shadow support half steps from −2 through +4.
+    public let halfStepTone: Bool
+    /// Expected access to the D18C bank block. Individual properties can still be refused.
+    public let directSlotAccess: Bool
+    /// Published profile size convention for this body (see protocol §2.12).
+    /// Never use this value as an index limit. Check the actual D185Profile.
+    public let d185CellCount: Int?
+    /// Strongest slot evidence for this model, independent of the RAW profile measurements.
+    public let evidence: String
+}
+
 public enum CameraCompatibility {
     public struct Model: Codable, Sendable, Equatable {
         public var name: String
@@ -134,24 +153,77 @@ public enum CameraCompatibility {
     }
 
     /// Bodies `fuji qualify-usb` may run on: the X100VI and the other X-Processor 5 bodies, which share its look
-    /// settings. This opens the qualification bar only (backup, test look into C7, readback, exact restore); every
-    /// other slot write stays refused until the body's firmware is in `usbVerifiedFirmware`. A body with fewer than
-    /// seven slots stops at the backup, before anything is written.
+    /// settings. This opens the qualification bar only (backup, test look in the last slot, readback, exact restore).
+    /// A known body must answer for its entire bank before a test. Ordinary writes still require verified firmware.
     public static let qualifiableModels: [String] = [
         "X100VI", "X-T5", "X-H2", "X-H2S", "X-S20", "X-T50", "X-E5", "X-M5", "X-T30 III", "GFX100 II", "GFX100S II", "GFX100RF",
         "X100V", // X-Processor 4: its slot block takes the same encoding
         "X-T4", // X-Processor 4: unlisted slot block, same encoding (2.12, 2026-12-13)
     ]
 
-    /// Custom slots a body is known to have (hardware evidence only). For these, a camera that answers for fewer
-    /// slots is a fault, never a smaller body. Other bodies are counted as they answer (`FujiCamera.readExistingSlots`).
-    public static let knownSlotCounts: [String: Int] = [
-        "X100VI": 7, "X-T5": 7, "X-E5": 7, "X-T50": 7, "X-T30 III": 7, "X100V": 7, "X-T4": 7,
+    /// See docs/FUJIFILM-PROTOCOL.md §6 for sources and evidence limits. Kept in sync with
+    /// conformance/camera-capabilities.v1.json by WaveCCapabilitiesAndProtocolTests.
+    @available(macOS 15, iOS 18, *)
+    public static let allCapabilities: [CameraCapabilities] = [
+        .init(model: "X100VI", processor: "X-Processor 5", slotCount: 7, monoToningAxes: 2,
+              halfStepTone: true, directSlotAccess: true, d185CellCount: 28, evidence: "verified-record"),
+        .init(model: "X-T5", processor: "X-Processor 5", slotCount: 7, monoToningAxes: 2,
+              halfStepTone: true, directSlotAccess: true, d185CellCount: 28, evidence: "community-report"),
+        .init(model: "X-T50", processor: "X-Processor 5", slotCount: 7, monoToningAxes: 2,
+              halfStepTone: true, directSlotAccess: true, d185CellCount: 28, evidence: "verified-record"),
+        .init(model: "X-T30 III", processor: "X-Processor 5", slotCount: 7, monoToningAxes: 2,
+              halfStepTone: true, directSlotAccess: true, d185CellCount: nil, evidence: "verified-record"),
+        .init(model: "X-E5", processor: "X-Processor 5", slotCount: 7, monoToningAxes: 2,
+              halfStepTone: true, directSlotAccess: true, d185CellCount: nil, evidence: "verified-record"),
+        .init(model: "X-S20", processor: "X-Processor 5", slotCount: 4, monoToningAxes: 2,
+              halfStepTone: true, directSlotAccess: true, d185CellCount: nil, evidence: "published-reference"),
+        .init(model: "X-M5", processor: "X-Processor 5", slotCount: 4, monoToningAxes: 2,
+              halfStepTone: true, directSlotAccess: true, d185CellCount: 30, evidence: "community-report"),
+        .init(model: "X-H2", processor: "X-Processor 5", slotCount: 7, monoToningAxes: 2,
+              halfStepTone: true, directSlotAccess: true, d185CellCount: nil, evidence: "published-reference"),
+        .init(model: "X-H2S", processor: "X-Processor 5", slotCount: 7, monoToningAxes: 2,
+              halfStepTone: true, directSlotAccess: true, d185CellCount: nil, evidence: "published-reference"),
+        .init(model: "GFX100 II", processor: "X-Processor 5", slotCount: 6, monoToningAxes: 2,
+              halfStepTone: true, directSlotAccess: true, d185CellCount: nil, evidence: "published-reference"),
+        .init(model: "GFX100S II", processor: "X-Processor 5", slotCount: 6, monoToningAxes: 2,
+              halfStepTone: true, directSlotAccess: true, d185CellCount: nil, evidence: "published-reference"),
+        .init(model: "GFX100RF", processor: "X-Processor 5", slotCount: 7, monoToningAxes: 2,
+              halfStepTone: true, directSlotAccess: true, d185CellCount: nil, evidence: "published-reference"),
+        .init(model: "X-T3", processor: "X-Processor 4", slotCount: 7, monoToningAxes: 1,
+              halfStepTone: false, directSlotAccess: false, d185CellCount: nil, evidence: "published-reference"),
+        .init(model: "X-T30", processor: "X-Processor 4", slotCount: 7, monoToningAxes: 1,
+              halfStepTone: false, directSlotAccess: false, d185CellCount: nil, evidence: "published-reference"),
+        .init(model: "X-Pro3", processor: "X-Processor 4", slotCount: 7, monoToningAxes: 2,
+              halfStepTone: false, directSlotAccess: false, d185CellCount: nil, evidence: "published-reference"),
+        .init(model: "X100V", processor: "X-Processor 4", slotCount: 7, monoToningAxes: 2,
+              halfStepTone: false, directSlotAccess: true, d185CellCount: nil, evidence: "verified-record"),
+        .init(model: "X-T4", processor: "X-Processor 4", slotCount: 7, monoToningAxes: 2,
+              halfStepTone: true, directSlotAccess: true, d185CellCount: nil, evidence: "verified-record"),
+        .init(model: "X-S10", processor: "X-Processor 4", slotCount: 4, monoToningAxes: 2,
+              halfStepTone: true, directSlotAccess: true, d185CellCount: nil, evidence: "published-reference"),
+        .init(model: "X-E4", processor: "X-Processor 4", slotCount: 7, monoToningAxes: 2,
+              halfStepTone: true, directSlotAccess: true, d185CellCount: nil, evidence: "published-reference"),
+        .init(model: "X-T30 II", processor: "X-Processor 4", slotCount: 7, monoToningAxes: 2,
+              halfStepTone: true, directSlotAccess: true, d185CellCount: nil, evidence: "community-report"),
+        .init(model: "GFX100S", processor: "X-Processor 4", slotCount: 6, monoToningAxes: 2,
+              halfStepTone: true, directSlotAccess: true, d185CellCount: nil, evidence: "community-report"),
+        .init(model: "X100F", processor: "X-Processor Pro", slotCount: 7, monoToningAxes: 1,
+              halfStepTone: false, directSlotAccess: false, d185CellCount: 23, evidence: "published-reference"),
     ]
 
-    public static func knownSlotCount(model: String?) -> Int? {
+    @available(macOS 15, iOS 18, *)
+    public static func capabilities(for model: String) -> CameraCapabilities? {
         let key = modelKey(model)
-        return knownSlotCounts.first { modelKey($0.key) == key }?.value
+        return allCapabilities.first { modelKey($0.model) == key }
+    }
+
+    /// A partial bank on a known body is a read fault. Other bodies are counted as they answer.
+    public static let knownSlotCounts: [String: Int] = Dictionary(
+        uniqueKeysWithValues: allCapabilities.map { ($0.model, $0.slotCount) }
+    )
+
+    public static func knownSlotCount(model: String?) -> Int? {
+        model.flatMap { capabilities(for: $0)?.slotCount }
     }
 
     public static func canQualify(model: String?) -> Bool {
@@ -184,8 +256,8 @@ public enum CameraCompatibility {
 
     /// The gate for every fuji USB slot write. Verified firmware writes as before. Other firmware, and the other
     /// bodies in `qualifiableModels`, are refused unless the caller is the qualification bar (`USBQualification`),
-    /// which the user starts explicitly with --qualify-unverified-firmware and which always backs up, writes only C7,
-    /// reads back, restores C7 from the backup and compares all seven slots. Any other body is refused outright.
+    /// which the user starts explicitly with --qualify-unverified-firmware and which backs up, tests the last slot,
+    /// reads back, restores that slot from the backup and compares the entire bank. Any other body is refused outright.
     @discardableResult
     public static func requireUSBWrite(model: String, firmware: String?, qualifying: Bool = false) throws -> USBWriteStatus {
         let status = usbWriteStatus(model: model, firmware: firmware)

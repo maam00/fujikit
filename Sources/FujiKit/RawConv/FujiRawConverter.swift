@@ -499,13 +499,15 @@ public actor FujiRawConverter {
     // MARK: Render
 
     /// Patch the base profile with `settings` and render. Returns the image and what was changed.
+    /// Pass `layout: .recommended` for the full exposure and white-balance map. The default
+    /// preserves existing FilmKit renders. A requested field must fit the loaded profile.
     /// Pass `beforeCleanup` to validate and persist the downloaded bytes. Throw to leave the object on the camera.
     public func render(
         _ settings: RenderSettings, layout: D185Layout = .filmKit, start: StartValue = .zero, thumbnail: Bool = false,
         beforeCleanup: (@Sendable (Data) throws -> Void)? = nil
     ) async throws -> (RenderResult, D185Patch.Result) {
         guard let base = baseProfile else { throw RawConvError.noRafLoaded }
-        let patch = try D185Patch.apply(settings, to: base, layout: layout)
+        let patch = try base.applying(settings, layout: layout)
         let result = try await render(profile: patch.profile, start: start, thumbnail: thumbnail, beforeCleanup: beforeCleanup)
         return (result, patch)
     }
