@@ -276,10 +276,14 @@ public enum SlotEdit {
 
         // What the recipe writer would send, against what the slot holds. Only the requested properties may differ.
         try CameraCompatibility.requireRecipe(recipe, model: model ?? "")
-        let values = PresetValues(recipe: recipe)
+        var values = PresetValues(recipe: recipe)
+        // A targeted edit must not reset an existing monochrome look's tint.
+        values.monoWC = v.monoWC
+        values.monoMG = v.monoMG
         var current: [UInt16: Data] = [:]
         for p in before.rawProps { current[p.id] = p.bytes }
         let writes = SlotEncoder.writes(for: values, base: before.rawProps, model: model)
+        guard !writes.isEmpty else { throw refuse("the slot contains values the writer cannot encode") }
         let changing = writes.filter { w in
             guard let now = current[w.propID] else { return true }
             return now != w.bytes && !FujiCamera.equivalentReadBack(w, now)

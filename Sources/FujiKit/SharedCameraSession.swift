@@ -1,5 +1,46 @@
 import Foundation
 
+/// Interpretation of the PC connection mode. A card reader can expose only
+/// standard PTP object operations, without the vendor's D16E property.
+public enum USBMode: Sendable, Equatable {
+    case rawConversion, tether, webcam, cardReader, unknown
+}
+
+public struct CameraModeProbe: Sendable, Equatable {
+    public let deviceInfo: PTPDeviceInfo
+    /// Nil unless the camera acknowledged an exact two-byte mode value.
+    public let usbModeCode: UInt16?
+    public let usbMode: USBMode
+
+    fileprivate init(deviceInfo: PTPDeviceInfo, reply: PTPResult) {
+        self.deviceInfo = deviceInfo
+        usbModeCode = reply.isOK && !reply.responseMissing && reply.data.count == 2
+            ? LE.u16([UInt8](reply.data), 0) : nil
+        switch usbModeCode {
+        case 5: usbMode = .tether
+        case 6: usbMode = .rawConversion
+        case 8: usbMode = .webcam
+        default:
+            // Infer card access only from a standard object interface. Busy,
+            // malformed and missing replies are never evidence of card mode.
+            let unsupported = !reply.responseMissing &&
+                [PTP.Response.devicePropNotSupported, PTP.Response.operationNotSupported].contains(reply.code)
+            let objectAccess = deviceInfo.operations.contains(PTP.Op.getObjectHandles)
+                && deviceInfo.operations.contains(PTP.Op.getObjectInfo)
+            usbMode = (usbModeCode == 0 || unsupported) && objectAccess
+                && !deviceInfo.properties.contains(FujiProp.slot) ? .cardReader : .unknown
+        }
+    }
+}
+
+/// ImageCaptureCore can lose the selected device without an active command.
+protocol CatalogOpeningTransport: PTPTransport {
+    var hasOpenSession: Bool { get async }
+    func open(timeout: Duration, catalogTimeout: Duration?) async throws
+}
+
+extension ImageCaptureTransport: CatalogOpeningTransport {}
+
 public enum SharedCameraSessionError: Error, LocalizedError, Sendable, Equatable {
     case closed, nestedWorkflow, expiredClient, identityChanged, concurrentCommand, alreadyHandedOff
 
@@ -15,7 +56,7 @@ public enum SharedCameraSessionError: Error, LocalizedError, Sendable, Equatable
     }
 }
 
-/// One USB RAW CONV./BACKUP RESTORE connection with FIFO access for complete workflows.
+/// One USB connection with FIFO access for complete workflows in the camera's current mode.
 /// Own the transport exclusively. Await client calls sequentially and call close() when done.
 /// Never transfer a client to another task or keep it for a later workflow.
 public actor SharedCameraSession {
@@ -32,6 +73,8 @@ public actor SharedCameraSession {
     private var failure: (any Error)?
     private var failedOperation: UInt16?
     private var returningAfterLostDelete = false
+    private enum ClientStage { case commands, validatingInput, expired }
+    private var clientStage = ClientStage.expired
     private var inFlight = false
     private var drain: CheckedContinuation<Void, Never>?
     private var waiters: [(UUID, CheckedContinuation<Void, any Error>)] = []
@@ -62,6 +105,42 @@ public actor SharedCameraSession {
         SharedCameraSession(transport: ImageCaptureTransport(), searchTimeout: searchTimeout)
     }
 
+    /// Skip the ImageCapture catalog. Only GetDeviceInfo and a D16E read go on the wire.
+    public func identifyMode() async throws -> CameraModeProbe {
+        try await run(skipCatalog: true) { client in
+            try await probe(ReadOnlyPTP.guarding(client))
+        }
+    }
+
+    /// Browse the card on this connection, without opening another browser.
+    /// As with the other workflows, the source's wire access expires on return.
+    public func withCardReader<T: Sendable>(_ body: @Sendable (PTPCardSource) async throws -> T) async throws -> T {
+        try await run(skipCatalog: true) { client in
+            let reader = ReadOnlyPTP.guarding(client)
+            let info = try await probe(reader)
+            if info.usbMode != .unknown { clientStage = .validatingInput }
+            guard info.usbMode == .cardReader else {
+                if let code = info.usbModeCode, let label = LiveUSBMode.label(Int(code)) {
+                    throw CameraError.invalid("The camera reports \(label). Select USB CARD READER and reconnect to import photos.")
+                }
+                throw CameraError.invalid("Select USB CARD READER and reconnect before importing photos.")
+            }
+            return try await body(PTPCardSource(transport: reader, layout: .standard, route: .usb))
+        }
+    }
+
+    private func probe(_ reader: ReadOnlyPTP) async throws -> CameraModeProbe {
+        let reply = try await reader.command(PTP.Op.getDeviceInfo)
+        guard reply.isOK, !reply.responseMissing else {
+            throw CameraError.refused("GetDeviceInfo", code: reply.code)
+        }
+        let info = try PTPDeviceInfo(parsing: reply.data)
+        try Task.checkCancellation()
+        let mode = try await reader.command(PTP.Op.getDevicePropValue, [UInt32(FujiProp.usbMode)])
+        try Task.checkCancellation()
+        return CameraModeProbe(deviceInfo: info, reply: mode)
+    }
+
     /// The link is connected. The normal CameraLink compatibility and backup rules apply.
     public func withSlots<T: Sendable>(_ body: @Sendable (CameraLink) async throws -> T) async throws -> T {
         try await run { client in
@@ -73,6 +152,7 @@ public actor SharedCameraSession {
                 throw CameraError.needsUSBMode("Shared workflows require USB RAW CONV./BACKUP RESTORE.")
             }
             try Task.checkCancellation()
+            clientStage = .validatingInput
             return try await body(link)
         }
     }
@@ -88,6 +168,7 @@ public actor SharedCameraSession {
             // during that probe must still stop this workflow before the callback.
             try validate(client.token)
             try Task.checkCancellation()
+            clientStage = .validatingInput
             let result = try await body(converter, info)
             // Preserve a saved image when cleanup went unconfirmed, but reject any
             // queued work that could misattribute a late result to a different RAF.
@@ -137,7 +218,7 @@ public actor SharedCameraSession {
         }
     }
 
-    private func run<T: Sendable>(_ operation: (Client) async throws -> T) async throws -> T {
+    private func run<T: Sendable>(skipCatalog: Bool = false, _ operation: (Client) async throws -> T) async throws -> T {
         guard !ownsTurn else { throw SharedCameraSessionError.nestedWorkflow }
         try requireDedicatedTransport()
         let token = try await acquire()
@@ -148,10 +229,15 @@ public actor SharedCameraSession {
             throw SharedCameraSessionError.closed
         }
         return try await Self.$owners.withValue(Self.owners + [token]) {
+            clientStage = .commands
             do {
                 if !attemptedOpen {
                     attemptedOpen = true
-                    try await transport.open(timeout: searchTimeout)
+                    if skipCatalog, let usb = transport as? any CatalogOpeningTransport {
+                        try await usb.open(timeout: searchTimeout, catalogTimeout: .zero)
+                    } else {
+                        try await transport.open(timeout: searchTimeout)
+                    }
                 }
                 try Task.checkCancellation()
                 let result = try await operation(Client(owner: self, token: token))
@@ -162,11 +248,30 @@ public actor SharedCameraSession {
                 await finish()
                 return result
             } catch {
-                stopAccepting()
+                // An invalid input can also be reported after a missing reply or
+                // a partial write. Reuse only between completed connection probes
+                // and the first client command. Cancellation stays terminal.
+                if !(await canReuse(after: error)) { stopAccepting() }
+                let cause = failure ?? error
                 await finish()
-                throw failure ?? error
+                throw cause
             }
         }
+    }
+
+    private func canReuse(after error: any Error) async -> Bool {
+        guard clientStage == .validatingInput, failure == nil, !inFlight else { return false }
+        switch error {
+        case CameraError.invalid, RawConvError.wrongModel, RawConvError.notRAF, RawConvError.invalidSettings,
+             RawConvError.noRafLoaded, RawConvError.profileSizeChanged:
+            break
+        default: return false
+        }
+        // Revoke the client before hopping to the main actor. Keep the FIFO
+        // turn reserved until the health check finishes.
+        clientStage = .expired
+        if let usb = transport as? any CatalogOpeningTransport, !(await usb.hasOpenSession) { return false }
+        return !Task.isCancelled && phase == .accepting
     }
 
     private func acquire() async throws -> UUID {
@@ -225,13 +330,14 @@ public actor SharedCameraSession {
     }
 
     private func validate(_ token: UUID) throws {
-        guard token == active, Self.owners.contains(token) else { throw SharedCameraSessionError.expiredClient }
+        guard token == active, clientStage != .expired, Self.owners.contains(token) else { throw SharedCameraSessionError.expiredClient }
         if let failure { throw failure }
     }
 
     private func transact(_ token: UUID, operation: UInt16, params: [UInt32], dataOut: Data?,
                           timeout: Duration?) async throws -> PTPResult {
         try validate(token)
+        clientStage = .commands
         guard !inFlight else {
             failure = SharedCameraSessionError.concurrentCommand
             stopAccepting()

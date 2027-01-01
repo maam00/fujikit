@@ -232,6 +232,10 @@ public actor FujiCamera {
     }
 
     private func sendProp(_ id: UInt16, _ bytes: Data, requiresResponse: Bool = false) async throws -> Bool {
+        try await sendPropResult(id, bytes, requiresResponse: requiresResponse).isOK
+    }
+
+    private func sendPropResult(_ id: UInt16, _ bytes: Data, requiresResponse: Bool = false) async throws -> PTPResult {
         let r = try await transport.command(PTP.Op.setDevicePropValue, [UInt32(id)], sending: bytes)
         if r.responseMissing {
             if requiresResponse {
@@ -240,7 +244,7 @@ public actor FujiCamera {
             if id == FujiProp.name || FujiProp.slotBlock.contains(id) { missingSlotResponses?.append(id) }
             log("warning: no PTP response for \(hex16(id)). Verify by readback before claiming success.")
         }
-        return r.isOK
+        return r
     }
 
     /// Point the slot edit cursor at C1–C7, let it settle, and verify by reading D18C back.
@@ -434,12 +438,19 @@ public actor FujiCamera {
     // Compare the actual destination against the durable backup at the last
     // possible moment, including changes made between per-slot callbacks.
     package func writeChecked(_ before: SlotSnapshot, recipe: Recipe, allowDRStepDown: Bool = true) async throws -> WriteReport {
-        try requireAvailable()
-        try recipe.validate(for: model)
-        return try await writeChecked(before, name: recipe.slotName, values: .init(recipe: recipe), allowDRStepDown: allowDRStepDown)
+        try await writeChecked(before, recipe: recipe, extras: .init(), allowDRStepDown: allowDRStepDown)
     }
 
-    func writeChecked(_ before: SlotSnapshot, name: String, values: PresetValues, allowDRStepDown: Bool = true) async throws -> WriteReport {
+    func writeChecked(_ before: SlotSnapshot, recipe: Recipe, extras: SlotExtraSettings,
+                      allowDRStepDown: Bool = true) async throws -> WriteReport {
+        try requireAvailable()
+        try recipe.validate(for: model)
+        return try await writeChecked(before, name: recipe.slotName, values: .init(recipe: recipe),
+                                      allowDRStepDown: allowDRStepDown, extras: extras)
+    }
+
+    func writeChecked(_ before: SlotSnapshot, name: String, values: PresetValues, allowDRStepDown: Bool = true,
+                      extras: SlotExtraSettings = .init()) async throws -> WriteReport {
         try claimCursor()
         defer { cursorBusy = false }
         try before.requireLosslessRestore(for: model)
@@ -447,17 +458,22 @@ public actor FujiCamera {
             throw CameraError.invalid("Incomplete safety backup or invalid slot name.")
         }
         return try await applySlot(before.slot, name: name, values: values, base: before.rawProps,
-                                   allowDRStepDown: allowDRStepDown, checking: before)
+                                   allowDRStepDown: allowDRStepDown, checking: before, extras: extras)
     }
 
     private func applySlot(
         _ slot: Int, name: String, values: PresetValues, base: [RawProp]?, verify: Bool = true,
-        keepDrPriority: Bool = false, allowDRStepDown: Bool = true, checking before: SlotSnapshot? = nil
+        keepDrPriority: Bool = false, allowDRStepDown: Bool = true, checking before: SlotSnapshot? = nil,
+        extras: SlotExtraSettings = .init(), restoring: Bool = false
     ) async throws -> WriteReport {
         guard values.isEncodable else { throw CameraError.invalid("Slot values exceed the camera's numeric limits.") }
         let baseProps: [RawProp]
         if let base { baseProps = base } else { baseProps = try await snapshot(slot).rawProps }
-        let props = SlotEncoder.writes(for: values, base: baseProps, model: model)
+        var props = SlotEncoder.writes(for: values, base: baseProps, model: model, extras: extras)
+        guard !props.isEmpty else { throw CameraError.invalid("No valid slot write plan.") }
+        // Restore verifies both raw axes and recovers only differences below.
+        // Do not introduce extra tint writes into the qualification sequence.
+        if restoring { props.removeAll { FujiProp.monoTint.contains($0.propID) } }
 
         try await moveCursor(slot)
         if let before, try await readSelected(slot) != before {
@@ -474,7 +490,8 @@ public actor FujiCamera {
         var written: [PropWrite] = []
         for p in props {
             try await Task.sleep(for: timing.writeGap)
-            if try await sendProp(p.propID, p.bytes) {
+            let response = try await sendPropResult(p.propID, p.bytes)
+            if response.isOK {
                 written.append(p)
                 continue
             }
@@ -497,7 +514,8 @@ public actor FujiCamera {
                 }
             }
             rejected.append(Self.rejectHint[p.propID] ?? "\(hex16(p.propID))=\(p.bytes.hexString)")
-            hints.append(Self.refusalHint(p.propID))
+            hints.append(Self.rejectHint[p.propID] ?? SlotDiagnostic.refusalHint(p.propID, response: response.code)
+                         ?? Self.refusalHint(p.propID))
         }
 
         if keepDrPriority, let drp = baseProps.first(where: { $0.id == FujiProp.dRangePriority }), drp.bytes.hexString != "0000" {
@@ -614,7 +632,7 @@ public actor FujiCamera {
         for s in slots {
             let props = s.rawProps
             var report = try await applySlot(s.slot, name: s.name, values: PresetValues(props: props), base: props, keepDrPriority: true,
-                                             checking: fresh?.first(where: { $0.slot == s.slot }))
+                                             checking: fresh?.first(where: { $0.slot == s.slot }), restoring: true)
             // Hidden-value recovery can send more writes after applySlot returns.
             missingSlotResponses = []
             defer { missingSlotResponses = nil }
@@ -629,7 +647,7 @@ public actor FujiCamera {
                 }
                 let wanted = PropWrite(propID: p.id, bytes: p.bytes)
                 if !Self.samePropValue(p.id, p.bytes, got.bytes) {
-                    // The look writer never sends the black-and-white tint; put it back here, where a difference shows.
+                    // Restore the saved tint even when a colour simulation hides it.
                     if FujiProp.monoTint.contains(p.id), try await restoreMonoTint(wanted, slot: s, report: &report) { continue }
                     // Nor the stored Kelvin number of a slot that is on another white balance.
                     if p.id == FujiProp.colorTemperature, try await restoreHiddenKelvin(wanted, slot: s, report: &report) { continue }

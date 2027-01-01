@@ -17,11 +17,50 @@ public struct PropWrite: Equatable, Hashable, Sendable, CustomStringConvertible 
     public var description: String { "\(hex16(propID))=\(bytes.hexString)" }
 }
 
+/// Additional slot controls. Nil uses the regular recipe encoding for that field.
+public struct SlotExtraSettings: Sendable, Equatable {
+    /// Off (0), Weak (1), Strong (2), or Auto (0x8000).
+    public var dRangePriority: Int?
+    /// Off (0), Weak (1), or Strong (2), as in PresetValues.
+    public var smoothSkin: Int?
+    /// True selects Auto White Priority. False returns that mode to ordinary Auto.
+    public var autoWhitePriority: Bool?
+    /// Monochromatic Color menu steps, -18...18. Zero explicitly clears an axis.
+    public var monoWC: Int?
+    public var monoMG: Int?
+
+    public init(dRangePriority: Int? = nil, smoothSkin: Int? = nil, autoWhitePriority: Bool? = nil,
+                monoWC: Int? = nil, monoMG: Int? = nil) {
+        self.dRangePriority = dRangePriority
+        self.smoothSkin = smoothSkin
+        self.autoWhitePriority = autoWhitePriority
+        self.monoWC = monoWC
+        self.monoMG = monoMG
+    }
+
+    func validate(for values: PresetValues) throws {
+        guard [0, 1, 2, 0x8000].contains(dRangePriority ?? 0), (0...2).contains(smoothSkin ?? 0),
+              (-18...18).contains(monoWC ?? 0), (-18...18).contains(monoMG ?? 0) else {
+            throw CameraError.invalid("Invalid D-Range Priority, Smooth Skin or Monochromatic Color value.")
+        }
+        if monoWC != nil || monoMG != nil {
+            guard values.isMonochrome, values.filmSimulation != FujiFilmSim.sepia else {
+                throw CameraError.invalid("Monochromatic Color requires Acros or Monochrome.")
+            }
+        }
+        if values.isMonochrome, values.filmSimulation != FujiFilmSim.sepia {
+            guard [values.monoWC, values.monoMG].allSatisfy({ $0.rounded() == $0 && abs($0) <= 18 }) else {
+                throw CameraError.invalid("Monochromatic Color requires whole steps from -18 to 18.")
+            }
+        }
+    }
+}
+
 public enum SlotEncoder {
     /// camera.ts `WRITE_ORDER` (docs/FUJIFILM-PROTOCOL.md §2.5). Never: D18E/D18F, D1A3/D1A4, D1A5.
     public static let writeOrder: [UInt16] = [
-        FujiProp.filmSimulation,
-        FujiProp.dRangePriority, // forced Off so DR / tones apply
+        FujiProp.filmSimulation, FujiProp.monoWarmCool, FujiProp.monoMagentaGreen,
+        FujiProp.dRangePriority,
         FujiProp.dynamicRange,
         FujiProp.grain, FujiProp.colorChrome, FujiProp.colorChromeFxBlue, FujiProp.smoothSkin,
         FujiProp.whiteBalance, FujiProp.colorTemperature, // Kelvin only exists when WB = Kelvin
@@ -56,8 +95,15 @@ public enum SlotEncoder {
         out.append(make(FujiProp.dynamicRange, PTPPack.u16(drToPreset[v.dynamicRange] ?? 100)))
         out.append(make(FujiProp.dRangePriority))
         out.append(make(FujiProp.filmSimulation, PTPPack.u16(v.filmSimulation != 0 ? v.filmSimulation : 1)))
-        if mono && v.monoWC != 0 { out.append(make(FujiProp.monoWarmCool, PTPPack.i16(jsRound(v.monoWC * 10)))) }
-        if mono && v.monoMG != 0 { out.append(make(FujiProp.monoMagentaGreen, PTPPack.i16(jsRound(v.monoMG * 10)))) }
+        if mono && v.filmSimulation != FujiFilmSim.sepia {
+            // Recipes have no tint fields. Clear a stored tint, but don't add
+            // new zero writes to plans for bodies that never reported an axis.
+            for (id, value) in [(FujiProp.monoWarmCool, v.monoWC), (FujiProp.monoMagentaGreen, v.monoMG)] {
+                if value != 0 || baseMap[id] != nil {
+                    out.append(make(id, PTPPack.i16(jsRound(value * 10))))
+                }
+            }
+        }
         out.append(make(FujiProp.grain, PTPPack.u16(grainToPreset[v.grainEffect] ?? 1)))
         out.append(make(FujiProp.colorChrome, PTPPack.u16(v.colorChrome + 1)))
         out.append(make(FujiProp.colorChromeFxBlue, PTPPack.u16(v.colorChromeFxBlue + 1)))
@@ -88,23 +134,46 @@ public enum SlotEncoder {
     /// props dropped for monochrome sims, D18E/D18F/D1A3/D1A4/D1A5 never included.
     /// `writes(for:base:)` without the props `model` won't take (`CameraCompatibility.unwritableSlotProps`).
     public static func writes(for values: PresetValues, base: [RawProp] = [], model: String?) -> [PropWrite] {
-        let skip = CameraCompatibility.unwritableSlotProps(model: model)
-        return writes(for: values, base: base).filter { !skip.contains($0.propID) }
+        writes(for: values, base: base, model: model, extras: .init())
     }
 
     public static func writes(for recipe: Recipe, base: [RawProp] = [], model: String?) -> [PropWrite] {
         writes(for: PresetValues(recipe: recipe), base: base, model: model)
     }
     public static func writes(for values: PresetValues, base: [RawProp] = []) -> [PropWrite] {
-        guard values.isEncodable else { return [] }
+        writes(for: values, base: base, model: nil)
+    }
+
+    /// An enabled priority owns DR and both tones, so never send them while locked.
+    /// Invalid extras produce no plan. Model-specific exclusions still apply.
+    public static func writes(for values: PresetValues, base: [RawProp] = [], model: String? = nil,
+                              extras: SlotExtraSettings) -> [PropWrite] {
+        guard values.isEncodable, (try? extras.validate(for: values)) != nil else { return [] }
+        var adjusted = values
+        if let skin = extras.smoothSkin { adjusted.smoothSkin = skin }
+        if extras.autoWhitePriority == true {
+            adjusted.whiteBalance = Int(LiveWB.autoWhitePriority.rawValue)
+        } else if extras.autoWhitePriority == false, adjusted.whiteBalance == Int(LiveWB.autoWhitePriority.rawValue) {
+            adjusted.whiteBalance = FujiWB.auto
+        }
         var encoded: [UInt16: Data] = [:]
-        for p in presetProps(values, base: base) { encoded[p.propID] = p.bytes }
-        encoded[FujiProp.dRangePriority] = PTPPack.u16(0)
-        let mono = values.isMonochrome
+        for p in presetProps(adjusted, base: base) { encoded[p.propID] = p.bytes }
+        if let wc = extras.monoWC { encoded[FujiProp.monoWarmCool] = PTPPack.i16(wc * 10) }
+        if let mg = extras.monoMG { encoded[FujiProp.monoMagentaGreen] = PTPPack.i16(mg * 10) }
+        let priority = extras.dRangePriority ?? 0
+        encoded[FujiProp.dRangePriority] = PTPPack.u16(priority)
+        var skip = CameraCompatibility.unwritableSlotProps(model: model)
+        if values.isMonochrome { skip.formUnion(FujiProp.colorOnly) }
+        if priority != 0 { skip.formUnion(FujiProp.priorityLocked) }
         return writeOrder.compactMap { id in
-            guard let bytes = encoded[id], !(mono && FujiProp.colorOnly.contains(id)) else { return nil }
+            guard let bytes = encoded[id], !skip.contains(id) else { return nil }
             return PropWrite(propID: id, bytes: bytes)
         }
+    }
+
+    public static func writes(for recipe: Recipe, base: [RawProp] = [], model: String? = nil,
+                              extras: SlotExtraSettings) -> [PropWrite] {
+        writes(for: PresetValues(recipe: recipe), base: base, model: model, extras: extras)
     }
 
     public static func writes(for recipe: Recipe, base: [RawProp] = []) -> [PropWrite] {
@@ -116,8 +185,9 @@ public enum SlotEncoder {
     /// `recipe.slotName` for the camera-safe form.
     public static func plan(slot: Int, name: String, values: PresetValues, base: [RawProp] = []) -> [PropWrite] {
         guard values.isEncodable, (1...7).contains(slot), name.utf16.count < 255, !name.utf8.contains(0) else { return [] }
-        return [PropWrite(propID: FujiProp.slot, bytes: PTPPack.u16(slot)), PropWrite(propID: FujiProp.name, bytes: PTPPack.string(name))]
-            + writes(for: values, base: base)
+        let props = writes(for: values, base: base)
+        guard !props.isEmpty else { return [] }
+        return [PropWrite(propID: FujiProp.slot, bytes: PTPPack.u16(slot)), PropWrite(propID: FujiProp.name, bytes: PTPPack.string(name))] + props
     }
 
     public static func plan(slot: Int, recipe: Recipe, base: [RawProp] = []) -> [PropWrite] {

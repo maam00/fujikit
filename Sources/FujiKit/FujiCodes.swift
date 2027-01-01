@@ -54,8 +54,10 @@ public enum FujiProp {
     public static let colorOnly: Set<UInt16> = [colorChrome, colorChromeFxBlue, wbShiftR, wbShiftB, color]
 
     /// The black-and-white tint (MONOCHROMATIC COLOR). The slot keeps both values under a colour simulation too, where
-    /// the camera doesn't use them; no recipe writes them, so only `FujiCamera.restore` puts them back.
+    /// the camera doesn't use them. Only recovery writes hidden values.
     public static let monoTint: Set<UInt16> = [monoWarmCool, monoMagentaGreen]
+
+    static let priorityLocked: Set<UInt16> = [dynamicRange, highlight, shadow]
 
     /// Human label for logs.
     public static func label(_ id: UInt16) -> String {

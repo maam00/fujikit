@@ -39,6 +39,28 @@ public struct SlotSnapshot: Codable, Equatable, Hashable, Sendable {
         }
     }
 
+    /// Compare effective settings, including the slot number and name. This is
+    /// for readback display only. Backup, drift and restore checks stay exact.
+    public func semanticallyEqual(to other: SlotSnapshot) -> Bool {
+        guard slot == other.slot, name == other.name else { return false }
+        func settings(_ snapshot: SlotSnapshot) -> [UInt16: Data]? {
+            var map: [UInt16: Data] = [:]
+            for prop in snapshot.rawProps {
+                guard prop.bytes.count == 2, map[prop.id] == nil else { return nil }
+                map[prop.id] = prop.bytes
+            }
+            guard map.count == snapshot.props.count else { return nil }
+            if let priority = map[FujiProp.dRangePriority], priority != PTPPack.u16(0) {
+                for id in FujiProp.priorityLocked { map[id] = nil }
+            }
+            return map
+        }
+        guard let lhs = settings(self), let rhs = settings(other), lhs.keys == rhs.keys else { return false }
+        return lhs.allSatisfy { id, bytes in
+            rhs[id].map { FujiCamera.samePropValue(id, bytes, $0) } == true
+        }
+    }
+
     /// Structural checks shared by offline proposals and the CLI restore preflight.
     /// Empty camera names are valid. A PTP string's one-byte length includes the terminator.
     package func isComplete(for model: String) -> Bool {
@@ -51,7 +73,7 @@ public struct SlotSnapshot: Codable, Equatable, Hashable, Sendable {
         let values = PresetValues(props: raw)
         guard values.isEncodable else { return false }
         let required = SlotEncoder.writes(for: values, base: raw, model: model)
-        return required.allSatisfy { ids.contains($0.propID) }
+        return !required.isEmpty && required.allSatisfy { ids.contains($0.propID) }
     }
 
     /// Only properties the restore encoder transforms can lose information.

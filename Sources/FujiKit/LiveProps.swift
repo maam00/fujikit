@@ -916,21 +916,10 @@ public enum LiveLook {
     public static func writes(for recipe: Recipe) -> [PropWrite] { writes(for: PresetValues(recipe: recipe)) }
 
     public static func writes(for values: PresetValues) -> [PropWrite] {
-        var out: [PropWrite] = []
-        for w in SlotEncoder.writes(for: values) {
-            guard let live = LiveProps.liveCodeForSlotCode[w.propID] else { continue }
-            out.append(PropWrite(propID: live, bytes: w.bytes))
-            if w.propID == FujiProp.filmSimulation && values.isMonochrome {
-                // The slot write order leaves mono toning out; live, it goes right after the film sim.
-                let preset = SlotEncoder.presetProps(values)
-                for slotCode in [FujiProp.monoWarmCool, FujiProp.monoMagentaGreen] {
-                    if let p = preset.first(where: { $0.propID == slotCode }), let code = LiveProps.liveCodeForSlotCode[slotCode] {
-                        out.append(PropWrite(propID: code, bytes: p.bytes))
-                    }
-                }
-            }
+        SlotEncoder.writes(for: values).compactMap { w in
+            guard let live = LiveProps.liveCodeForSlotCode[w.propID] else { return nil }
+            return PropWrite(propID: live, bytes: w.bytes)
         }
-        return out
     }
 
     /// Writes that put a snapshot (taken with `snapshotCodes` before applying) back, in an order the gates allow:

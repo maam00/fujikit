@@ -295,6 +295,17 @@ public enum LookProjection {
             ]
             let managed = (Self.fields(r) + extras).map { ($0.0, $0.1) }
             for (id, key) in unmanaged + managed {
+                if FujiProp.monoTint.contains(id), let planned = payloads[id],
+                   let old = before.first(where: { $0.id == id }) {
+                    if old.bytes == planned { preserve(key, planned.hexString) }
+                    else if auth == .verified {
+                        add(key, .forced, old.bytes.hexString, planned.hexString, "The monochrome recipe clears the stored tint.")
+                    } else {
+                        add(key, .retained, old.bytes.hexString, old.bytes.hexString,
+                            "The slot keeps its tint until a verified writer can clear it.", active: true)
+                    }
+                    continue
+                }
                 if payloads[id] == nil, let prop = before.first(where: { $0.id == id }) {
                     if id == FujiProp.smoothSkin, oldSkin != "Off" { continue }
                     let tint = r.filmSim.isMonochrome && FujiProp.monoTint.contains(id) && prop.bytes != PTPPack.u16(0)

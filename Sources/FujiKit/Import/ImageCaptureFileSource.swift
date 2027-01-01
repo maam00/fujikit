@@ -48,6 +48,11 @@ public final class ImageCaptureFileSource: PhotoSource {
         self.catalogTimeout = catalogTimeout
     }
 
+    /// Called once if the selected camera is removed while its session is open.
+    public func setUnexpectedDisconnectHandler(_ handler: (@Sendable () -> Void)?) {
+        devices.unexpectedDisconnect = handler
+    }
+
     /// ICDeviceBrowser keeps a suspension timer running after its owner goes away and then messages freed
     /// memory (EXC_BAD_ACCESS in -[ICCameraDeviceBrowser notifySuspension:]), and both ICDeviceBrowser.delegate
     /// and ICDevice.delegate are unsafe-unretained (assign). Detach both and stop the browser on the main
@@ -92,12 +97,20 @@ public final class ImageCaptureFileSource: PhotoSource {
         }
         try checkSession(generation)
         #if os(iOS)
-        if browser.contentsAuthorizationStatus != .authorized {
-            let allowed: Bool = try await request(timeout: deviceTimeout, description: "requesting camera access") { reply in
-                browser.requestContentsAuthorization { @Sendable status in reply(.success(status == .authorized)) }
+        let box = UncheckedBox(browser)
+        do {
+            try await devices.authorize(camera, timeout: deviceTimeout, status: {
+                USBAccessStatus(box.value.contentsAuthorizationStatus)
+            }) { reply in
+                browser.requestContentsAuthorization { @Sendable status in reply(status == .authorized) }
             }
             try checkSession(generation)
-            guard allowed else { throw ImportError.notAuthorized("Allow this app to read the camera’s photos in Settings.") }
+        } catch CameraError.notAuthorized {
+            throw ImportError.notAuthorized("Allow this app to read the camera’s photos in Settings.")
+        } catch CameraError.timeout(let what) {
+            throw ImportError.timeout(what)
+        } catch let error as CameraError {
+            throw ImportError.link(error.description)
         }
         #endif
         if !sessionOpen {
@@ -263,9 +276,7 @@ public final class ImageCaptureFileSource: PhotoSource {
     fileprivate func deviceAdded(_ device: ICDevice) {
         guard started, let found = device as? ICCameraDevice else { return }
         let name = found.name ?? "camera"
-        let fuji = Int(found.usbVendorID) == PTP.fujifilmVendorID
-            || name.uppercased().contains("FUJIFILM") || name.uppercased().contains("X100")
-        guard fuji else {
+        guard FujiUSBDeviceMatcher.isFujifilmCamera(vendorID: Int(found.usbVendorID), name: found.name) else {
             // Never import from an iPhone or another camera that happens to be plugged in.
             others.append(name)
             emit("ignoring \(name) (vendor 0x\(String(found.usbVendorID, radix: 16)))")
@@ -277,6 +288,13 @@ public final class ImageCaptureFileSource: PhotoSource {
     fileprivate func accepts(_ source: FileSourceProxy) -> Bool {
         started && (source === proxy || source === deviceProxy)
     }
+
+    #if os(iOS)
+    fileprivate func suspendOperations(_ suspended: Bool) {
+        devices.suspended = suspended
+        emit(suspended ? "browser suspending" : "browser resumed")
+    }
+    #endif
 
     private func attachDelegate(to device: ICCameraDevice) {
         let fresh = FileSourceProxy(owner: self)
@@ -303,7 +321,7 @@ public final class ImageCaptureFileSource: PhotoSource {
     }
 
     fileprivate func deviceRemoved(_ device: ICDevice) {
-        guard let removed = device as? ICCameraDevice, devices.remove(removed) else { return }
+        guard let removed = device as? ICCameraDevice, devices.remove(removed, sessionOpen: sessionOpen) else { return }
         removalCount += 1
         emit("camera unplugged")
         if removed.delegate === deviceProxy { removed.delegate = nil }
@@ -337,11 +355,25 @@ private final class FileSourceProxy: NSObject, ICDeviceBrowserDelegate, ICCamera
     private func hop(_ device: ICDevice, _ body: @escaping @MainActor (ImageCaptureFileSource, ICDevice) -> Void) {
         let box = UncheckedBox(device)
         let owner = owner
-        Task { @MainActor in
+        ImageCaptureTransport.enqueueDelegateEvent {
             guard let owner, owner.accepts(self) else { return }
             body(owner, box.value)
         }
     }
+
+    #if os(iOS)
+    private func suspend(_ suspended: Bool) {
+        ImageCaptureTransport.enqueueDelegateEvent { [weak self] in
+            guard let self, let owner = self.owner, owner.accepts(self) else { return }
+            owner.suspendOperations(suspended)
+        }
+    }
+
+    func deviceBrowserWillSuspendOperations(_ browser: ICDeviceBrowser) { suspend(true) }
+    func deviceBrowserDidSuspendOperations(_ browser: ICDeviceBrowser) { suspend(true) }
+    func deviceBrowserDidCancelSuspendOperations(_ browser: ICDeviceBrowser) { suspend(false) }
+    func deviceBrowserDidResumeOperations(_ browser: ICDeviceBrowser) { suspend(false) }
+    #endif
 
     func deviceBrowser(_ browser: ICDeviceBrowser, didAdd device: ICDevice, moreComing: Bool) { hop(device) { $0.deviceAdded($1) } }
     func deviceBrowser(_ browser: ICDeviceBrowser, didRemove device: ICDevice, moreGoing: Bool) { hop(device) { $0.deviceRemoved($1) } }

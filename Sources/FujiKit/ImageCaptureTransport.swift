@@ -10,6 +10,18 @@
 import Foundation
 @preconcurrency import ImageCaptureCore
 
+#if os(iOS)
+extension USBAccessStatus {
+    init(_ status: ICAuthorizationStatus) {
+        switch status {
+        case .authorized: self = .allowed
+        case .notDetermined: self = .needsPrompt
+        default: self = .denied
+        }
+    }
+}
+#endif
+
 @MainActor
 public final class ImageCaptureTransport: PTPTransport {
     /// How long to let ImageCaptureCore finish listing the camera before sending commands. In USB RAW CONV. mode
@@ -27,6 +39,7 @@ public final class ImageCaptureTransport: PTPTransport {
     public private(set) var cameraName: String?
     public private(set) var usbProductID: Int?
     public var hasCamera: Bool { camera != nil }
+    var hasOpenSession: Bool { sessionOpen && !devices.suspended }
 
     private let browser = ICDeviceBrowser()
     private var proxy: ICCDelegateProxy?
@@ -48,6 +61,11 @@ public final class ImageCaptureTransport: PTPTransport {
     public init(catalogTimeout: Duration = .seconds(15), commandTimeout: Duration = .seconds(10)) {
         self.catalogTimeout = catalogTimeout
         self.commandTimeout = commandTimeout
+    }
+
+    /// Called once if the selected camera is removed while its session is open.
+    public func setUnexpectedDisconnectHandler(_ handler: (@Sendable () -> Void)?) {
+        devices.unexpectedDisconnect = handler
     }
 
     /// ICDeviceBrowser keeps a suspension timer running after its owner goes away and then messages freed
@@ -107,15 +125,14 @@ public final class ImageCaptureTransport: PTPTransport {
         guard let camera else { throw CameraError.noCamera }
         try devices.check(camera, generation)
         #if os(iOS)
-        // iPhone and iPad ask the user once before an app may send commands to a camera.
-        if browser.controlAuthorizationStatus != .authorized {
+        let box = UncheckedBox(browser)
+        try await devices.authorize(camera, timeout: timeout, status: {
+            USBAccessStatus(box.value.controlAuthorizationStatus)
+        }) { reply in
             emit("requesting camera control authorization")
-            let allowed: Bool = try await devices.request(timeout: timeout, description: "requesting camera control") { reply in
-                browser.requestControlAuthorization { @Sendable status in reply(.success(status == .authorized)) }
-            }
-            try devices.check(camera, generation)
-            guard allowed else { throw CameraError.notAuthorized }
+            browser.requestControlAuthorization { @Sendable status in reply(status == .authorized) }
         }
+        try devices.check(camera, generation)
         #endif
         if !sessionOpen {
             let started = ContinuousClock.now
@@ -185,6 +202,7 @@ public final class ImageCaptureTransport: PTPTransport {
     public func transact(_ operation: UInt16, params: [UInt32], dataOut: Data?, timeout: Duration?) async throws -> PTPResult {
         guard let camera else { throw CameraError.disconnected("camera unplugged") }
         guard sessionOpen, !opening, !closing else { throw CameraError.disconnected("no open session") }
+        guard !devices.suspended else { throw CameraError.disconnected("USB communication is suspended") }
         guard !transacting else { throw CameraError.invalid("Await the current USB command.") }
         try Task.checkCancellation()
         transacting = true
@@ -252,6 +270,13 @@ public final class ImageCaptureTransport: PTPTransport {
         started && (source === proxy || source === deviceProxy)
     }
 
+    #if os(iOS)
+    fileprivate func suspendOperations(_ suspended: Bool) {
+        devices.suspended = suspended
+        emit(suspended ? "browser suspending" : "browser resumed")
+    }
+    #endif
+
     private func attachDelegate(to device: ICCameraDevice) {
         let fresh = ICCDelegateProxy(owner: self)
         device.delegate = fresh
@@ -302,7 +327,8 @@ public final class ImageCaptureTransport: PTPTransport {
 
     fileprivate func deviceAdded(_ device: ICDevice) {
         guard started, let found = device as? ICCameraDevice,
-              Int(found.usbVendorID) == PTP.fujifilmVendorID, !devices.contains(found) else { return }
+              FujiUSBDeviceMatcher.isFujifilmCamera(vendorID: Int(found.usbVendorID), name: found.name),
+              !devices.contains(found) else { return }
         // A timed-out open may still have acquired an ICC session. Its
         // close completion must never affect the replacement device.
         let changed = devices.add(found, sessionActive: sessionOpen || opening || transacting,
@@ -318,7 +344,7 @@ public final class ImageCaptureTransport: PTPTransport {
 
     fileprivate func deviceRemoved(_ device: ICDevice) {
         guard started, let removed = device as? ICCameraDevice, devices.contains(removed) else { return }
-        if devices.remove(removed) {
+        if devices.remove(removed, sessionOpen: sessionOpen) {
             emit("camera removed")
             deselect(removed)
             if let next = devices.selected { select(next) }
@@ -368,6 +394,20 @@ private final class ICCDelegateProxy: NSObject, ICDeviceBrowserDelegate, ICCamer
         hop(device) { $0.deviceRemoved($1) }
     }
 
+    #if os(iOS)
+    private func suspend(_ suspended: Bool) {
+        ImageCaptureTransport.enqueueDelegateEvent { [weak self] in
+            guard let self, let owner = self.owner, owner.accepts(self) else { return }
+            owner.suspendOperations(suspended)
+        }
+    }
+
+    func deviceBrowserWillSuspendOperations(_ browser: ICDeviceBrowser) { suspend(true) }
+    func deviceBrowserDidSuspendOperations(_ browser: ICDeviceBrowser) { suspend(true) }
+    func deviceBrowserDidCancelSuspendOperations(_ browser: ICDeviceBrowser) { suspend(false) }
+    func deviceBrowserDidResumeOperations(_ browser: ICDeviceBrowser) { suspend(false) }
+    #endif
+
     // ICDeviceDelegate
     func didRemove(_ device: ICDevice) { hop(device) { $0.deviceRemoved($1) } }
     func device(_ device: ICDevice, didOpenSessionWithError error: (any Error)?) {}
@@ -389,7 +429,8 @@ private final class ICCDelegateProxy: NSObject, ICDeviceBrowserDelegate, ICCamer
     func cameraDeviceDidEnableAccessRestriction(_ device: ICDevice) {}
 }
 
-/// Carries a non-Sendable ImageCaptureCore object across the hop to the main actor (it is only used there).
+/// Retains ICC objects across a queue hop. Only the iOS authorization status
+/// getters run off the main actor. Delegate and session state stay on it.
 struct UncheckedBox<T>: @unchecked Sendable {
     let value: T
     init(_ value: T) { self.value = value }

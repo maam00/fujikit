@@ -1,5 +1,9 @@
 import Foundation
 
+enum USBAccessStatus: Sendable {
+    case allowed, denied, needsPrompt
+}
+
 struct USBDeviceIdentity {
     let location: Int32
     let serial: String?
@@ -18,6 +22,9 @@ final class USBDeviceLifecycle<Device: AnyObject> {
     private var devices: [Device] = []
     private var pending: [UUID: (any Error) -> Void] = [:]
     private(set) var generation: UInt64 = 0
+    // iOS suspends communication without closing the camera's session.
+    var suspended = false
+    var unexpectedDisconnect: (@Sendable () -> Void)?
     var selected: Device? { devices.first }
     var requestPending: Bool { !pending.isEmpty }
 
@@ -46,16 +53,18 @@ final class USBDeviceLifecycle<Device: AnyObject> {
 
     /// True only when the previous selection was lost. A second notification
     /// (device and browser delegates can both report removal) has no effect.
-    func remove(_ device: Device) -> Bool {
+    func remove(_ device: Device, sessionOpen: Bool = false) -> Bool {
         guard let index = devices.firstIndex(where: { $0 === device }) else { return false }
         devices.remove(at: index)
         guard index == 0 else { return false }
         invalidate()
+        if sessionOpen { unexpectedDisconnect?() }
         return true
     }
 
     func reset() {
         devices.removeAll()
+        suspended = false
         invalidate()
     }
 
@@ -76,6 +85,38 @@ final class USBDeviceLifecycle<Device: AnyObject> {
         pending.removeValue(forKey: id)?(error)
     }
 
+    /// ICPrefManager can block even a status read. Bound both phases by one
+    /// deadline using the same checked continuations as camera requests. A late
+    /// status reply cannot prompt for a removed or replaced camera.
+    func authorize(_ device: Device, timeout: Duration,
+                   status: @escaping @Sendable () -> USBAccessStatus,
+                   prompt: (@escaping @Sendable (Bool) -> Void) -> Void) async throws {
+        let token = generation
+        let deadline = ContinuousClock.now + timeout
+        let step = "authorizing camera access"
+        func remaining() throws -> Duration {
+            try Task.checkCancellation()
+            try check(device, token)
+            let time = deadline - .now
+            guard time > .zero else { throw CameraError.timeout(step) }
+            return time
+        }
+        let state: USBAccessStatus = try await request(timeout: remaining(), description: step) { reply in
+            DispatchQueue.global(qos: .userInitiated).async { reply(.success(status())) }
+        }
+        let time = try remaining()
+        switch state {
+        case .allowed: return
+        case .denied: throw CameraError.notAuthorized
+        case .needsPrompt:
+            let allowed: Bool = try await request(timeout: time, description: step) { reply in
+                prompt { reply(.success($0)) }
+            }
+            _ = try remaining()
+            guard allowed else { throw CameraError.notAuthorized }
+        }
+    }
+
     /// Completion, cancellation, removal, close and timeout compete for each request independently.
     /// File previews may overlap. PTP callers serialize whole transactions.
     /// Removing the ID on the main actor is the sole right to resume the continuation.
@@ -83,6 +124,7 @@ final class USBDeviceLifecycle<Device: AnyObject> {
         timeout: Duration, description: String,
         start: (@escaping @Sendable (Result<T, CameraError>) -> Void) -> Void
     ) async throws -> T {
+        guard !suspended else { throw CameraError.disconnected("USB communication is suspended") }
         let id = UUID()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in

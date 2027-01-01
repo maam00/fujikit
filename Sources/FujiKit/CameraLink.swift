@@ -254,26 +254,52 @@ public actor CameraLink: CameraLinking {
 
     public func load(placements: [FujiSettingsFile.LookPlacement], protectedSlots: Set<Int> = [],
                      onBackup: @Sendable (SlotBackup) throws -> Void, onSlot: @Sendable (SlotReport) -> Void = { _ in }) async throws -> LoadReport {
+        try await load(placements: placements, protectedSlots: protectedSlots, extras: .init(), onBackup: onBackup, onSlot: onSlot)
+    }
+
+    /// Write one recipe with additional slot controls. Persist the fresh undo
+    /// in `onBackup`. The destination is checked again before the name is sent.
+    @discardableResult
+    public func writeSlot(_ slot: Int, recipe: Recipe, extras: SlotExtraSettings = .init(),
+                          protectedSlots: Set<Int> = [], onBackup: @Sendable (SlotBackup) throws -> Void) async throws -> FujiCamera.WriteReport {
+        try extras.validate(for: PresetValues(recipe: recipe))
+        let report = try await load(placements: [.init(slot: slot, recipe: recipe)], protectedSlots: protectedSlots,
+                                    extras: extras, onBackup: onBackup, onSlot: { _ in })
+        return report.slots[0]
+    }
+
+    private func load(placements: [FujiSettingsFile.LookPlacement], protectedSlots: Set<Int>, extras: SlotExtraSettings,
+                      onBackup: @Sendable (SlotBackup) throws -> Void, onSlot: @Sendable (SlotReport) -> Void) async throws -> LoadReport {
         let plan = try SlotLoadPlan(placements, protectedSlots: protectedSlots)
         if !connected { try await connect() }
         let info = await camera.deviceInfo
         let model = info.model
         try CameraCompatibility.requireUSBWrite(model: model, firmware: info.deviceVersion)
         try CameraCompatibility.requireRecipeModel(model)
+        if extras.smoothSkin != nil, CameraCompatibility.unwritableSlotProps(model: model).contains(FujiProp.smoothSkin) {
+            throw CameraError.invalid("Smooth Skin is unavailable on this camera. Nothing was written.")
+        }
         let targets = try plan.orderedTargets(for: model)
         let backup = try await snapshot(targets.map(\.slot))
         lastBackup = backup
         guard backup.hasCameraIdentity else {
             throw CameraError.invalid("The camera's identity could not be backed up. Nothing was written.")
         }
-        for slot in backup.slots { try slot.requireLosslessRestore(for: model) }
+        for slot in backup.slots {
+            try slot.requireLosslessRestore(for: model)
+            let ids = Set(slot.rawProps.map(\.id))
+            if (extras.monoWC != nil && !ids.contains(FujiProp.monoWarmCool)) ||
+                (extras.monoMG != nil && !ids.contains(FujiProp.monoMagentaGreen)) {
+                throw CameraError.invalid("C\(slot.slot) could not back up Monochromatic Color. Nothing was written.")
+            }
+        }
         try onBackup(backup) // Durable barrier: no name or value is written before this returns.
         var reports: [FujiCamera.WriteReport] = []
         for (p, before) in zip(targets, backup.slots) {
             try Task.checkCancellation()
             broadcaster.send(.writing(slot: p.slot, of: targets.count))
             do {
-                let report = try await camera.writeChecked(before, recipe: p.recipe)
+                let report = try await camera.writeChecked(before, recipe: p.recipe, extras: extras)
                 reports.append(report)
                 onSlot(SlotReport(write: report))
             } catch {
@@ -291,6 +317,16 @@ public actor CameraLink: CameraLinking {
         for slot in slots { before.append(try await camera.readSlot(slot)) }
         let info = await camera.deviceInfo
         return SlotBackup(model: info.model, serial: info.serialNumber, firmware: info.deviceVersion, slots: before)
+    }
+
+    /// Restore one slot while retaining the backup's camera and firmware identity.
+    @discardableResult
+    public func restoreSlot(_ slot: Int, from backup: SlotBackup, protectedSlots: Set<Int> = [],
+                            onBackup: @Sendable (SlotBackup) throws -> Void) async throws -> FujiCamera.WriteReport {
+        var one = backup
+        one.slots = backup.slots.filter { $0.slot == slot }
+        let report = try await restore(one, protectedSlots: protectedSlots, onBackup: onBackup)
+        return report.slots[0]
     }
 
     public func restore(_ backup: SlotBackup, protectedSlots: Set<Int> = [],
