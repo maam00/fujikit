@@ -299,10 +299,22 @@ public actor FujiPTPIPTransport: PTPTransport {
     /// arrives meanwhile queues in FIFO order behind it and runs immediately when it finishes.
     @discardableResult
     public func keepAliveIfIdle(_ idle: Duration) async -> Bool {
-        guard isOpen, !broken, link != nil, !wireBusy, ContinuousClock.now - lastExchange >= idle else { return false }
-        let r = try? await transact(PTP.Op.getDevicePropValue, params: [UInt32(FujiWifiProp.events)], dataOut: nil,
-                                    timeout: .seconds(5))
-        return r?.isOK == true
+        await probeLiveness(idle: idle) == .alive
+    }
+
+    // Decide on the transport actor, where both the wire reservation and the idle clock live.
+    func probeLiveness(idle: Duration) async -> WifiLiveness {
+        guard isOpen, !broken, link != nil else { return .disconnected("No open Wi-Fi session.") }
+        guard !wireBusy, ContinuousClock.now - lastExchange >= idle else { return .busy }
+        do {
+            let r = try await transact(PTP.Op.getDevicePropValue, params: [UInt32(FujiWifiProp.events)],
+                                       dataOut: nil, timeout: .seconds(5))
+            if r.isOK { return .alive }
+            if r.code == PTP.Response.deviceBusy { return .busy }
+            return .disconnected("Camera state query failed (\(PTP.Response.name(r.code))).")
+        } catch {
+            return .disconnected(String(describing: error))
+        }
     }
 
     private func acquireWire() async throws {

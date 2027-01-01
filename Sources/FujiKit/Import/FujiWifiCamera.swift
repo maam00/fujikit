@@ -14,6 +14,13 @@
 // Reconnect: up to 4 tries, 0/1/2/4 s apart, re-joining the camera network first when the app can (fuji-bridge).
 import Foundation
 
+public enum WifiLiveness: Sendable, Equatable {
+    case alive
+    /// The wire is occupied, recently active, or the camera replied DeviceBusy.
+    case busy
+    case disconnected(String)
+}
+
 public actor FujiWifiCamera: PhotoSource {
     public struct Config: Sendable {
         public var transport: FujiPTPIPTransport.Config
@@ -27,6 +34,9 @@ public actor FujiWifiCamera: PhotoSource {
         public var reconnectPauses: [Duration]
         /// Originals (default) or the camera's resized copies; switch later with `setPhotoSize(_:)`.
         public var photoSize: PhotoSize = .original
+        /// Defer transfer mode and exact ObjectInfo sizes until file data is requested.
+        /// Leave off for imports that require the original byte count up front.
+        public var fastBrowse = false
 
         public init(transport: FujiPTPIPTransport.Config = .init(), clientState: Int = FujiWifiProp.clientStateGallery,
                     accessTimeout: Duration = .seconds(120), clientStateTimeout: Duration = .seconds(90),
@@ -109,7 +119,8 @@ public actor FujiWifiCamera: PhotoSource {
                 await card.sessionReopened()
                 await card.setHandles(g.handles)
             } else {
-                let c = PTPCardSource(transport: guarded, layout: .fujiWifi, route: .wifi, handles: g.handles, log: log)
+                let c = PTPCardSource(transport: guarded, layout: .fujiWifi, route: .wifi, handles: g.handles,
+                                      fastBrowse: config.fastBrowse, log: log)
                 await c.setPhotoSize(pendingPhotoSize ?? config.photoSize)
                 try checkCurrent(expected)
                 card = c
@@ -136,6 +147,15 @@ public actor FujiWifiCamera: PhotoSource {
         return await transport.keepAliveIfIdle(idle)
     }
 
+    /// Read-only, never opens or reconnects a gallery. Busy means no liveness verdict is needed.
+    public func probeLiveness(idle: Duration = .seconds(1)) async -> WifiLiveness {
+        guard gallery != nil else { return .disconnected("The Wi-Fi gallery is closed.") }
+        let expected = generation
+        let result = await transport.probeLiveness(idle: idle)
+        guard expected == generation, gallery != nil else { return .disconnected("The Wi-Fi gallery closed during the probe.") }
+        return result
+    }
+
     /// Originals or resized copies from the next file on (e.g. resized for browsing, then one original on demand).
     public func setPhotoSize(_ size: PhotoSize) async {
         pendingPhotoSize = size
@@ -147,6 +167,29 @@ public actor FujiWifiCamera: PhotoSource {
     public func list(hint: ListHint) async throws -> [ImportItem] {
         try await connect()
         return try await withReconnect("listing") { try await $0.list(hint: hint) }
+    }
+
+    /// Check a saved catalog. For .appended, request just the new shots with ListHint(last: newCount).
+    public func probeCatalog(_ cached: CardCatalogFingerprint) async throws -> CardCatalogMatch {
+        let refresh = gallery != nil
+        try await connect()
+        return try await withReconnect("checking the card catalog") { card in
+            let handles = try await self.catalogHandles(refresh: refresh)
+            return try await card.probeCatalog(cached, handles: handles)
+        }
+    }
+
+    private func catalogHandles(refresh: Bool) async throws -> [UInt32] {
+        guard let gallery else { throw ImportError.link("No open gallery.") }
+        guard refresh else { return gallery.handles }
+        let expected = generation
+        let latest = try await FujiWifiHandshake.handleList(guarded, knownCount: nil, log: log)
+        try checkCurrent(expected)
+        self.gallery?.handles = latest.handles
+        if latest.objectCount != nil || gallery.handles.count != latest.handles.count {
+            self.gallery?.objectCount = latest.objectCount
+        }
+        return latest.handles
     }
 
     public func thumbnail(for item: ImportItem) async throws -> Data? {
@@ -297,6 +340,18 @@ public enum FujiWifiHandshake {
         try Task.checkCancellation()
 
         // 6. Handles.
+        let (handles, objectCount) = try await handleList(t, knownCount: events[FujiWifiProp.objectCount].map(Int.init), log: log)
+        var battery: UInt32?
+        if full {
+            let batteryReply = try await t.transact(PTP.Op.getDevicePropValue, params: [UInt32(FujiWifiProp.batteryMulti)], dataOut: nil, timeout: nil)
+            if batteryReply.isOK, !batteryReply.data.isEmpty { battery = value(batteryReply.data) }
+        }
+        return FujiWifiCamera.Gallery(cameraName: cameraName, cameraState: state, objectCount: objectCount, versions: versions,
+                                      clientState: accepted, handles: handles, battery: battery)
+    }
+
+    static func handleList(_ t: ReadOnlyPTP, knownCount: Int?, log: @Sendable (String) -> Void) async throws
+        -> (handles: [UInt32], objectCount: Int?) {
         _ = try await t.transact(PTP.Op.getDevicePropValue, params: [UInt32(FujiWifiProp.importCount)], dataOut: nil, timeout: nil)
         var handles: [UInt32] = []
         let r = try await t.transact(PTP.Op.getDevicePropValue, params: [UInt32(FujiWifiProp.importHandles)], dataOut: nil, timeout: nil)
@@ -308,7 +363,7 @@ public enum FujiWifiHandshake {
             handles = decoded
             hasHandleList = true
         }
-        var objectCount = events[FujiWifiProp.objectCount].map(Int.init)
+        var objectCount = knownCount
         if handles.isEmpty {
             if objectCount == nil {
                 let eventsReply = try await t.transact(PTP.Op.getDevicePropValue, params: [UInt32(FujiWifiProp.events)], dataOut: nil, timeout: nil)
@@ -326,13 +381,7 @@ public enum FujiWifiHandshake {
         } else if handles != handles.sorted() {
             log("camera lists handles \(handles.first ?? 0) … \(handles.last ?? 0) (newest first); sorting")
         }
-        var battery: UInt32?
-        if full {
-            let batteryReply = try await t.transact(PTP.Op.getDevicePropValue, params: [UInt32(FujiWifiProp.batteryMulti)], dataOut: nil, timeout: nil)
-            if batteryReply.isOK, !batteryReply.data.isEmpty { battery = value(batteryReply.data) }
-        }
-        return FujiWifiCamera.Gallery(cameraName: cameraName, cameraState: state, objectCount: objectCount, versions: versions,
-                                      clientState: accepted, handles: handles.sorted(), battery: battery)
+        return (handles.sorted(), objectCount)
     }
 
     /// u8/u16/u32 property value, little-endian.

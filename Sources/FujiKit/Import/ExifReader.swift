@@ -202,8 +202,12 @@ public struct FujiMakerNote: Sendable, Equatable {
 
 public enum ExifReader {
     /// Reads EXIF from a JPEG (or its first bytes), a RAF (or its first bytes, if they reach the embedded JPEG's
-    /// EXIF), or a bare TIFF. Nil when there is no EXIF in what was given.
+    /// EXIF), a HEIF with a reachable Exif item, or a bare TIFF.
     public static func read(_ data: Data) -> ExifInfo? {
+        if data.dropFirst(4).prefix(4).elementsEqual("ftyp".utf8) {
+            guard let metadata = HEIFMetadata(data) else { return nil }
+            return heifExif(metadata)
+        }
         let b = [UInt8](data)
         if b.count >= 16, b[0..<15].elementsEqual(Array("FUJIFILMCCD-RAW".utf8)) {
             guard let range = rafEmbeddedJPEG(b), range.lowerBound < b.count else { return nil }
@@ -212,6 +216,29 @@ public enum ExifReader {
         if b.count >= 4, b[0] == 0xFF, b[1] == 0xD8 { return jpeg(b) }
         if b.count >= 8, (b[0] == 0x49 && b[1] == 0x49) || (b[0] == 0x4D && b[1] == 0x4D) { return tiff(b, base: 0, end: b.count) }
         return nil
+    }
+
+    private static func heifExif(_ metadata: HEIFMetadata) -> ExifInfo? {
+        guard let bytes = metadata.exifTIFF(), var info = tiff([UInt8](bytes), base: 0, end: bytes.count, allowMetadataOnly: true) else { return nil }
+        if info.thumbnail == nil { info.thumbnail = metadata.jpegThumbnail() }
+        return info
+    }
+
+    /// An IFD1 JPEG or a separately referenced JPEG thumbnail. No HEVC decoding required.
+    public static func heifThumbnail(_ data: Data) -> Data? {
+        guard let metadata = HEIFMetadata(data) else { return nil }
+        return heifExif(metadata)?.thumbnail ?? metadata.jpegThumbnail()
+    }
+
+    /// Prefer the EXIF thumbnail in a RAF preview, even if only its first bytes are
+    /// available. Return the preview itself only when the complete JPEG is present.
+    public static func rafThumbnail(_ data: Data) -> Data? {
+        guard let range = rafEmbeddedJPEG(data), range.lowerBound < data.count else { return nil }
+        let preview = data.dropFirst(range.lowerBound).prefix(range.count)
+        guard preview.starts(with: [0xFF, 0xD8]) else { return nil }
+        if let thumbnail = jpeg([UInt8](preview), allowMetadataOnly: true)?.thumbnail { return thumbnail }
+        guard preview.count == range.count, preview.suffix(2).elementsEqual([0xFF, 0xD9]) else { return nil }
+        return Data(preview)
     }
 
     /// Reads EXIF directly from a file URL without loading the full image into memory. For a `.RAF`, follows the
@@ -239,7 +266,7 @@ public enum ExifReader {
     }
 
     /// Walks JPEG markers up to SOS looking for the EXIF APP1.
-    static func jpeg(_ b: [UInt8]) -> ExifInfo? {
+    static func jpeg(_ b: [UInt8], allowMetadataOnly: Bool = false) -> ExifInfo? {
         guard b.count >= 4, b[0] == 0xFF, b[1] == 0xD8 else { return nil }
         var i = 2
         while i + 4 <= b.count {
@@ -252,7 +279,7 @@ public enum ExifReader {
             guard length >= 2 else { return nil }
             let segEnd = min(i + 2 + length, b.count)
             if marker == 0xE1, i + 10 <= b.count, b[(i + 4)..<(i + 10)].elementsEqual([0x45, 0x78, 0x69, 0x66, 0, 0]) {
-                return tiff(b, base: i + 10, end: segEnd)
+                return tiff(b, base: i + 10, end: segEnd, allowMetadataOnly: allowMetadataOnly)
             }
             i += 2 + length
         }
@@ -260,7 +287,7 @@ public enum ExifReader {
     }
 
     /// TIFF header + IFD0 (+ Exif IFD, + IFD1 for the thumbnail). Offsets are relative to `base`.
-    static func tiff(_ b: [UInt8], base: Int, end: Int) -> ExifInfo? {
+    static func tiff(_ b: [UInt8], base: Int, end: Int, allowMetadataOnly: Bool = false) -> ExifInfo? {
         guard base + 8 <= end, end <= b.count else { return nil }
         let little: Bool
         switch (b[base], b[base + 1]) {
@@ -402,6 +429,7 @@ public enum ExifReader {
             }
         }
         let empty = info.make == nil && info.model == nil && info.dateTimeOriginal == nil && info.dateTime == nil
+        if allowMetadataOnly, info.thumbnail != nil || info.fuji != nil { return info }
         return empty ? nil : info
     }
 

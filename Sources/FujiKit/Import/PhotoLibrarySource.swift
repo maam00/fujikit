@@ -90,7 +90,11 @@ public final class PhotoLibrarySource: PhotoSource, @unchecked Sendable {
     }
 
     public func thumbnail(for item: ImportItem) async throws -> Data? {
-        guard let r = resource(item), let head = await Self.head(of: r, bytes: 65_536) else { return nil }
+        guard let r = resource(item) else { return nil }
+        let kind = ImportFileKind(filename: r.originalFilename)
+        guard let head = await Self.head(of: r, bytes: kind == .raw ? 262_144 : 65_536) else { return nil }
+        if kind == .raw, let thumbnail = ExifReader.rafThumbnail(head) { return thumbnail }
+        if kind == .heif { return ExifReader.heifThumbnail(head) }
         return ExifReader.read(head)?.thumbnail
     }
 

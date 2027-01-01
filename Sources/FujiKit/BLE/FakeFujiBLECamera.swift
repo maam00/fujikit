@@ -84,6 +84,7 @@ public final class FakeFujiBLECamera: FujiBLECamera, @unchecked Sendable {
         var pairedWithUs = false
         var frameDelay: Duration = .zero
         var chunkDelay: Duration = .zero
+        var shutterDelay: Duration = .zero
         var mangleNextApply: (@Sendable ([UInt8]) -> [UInt8])?
 
         var linkUp = false
@@ -167,6 +168,12 @@ public final class FakeFujiBLECamera: FujiBLECamera, @unchecked Sendable {
     public var frameDelay: Duration {
         get { state.withLock { $0.frameDelay } }
         set { state.withLock { $0.frameDelay = newValue } }
+    }
+
+    /// Delay the acknowledgement after a simulated shutter press has reached the camera.
+    var shutterDelay: Duration {
+        get { state.withLock { $0.shutterDelay } }
+        set { state.withLock { $0.shutterDelay = newValue } }
     }
 
     public var chunkDelay: Duration {
@@ -453,7 +460,7 @@ public final class FakeFujiBLECamera: FujiBLECamera, @unchecked Sendable {
         FujiBLE.deviceName: FujiBLE.normalize("1800"), FujiBLE.modelNumber: FujiBLE.normalize("180a"),
         FujiBLE.firmwareRevision: FujiBLE.normalize("180a"), FujiBLE.serialNumber: FujiBLE.normalize("180a"),
         FujiBLE.backupRequest: FujiBLE.controlService, FujiBLE.restoreRequest: FujiBLE.controlService,
-        FujiBLE.functionLaunch: FujiBLE.controlService,
+        FujiBLE.functionLaunch: FujiBLE.controlService, FujiBLE.shutter: FujiBLE.controlService,
         FujiBLE.backupState: FujiBLE.configService, FujiBLE.restoreState: FujiBLE.configService, FujiBLE.apState: FujiBLE.configService,
         FujiBLE.transferState: FujiBLE.configService, FujiBLE.timeSyncRequest: FujiBLE.configService,
         FujiBLE.locationRequest: FujiBLE.configService,
@@ -472,6 +479,8 @@ public final class FakeFujiBLECamera: FujiBLECamera, @unchecked Sendable {
         return Self.common.union(extra).map { c in
             let props: [String] = if Self.notifiable.contains(c) {
                 ["read", c == FujiBLE.fileTransactionState ? "notify" : "indicate"]
+            } else if c == FujiBLE.shutter {
+                ["write"]
             } else if [FujiBLE.deviceName, FujiBLE.modelNumber, FujiBLE.firmwareRevision, FujiBLE.serialNumber,
                        FujiBLE.cameraMacAddress, FujiWifiWake.passwordCharacteristic].contains(c) {
                 ["read"]
@@ -483,7 +492,7 @@ public final class FakeFujiBLECamera: FujiBLECamera, @unchecked Sendable {
     }
 
     private static let common: Set<String> = [
-        FujiBLE.clientName, FujiBLE.deviceName, FujiBLE.modelNumber, FujiBLE.firmwareRevision,
+        FujiBLE.shutter, FujiBLE.clientName, FujiBLE.deviceName, FujiBLE.modelNumber, FujiBLE.firmwareRevision,
         FujiBLE.backupRequest, FujiBLE.backupState, FujiBLE.restoreRequest, FujiBLE.restoreState,
         FujiBLE.filePartialSize, FujiBLE.fileTransferIndex, FujiBLE.fileInformation, FujiBLE.filePartialData,
         FujiBLE.fileTransferResult, FujiBLE.fileTransactionState, FujiWifiWake.ssidCharacteristic, FujiBLE.functionLaunch,
@@ -602,6 +611,10 @@ public final class FakeFujiBLECamera: FujiBLECamera, @unchecked Sendable {
         guard state.withLock({ $0.linkUp }) else { throw FujiBLEError.disconnected("link already closed") }
         guard await has(key) else { throw FujiBLEError.missingCharacteristic(key) }
         state.withLock { $0.record.writes.append(Write(characteristic: key, value: value)) }
+        if key == FujiBLE.shutter {
+            if value.first != 0, shutterDelay > .zero { try await Task.sleep(for: shutterDelay) }
+            return
+        }
         let b = [UInt8](value)
         if key == FujiBLE.filePartialData {
             try await receiveFrame(b)

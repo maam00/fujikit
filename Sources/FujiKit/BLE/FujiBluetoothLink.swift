@@ -53,23 +53,25 @@ public final class FujiBluetoothLink: NSObject, FujiBLECamera, CBCentralManagerD
     private var linkUp = false
     private var scanning = false
 
-    private static let rememberIDKey = "DialInBLECameraID"
-    private static let rememberTagKey = "DialInBLECameraTag"
-    /// Basic-profile bodies (firmware before the secure profile, e.g. X100VI 1.10/1.11) advertise a 4-byte token only
-    /// in PAIRING REGISTRATION and want it on every later connection (furble FujifilmBasic.cpp:57-83 keeps it in NVS).
-    private static let rememberTokenKey = "DialInBLECameraToken"
-    /// Secure bodies: the identification number acked at the last handshake (read with byte 3 = 0x20). Kept as a
-    /// "bonded secure body" marker and compared on later connections; each handshake writes back the fresh read.
-    private static let rememberIdentificationKey = "DialInBLECameraIdentification"
-    /// The camera's advertised name (a reconnecting body is matched by name when it has no key in its advert).
-    private static let rememberNameKey = "DialInBLECameraName"
-    /// "basic" | "secure", after the first successful handshake.
-    private static let rememberModeKey = "DialInBLECameraMode"
-    /// The key came from `adoptRegisteredKey` (the standby advert), not a PAIRING REGISTRATION of this device.
-    private static let rememberAdoptedKey = "DialInBLECameraAdopted"
+    /// Select a saved camera before connecting. Disconnect first when switching bodies.
+    public let store: any BLECameraStoring
+    private let eventHub = BLEEventHub()
+
+    /// Each subscriber receives its own stream across reconnects. A slow reader keeps
+    /// the newest 512 events. Subscription to the camera still happens at registration.
+    public var events: AsyncStream<FujiBLEEvent> { eventHub.stream() }
 
     public init(clientName: String = "Dial In", log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.clientName = clientName
+        self.store = UserDefaultsBLECameraStore()
+        self.log = log
+        super.init()
+    }
+
+    public init(clientName: String = "Dial In", store: any BLECameraStoring,
+                log: @escaping @Sendable (String) -> Void = { _ in }) {
+        self.clientName = clientName
+        self.store = store
         self.log = log
         super.init()
     }
@@ -158,24 +160,29 @@ public final class FujiBluetoothLink: NSObject, FujiBLECamera, CBCentralManagerD
         try await requireOn()
         let pairingSeen = Mutex(false)
         var lastError: any Error = FujiBLEError.notFound
+        var retryID: UUID?
         for attempt in 1...3 {
             try Task.checkCancellation()
             let pickTimeout: Duration = attempt == 1 ? (pairing ? .seconds(120) : timeout) : .seconds(30)
-            let (target, advert) = try await pick(timeout: pickTimeout, pairing: pairing && attempt == 1)
+            let (target, advert) = try await pick(timeout: pickTimeout, pairing: pairing && attempt == 1, retryID: retryID)
             let name = queue.sync { target.name } ?? "Fujifilm"
             log("camera \(name) \(advert.kind.rawValue) \(advert.tag), attempt \(attempt)")
-            let remembered = isKnown(queue.sync { target.identifier }, tag: advert.tag)
+            let id = queue.sync { target.identifier }
+            // A secure camera can drop its link during OS bonding. The store may still
+            // point at an entirely different camera until registration has succeeded.
+            retryID = id
+            let saved = registration(for: id, name: name, tag: advert.tag, pairing: pairing)
             // A remembered basic key, but the body now advertises the secure profile: a firmware update changed how it
             // pairs, and the old key is dead (docs/FUJIFILM-PROTOCOL.md §3.1).
             if !pairing, advert.tag != "connected", advert.profile == .secure,
-               rememberedBasic(id: queue.sync { target.identifier }, name: name) {
+               saved?.camera.profile == .basic {
                 throw FujiBLEError.profileChanged
             }
             do {
                 try await connectPeripheral(target, timeout: .seconds(15))
             } catch FujiBLEError.timeout(let what) {
                 // A bonded body advertises for its own phone and never answers anyone else.
-                if advert.kind == .reconnect && !remembered && !pairingSeen.withLock({ $0 }) {
+                if advert.kind == .reconnect && saved == nil && !pairingSeen.withLock({ $0 }) {
                     throw FujiBLEError.pairedElsewhere(name)
                 }
                 lastError = FujiBLEError.timeout(what)
@@ -185,9 +192,8 @@ public final class FujiBluetoothLink: NSObject, FujiBLECamera, CBCentralManagerD
             do {
                 try await discover(timeout: .seconds(15))
                 try Task.checkCancellation()
-                let id = queue.sync { target.identifier }
-                let token = advert.token ?? rememberedToken(id) ?? rememberedToken(named: name)
-                let storedID = rememberedIdentification(id)
+                let token = advert.token ?? saved?.camera.tokenHex.flatMap(Data.init(hexString:))
+                let storedID = saved?.camera.identificationNumber
                 // The link stays up through the pairing prompt (readThroughPairing retries the encrypted read).
                 let reg = try await FujiBLEFlows.register(self, clientName: clientName, token: token, identificationNumber: storedID,
                                                           log: log) {
@@ -195,17 +201,13 @@ public final class FujiBluetoothLink: NSObject, FujiBLECamera, CBCentralManagerD
                     self.log("PAIRING: confirm the same 6-digit code on this device and on the camera (MENU/OK). The link may drop after confirmation. The app will reconnect.")
                 }
                 try Task.checkCancellation()
-                remember(id, tag: advert.tag)
-                let d = UserDefaults.standard
-                if let fresh = advert.token {
-                    d.set(fresh.hexString, forKey: Self.rememberTokenKey)
-                    d.set(false, forKey: Self.rememberAdoptedKey)
-                } else if let token, d.string(forKey: Self.rememberTokenKey) == nil {
-                    d.set(token.hexString, forKey: Self.rememberTokenKey)
-                }
-                if let n = reg.identificationNumber { d.set(Int(n), forKey: Self.rememberIdentificationKey) }
-                if name != "Fujifilm" { d.set(name, forKey: Self.rememberNameKey) }
-                if reg.mode != "none" { d.set(reg.mode, forKey: Self.rememberModeKey) }
+                let camera = RememberedBLECamera(
+                    peripheralID: id, name: name == "Fujifilm" ? saved?.camera.name ?? name : name,
+                    mode: reg.mode, tokenHex: reg.mode == "basic" ? token?.hexString : nil,
+                    identificationNumber: reg.identificationNumber,
+                    adopted: reg.mode == "basic" && advert.token == nil && saved?.camera.adopted == true)
+                let tag = advert.tag.isEmpty || advert.tag == "connected" ? saved?.tag ?? "" : advert.tag
+                store.save(RegisteredCamera(camera, tag: tag, id: saved?.id))
                 return reg
             } catch {
                 disconnect()
@@ -222,8 +224,15 @@ public final class FujiBluetoothLink: NSObject, FujiBLECamera, CBCentralManagerD
     /// Download the whole-camera settings file (the ~33 KB FUJIFILMX-BACKUP the camera sends over Bluetooth). Connects (and
     /// registers) first if needed; drops the link afterwards.
     public func backupSettings(pairing: Bool = false, progress: @escaping @Sendable (Int) -> Void = { _ in }) async throws -> FujiBLEFlows.SettingsBackup {
+        try await backupSettings(pairing: pairing, disconnectAfter: true, progress: progress)
+    }
+
+    /// Pass false to keep using this link as a shared GATTClient after the backup.
+    /// The owner then calls disconnect() when all workflows are done, including on error.
+    public func backupSettings(pairing: Bool = false, disconnectAfter: Bool,
+                               progress: @escaping @Sendable (Int) -> Void = { _ in }) async throws -> FujiBLEFlows.SettingsBackup {
         if !(await isLinkUp) { try await connect(pairing: pairing) }
-        defer { disconnect() }
+        defer { if disconnectAfter { disconnect() } }
         return try await FujiBLEFlows.backupSettings(self, log: log, progress: progress)
     }
 
@@ -328,14 +337,10 @@ public final class FujiBluetoothLink: NSObject, FujiBLECamera, CBCentralManagerD
                         .max { $0.rssi < $1.rssi }
                 } ?? best
                 let key = final.advert.token ?? token
-                let d = UserDefaults.standard
-                d.set(final.id.uuidString, forKey: Self.rememberIDKey)
-                d.set(key.hexString, forKey: Self.rememberTokenKey)
-                d.set(key.hexString, forKey: Self.rememberTagKey)
-                d.set(final.name, forKey: Self.rememberNameKey)
-                d.set(true, forKey: Self.rememberAdoptedKey)
-                d.set("basic", forKey: Self.rememberModeKey)
-                d.removeObject(forKey: Self.rememberIdentificationKey)
+                let camera = RememberedBLECamera(peripheralID: final.id, name: final.name, mode: "basic",
+                                                  tokenHex: key.hexString, identificationNumber: nil, adopted: true)
+                let previous = store.load().first { $0.camera.peripheralID == final.id || $0.tag == key.hexString }
+                store.save(RegisteredCamera(camera, tag: key.hexString, id: previous?.id))
                 log("ADOPTED the registered pairing key \(key.hexString) of \(final.name) (camera off: its standby advert)")
                 return AdoptedKey(name: final.name, token: key, peripheralID: final.id)
             }
@@ -344,18 +349,7 @@ public final class FujiBluetoothLink: NSObject, FujiBLECamera, CBCentralManagerD
         throw FujiBLEError.notFound
     }
 
-    public var remembered: RememberedBLECamera? {
-        let d = UserDefaults.standard
-        let id = d.string(forKey: Self.rememberIDKey).flatMap(UUID.init(uuidString:))
-        let token = d.string(forKey: Self.rememberTokenKey)
-        let n = d.integer(forKey: Self.rememberIdentificationKey)
-        guard id != nil || token != nil || n != 0 else { return nil }
-        return RememberedBLECamera(
-            peripheralID: id, name: d.string(forKey: Self.rememberNameKey) ?? d.string(forKey: Self.rememberTagKey) ?? "Fujifilm",
-            mode: d.string(forKey: Self.rememberModeKey) ?? (token != nil ? "basic" : n != 0 ? "secure" : ""),
-            tokenHex: token, identificationNumber: n == 0 ? nil : UInt32(truncatingIfNeeded: n),
-            adopted: d.bool(forKey: Self.rememberAdoptedKey))
-    }
+    public var remembered: RememberedBLECamera? { store.activeCamera?.camera }
 
     public func gattTable() async -> [GATTEntry] {
         queue.sync {
@@ -376,39 +370,22 @@ public final class FujiBluetoothLink: NSObject, FujiBLECamera, CBCentralManagerD
         return all.filter { p.contains($0.0) }.map(\.1)
     }
 
+    /// Forget only the selected body. Other registrations remain available for explicit selection.
     public func forget() {
-        let d = UserDefaults.standard
-        for k in [Self.rememberIDKey, Self.rememberTagKey, Self.rememberTokenKey, Self.rememberIdentificationKey,
-                  Self.rememberNameKey, Self.rememberModeKey, Self.rememberAdoptedKey] {
-            d.removeObject(forKey: k)
-        }
+        if let id = store.activeCameraID { store.remove(id: id) }
     }
 
-    private func rememberedBasic(id: UUID, name: String) -> Bool {
-        let d = UserDefaults.standard
-        guard d.string(forKey: Self.rememberModeKey) == "basic" || (d.string(forKey: Self.rememberModeKey) == nil
-            && d.string(forKey: Self.rememberTokenKey) != nil && d.integer(forKey: Self.rememberIdentificationKey) == 0) else { return false }
-        if d.string(forKey: Self.rememberIDKey) == id.uuidString { return true }
-        return name != "Fujifilm" && d.string(forKey: Self.rememberNameKey) == name
-    }
-
-    /// The adopted key when the switched-on body turns up under another identifier than its standby advert did
-    /// (matched by name).
-    private func rememberedToken(named name: String) -> Data? {
-        let d = UserDefaults.standard
-        guard !name.isEmpty, name != "Fujifilm", d.string(forKey: Self.rememberNameKey) == name else { return nil }
-        return d.string(forKey: Self.rememberTokenKey).flatMap(Data.init(hexString:))
-    }
-
-    private func rememberedIdentification(_ id: UUID) -> UInt32? {
-        guard UserDefaults.standard.string(forKey: Self.rememberIDKey) == id.uuidString else { return nil }
-        let n = UserDefaults.standard.integer(forKey: Self.rememberIdentificationKey)
-        return n == 0 ? nil : UInt32(truncatingIfNeeded: n)
-    }
-
-    private func rememberedToken(_ id: UUID) -> Data? {
-        guard UserDefaults.standard.string(forKey: Self.rememberIDKey) == id.uuidString else { return nil }
-        return UserDefaults.standard.string(forKey: Self.rememberTokenKey).flatMap(Data.init(hexString:))
+    private func registration(for id: UUID, name: String, tag: String, pairing: Bool) -> RegisteredCamera? {
+        let cameras = store.load()
+        if let exact = cameras.first(where: { $0.camera.peripheralID == id }) { return exact }
+        if !tag.isEmpty, tag != "connected", let tagged = cameras.first(where: { $0.tag == tag }) { return tagged }
+        // A standby advert can have a different identifier from the awake basic body.
+        // Never borrow another camera's key by name when pairing or when names collide.
+        guard !pairing, !name.isEmpty, name != "Fujifilm" else { return nil }
+        let named = cameras.filter { $0.camera.name == name }
+        guard named.count == 1, let entry = named.first, entry.camera.profile == .basic,
+              entry.id == store.activeCameraID else { return nil }
+        return entry
     }
 
     /// Drop the link.
@@ -435,25 +412,14 @@ public final class FujiBluetoothLink: NSObject, FujiBLECamera, CBCentralManagerD
 
     // MARK: Picking a body
 
-    private func isKnown(_ id: UUID, tag: String) -> Bool {
-        let d = UserDefaults.standard
-        if d.string(forKey: Self.rememberIDKey) == id.uuidString { return true }
-        guard !tag.isEmpty, tag != "connected" else { return false }
-        return d.string(forKey: Self.rememberTagKey) == tag
-    }
-
-    private func remember(_ id: UUID, tag: String) {
-        let d = UserDefaults.standard
-        d.set(id.uuidString, forKey: Self.rememberIDKey)
-        if !tag.isEmpty && tag != "connected" { d.set(tag, forKey: Self.rememberTagKey) }
-    }
-
     /// A body already connected to this device, else the remembered one, else the most recently heard
     /// (fuji-bridge `pick`). In pairing mode require a basic pairing advert; secure reconnect adverts remain eligible
     /// because an X100VI (fw 1.32) on its PAIRING screen keeps advertising 123d8f06 (type 01) like a bonded body.
-    private func pick(timeout: Duration, pairing: Bool) async throws -> (CBPeripheral, FujiAdvert) {
+    private func pick(timeout: Duration, pairing: Bool, retryID: UUID?) async throws -> (CBPeripheral, FujiAdvert) {
         try Task.checkCancellation()
-        let remembered = UserDefaults.standard.string(forKey: Self.rememberIDKey).flatMap(UUID.init(uuidString:))
+        let selected = store.activeCamera
+        let remembered = retryID ?? selected?.camera.peripheralID
+        let registrations = store.load()
         startScan()
         defer { stopScan() }
         let deadline = ContinuousClock.now + timeout
@@ -462,28 +428,50 @@ public final class FujiBluetoothLink: NSObject, FujiBLECamera, CBCentralManagerD
             let choice: (CBPeripheral, FujiAdvert)? = queue.sync {
                 if !pairing, let c = central {
                     let services = [FujiBLE.configService, FujiBLE.controlService, FujiBLE.securePairService].map { CBUUID(string: $0) }
-                    if let already = c.retrieveConnectedPeripherals(withServices: services).first {
+                    let connected = c.retrieveConnectedPeripherals(withServices: services)
+                    if let already = connected.first(where: { remembered == nil || $0.identifier == remembered }) {
                         return (already, FujiAdvert(kind: .reconnect, tag: "connected"))
                     }
                 }
                 let fresh = Date().addingTimeInterval(-20)
                 // A switched-off basic body only sends its standby advert: never try to connect to it.
-                var candidates = found.values.filter { $0.sighting.lastSeen > fresh && $0.sighting.advert.kind != .basicStandby }
-                    .sorted { $0.sighting.lastSeen > $1.sighting.lastSeen }
-                if pairing {
-                    candidates = candidates.filter { $0.sighting.advert.allowsPairingAttempt }
-                    let p = candidates.filter { $0.sighting.advert.kind == .securePairing || $0.sighting.advert.kind == .basicPairing }
-                    if !p.isEmpty { candidates = p }
-                }
-                if let known = candidates.first(where: { $0.peripheral.identifier == remembered }) {
-                    return (known.peripheral, known.sighting.advert)
-                }
-                return candidates.first.map { ($0.peripheral, $0.sighting.advert) }
+                let candidates = found.values.map(\.sighting).filter { $0.lastSeen > fresh && $0.advert.kind != .basicStandby }
+                    .sorted { $0.lastSeen > $1.lastSeen }
+                guard let match = Self.preferredSighting(candidates, pairing: pairing, retryID: retryID,
+                                                         selected: selected, registrations: registrations),
+                      let target = found[match.id] else { return nil }
+                return (target.peripheral, match.advert)
             }
             if let choice { return choice }
             try await Task.sleep(for: .milliseconds(250))
         }
         throw FujiBLEError.notFound
+    }
+
+    /// Candidates are awake, newest first. A retry must never switch to another camera.
+    static func preferredSighting(_ candidates: [FujiBLESighting], pairing: Bool, retryID: UUID?,
+                                  selected: RegisteredCamera?, registrations: [RegisteredCamera]) -> FujiBLESighting? {
+        if let retryID { return candidates.first { $0.id == retryID } }
+        if pairing {
+            let eligible = candidates.filter { $0.advert.allowsPairingAttempt }
+            let explicit = eligible.filter { $0.advert.kind == .securePairing || $0.advert.kind == .basicPairing }
+            let pool = explicit.isEmpty ? eligible : explicit
+            return pool.first { sighting in
+                !registrations.contains { $0.camera.peripheralID == sighting.id }
+            } ?? pool.first
+        }
+        guard let selected, let id = selected.camera.peripheralID else { return candidates.first }
+        if let exact = candidates.first(where: { $0.id == id }) { return exact }
+        let unregistered = candidates.filter { sighting in
+            !registrations.contains { $0.camera.peripheralID == sighting.id }
+        }
+        if !selected.tag.isEmpty, let same = unregistered.first(where: { $0.advert.tag == selected.tag }) { return same }
+        // Standby and awake identifiers sometimes differ. Reject ambiguous name matches.
+        let name = selected.camera.name
+        guard selected.camera.adopted, name != "Fujifilm", !name.isEmpty,
+              registrations.filter({ $0.camera.name == name }).count == 1 else { return nil }
+        let named = unregistered.filter { $0.name == name && $0.advert.kind == .basic }
+        return named.count == 1 ? named.first : nil
     }
 
     private func connectPeripheral(_ target: CBPeripheral, timeout: Duration) async throws {
@@ -825,6 +813,7 @@ public final class FujiBluetoothLink: NSObject, FujiBLECamera, CBCentralManagerD
             return
         }
         guard error == nil else { return }
+        eventHub.send(FujiBLEEvent(uuid: key, data: value))
         if let waiter = valueWaiters.take(key) {
             waiter.resume(returning: value)
         } else {

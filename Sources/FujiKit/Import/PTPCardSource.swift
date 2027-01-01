@@ -34,6 +34,8 @@ public actor PTPCardSource: PhotoSource {
 
     public nonisolated let route: ImportRoute
     public let layout: Layout
+    /// When true, ObjectInfo sizes that require D227 are nil until download.
+    public let fastBrowse: Bool
     private let transport: any PTPTransport
     private let log: @Sendable (String) -> Void
 
@@ -50,6 +52,7 @@ public actor PTPCardSource: PhotoSource {
     // D227 may succeed on a later attempt, but that does not retroactively
     // validate a size we read before it succeeded.
     private var described: [UInt32: (item: ImportItem, mayHavePlaceholderSize: Bool)] = [:]
+    private var previousDescriptionDenied = false
     private var objectPropsWork: Bool?
     /// Whether DateCreated (0xDC08) carries a parseable date on this body; X100VI fw 1.10 answered "2". Asked once.
     private var dateCreatedUseful: Bool?
@@ -74,6 +77,13 @@ public actor PTPCardSource: PhotoSource {
     /// protect, format or send anything to the card, whatever this code asks for.
     public init(transport: any PTPTransport, layout: Layout, route: ImportRoute, handles: [UInt32]? = nil,
                 log: @escaping @Sendable (String) -> Void = { _ in }) {
+        self.init(transport: transport, layout: layout, route: route, handles: handles, fastBrowse: false, log: log)
+    }
+
+    /// Opt into metadata-only Wi-Fi browsing. Leave off when exact original sizes are required at list time.
+    public init(transport: any PTPTransport, layout: Layout, route: ImportRoute, handles: [UInt32]? = nil,
+                fastBrowse: Bool, log: @escaping @Sendable (String) -> Void = { _ in }) {
+        self.fastBrowse = layout == .fujiWifi && fastBrowse
         self.transport = ReadOnlyPTP.guarding(transport)
         self.layout = layout
         self.route = route
@@ -85,6 +95,7 @@ public actor PTPCardSource: PhotoSource {
     public func setHandles(_ h: [UInt32]) {
         handles = Array(Set(h)).sorted()
         described.removeAll()
+        previousDescriptionDenied = false
     }
 
     /// Switch between originals and resized copies; takes effect with the next file command (D226 is re-sent).
@@ -99,13 +110,15 @@ public actor PTPCardSource: PhotoSource {
         appliedPhotoSize = nil
         realSizeApplied = false
         described.removeAll()
+        previousDescriptionDenied = false
     }
 
     // MARK: PhotoSource
 
     public func list(hint: ListHint) async throws -> [ImportItem] {
         guard !downloading else { throw ImportError.invalid("A photo transfer is already in progress.") }
-        try await prepareWifi()
+        try Task.checkCancellation()
+        if !fastBrowse { try await prepareWifi() }
         let all: [UInt32]
         if let handles {
             all = handles
@@ -132,7 +145,7 @@ public actor PTPCardSource: PhotoSource {
         var olderRun = 0, undatedRun = 0, walked = 0
         for h in newestFirst {
             try Task.checkCancellation()
-            guard var item = try await describe(h) else { continue }
+            guard var item = try await describe(h, browsing: true) else { continue }
             walked += 1
             // Only a date filter needs the date now. 2026-10-16, X100VI 1.10 over Wi-Fi: after a 64 KB EXIF read of
             // one file, the next request (a property read of another file) never got an answer and the session died.
@@ -166,6 +179,25 @@ public actor PTPCardSource: PhotoSource {
         return items
     }
 
+    /// Validate the cached catalog using only fresh descriptions from the current handle list.
+    /// The caller supplies fresh handles after reading D621, even for an unchanged count.
+    public func probeCatalog(_ cached: CardCatalogFingerprint, handles fresh: [UInt32]) async throws -> CardCatalogMatch {
+        guard !downloading else { throw ImportError.invalid("A photo transfer is already in progress.") }
+        try Task.checkCancellation()
+        setHandles(fresh)
+        guard let handles else { return .changed }
+        let indices = cached.sampleIndices(totalCount: handles.count)
+        guard !indices.isEmpty else { return .changed }
+        if !fastBrowse { try await prepareWifi() }
+        var samples: [ImportItem] = []
+        for index in indices {
+            let handle = handles[handles.count - 1 - index]
+            guard let item = try await describe(handle, browsing: true) else { return .changed }
+            samples.append(item)
+        }
+        return cached.match(totalCount: handles.count, samples: samples)
+    }
+
     /// Files older than `since`, in a row, that end a newest-first walk (tolerates a few out-of-order handles).
     public static let olderRunStop = 8
     /// Files with no readable date, in a row, that end a newest-first date walk.
@@ -176,6 +208,14 @@ public actor PTPCardSource: PhotoSource {
     private func probeDateKeepingLinkErrors(_ item: ImportItem) async throws -> CaptureTime? {
         guard item.kind == .jpeg || item.kind == .raw else { return nil }
         do {
+            if fastBrowse {
+                // A date filter may need EXIF, but these metadata reads must not change gallery mode.
+                let head = try await partialRead(item, offset: 0, length: 65_536)
+                if let date = ExifReader.read(head)?.captured { return date }
+                guard item.kind == .raw, let range = ExifReader.rafEmbeddedJPEG(head) else { return nil }
+                let preview = try await partialRead(item, offset: range.lowerBound, length: min(range.count, 65_536))
+                return ExifReader.read(preview)?.captured
+            }
             return try await PhotoImporter.probeDate(item, source: self)
         } catch is CancellationError {
             throw CancellationError()
@@ -189,8 +229,8 @@ public actor PTPCardSource: PhotoSource {
     public func thumbnail(for item: ImportItem) async throws -> Data? {
         try Task.checkCancellation()
         let h = try handle(of: item)
-        try await objectInfoFirst(h)
-        let r = try await call(PTP.Op.getThumb, [h], "GetThumb", allowFailure: true)
+        try await objectInfoFirst(h, kind: item.kind)
+        let r = try await call(PTP.Op.getThumb, [h], "GetThumb", allowFailure: true, kind: item.kind)
         return r.isOK && r.data.count > 100 ? r.data : nil
     }
 
@@ -198,18 +238,22 @@ public actor PTPCardSource: PhotoSource {
     /// `fuji_download_file_ex`; bodies with remote version above 0x20006 block GetThumb forever without it).
     /// 2026-10-16, X100VI 1.10 (DF24 0x2000B): a GetThumb without it never answered, and after a 64 KB
     /// GetPartialObject without it the next command never answered; both times the camera's network went down.
-    private func objectInfoFirst(_ h: UInt32) async throws {
+    private func objectInfoFirst(_ h: UInt32, kind: ImportFileKind) async throws {
         guard layout == .fujiWifi else { return }
-        _ = try await call(PTP.Op.getObjectInfo, [h], "GetObjectInfo", allowFailure: true)
+        _ = try await call(PTP.Op.getObjectInfo, [h], "GetObjectInfo", allowFailure: true, kind: kind)
     }
 
     public func read(_ item: ImportItem, offset: Int, length: Int) async throws -> Data? {
+        try await partialRead(item, offset: offset, length: length, prepare: true)
+    }
+
+    private func partialRead(_ item: ImportItem, offset: Int, length: Int, prepare: Bool = false) async throws -> Data {
         let h = try handle(of: item)
         let params = try partialParams(h, offset: offset, length: length)
         guard !downloading else { throw ImportError.invalid("A photo transfer is already in progress.") }
-        try await prepareWifi()
-        try await objectInfoFirst(h)
-        let r = try await call(PTP.Op.getPartialObject, params, "GetPartialObject", timeout: transferTimeout)
+        if prepare { try await prepareWifi() }
+        try await objectInfoFirst(h, kind: item.kind)
+        let r = try await call(PTP.Op.getPartialObject, params, "GetPartialObject", timeout: transferTimeout, kind: item.kind)
         guard r.data.count <= length else { throw ImportError.invalid("The camera sent more photo data than requested.") }
         return r.data
     }
@@ -223,20 +267,30 @@ public actor PTPCardSource: PhotoSource {
         guard (512...8 * 1024 * 1024).contains(transferWindow) else {
             throw ImportError.invalid("The photo transfer window must be between 512 bytes and 8 MiB.")
         }
-        guard var total = item.size, total > 0 else { throw ImportError.invalid("\(item.name): the camera didn't say how big it is") }
+        let refreshSize = fastBrowse && item.size == nil
+        var expectedSize = item.size
+        guard (expectedSize ?? 0) > 0 || refreshSize else {
+            throw ImportError.invalid("\(item.name): the camera didn't say how big it is")
+        }
         try SourceDownload.requireUnused(destination)
         try await prepareWifi()
         // A reconnect can expose another card or reuse a handle. Never append a different object's bytes onto a
         // previous partial file or label them as the original photo. The metadata cache is cleared on reopening.
         if layout == .fujiWifi {
-            guard let current = try await describe(h), current.name == item.name,
-                  current.size == item.size,
+            guard let current = try await describe(h, kind: item.kind, requireObjectInfo: refreshSize), current.name == item.name,
+                  current.size == item.size || refreshSize,
                   current.captured == nil || item.captured == nil || current.captured == item.captured else {
                 throw ImportError.invalid("\(item.name) changed or is no longer on the camera. Refresh the photo list and try again.")
             }
+            expectedSize = current.size
         }
+        guard let expectedSize, expectedSize > 0 else {
+            throw ImportError.invalid("\(item.name): the camera didn't say how big it is")
+        }
+        var total = expectedSize
         let sizeUntrusted = described[h]?.mayHavePlaceholderSize == true
-        try await objectInfoFirst(h)
+        // A deferred size refresh already issued GetObjectInfo immediately before the data.
+        if !refreshSize { try await objectInfoFirst(h, kind: item.kind) }
         // A wrapper can hide SizeSelectableSource. Bind the accepted wire
         // representation here, independently of the importer's staging name.
         let mode = layout == .standard ? PhotoSize.original : appliedPhotoSize
@@ -250,7 +304,7 @@ public actor PTPCardSource: PhotoSource {
                 // A new card can reuse the entire metadata tuple, including an absent capture date.
                 let count = min(offset, 512)
                 let probe = try await call(PTP.Op.getPartialObject, try partialParams(h, offset: 0, length: count),
-                                           "GetPartialObject", timeout: transferTimeout)
+                                           "GetPartialObject", timeout: transferTimeout, kind: item.kind)
                 guard layout == .standard || appliedPhotoSize == mode else {
                     throw ImportError.invalid("Camera transfer mode changed during download.")
                 }
@@ -279,7 +333,7 @@ public actor PTPCardSource: PhotoSource {
                 // An error past the advertised size can be a lost session or a busy
                 // device. Only successfully returned data can establish EOF.
                 let r = try await call(PTP.Op.getPartialObject, try partialParams(h, offset: offset, length: ask),
-                                       "GetPartialObject", timeout: transferTimeout)
+                                       "GetPartialObject", timeout: transferTimeout, kind: item.kind)
                 guard layout == .standard || appliedPhotoSize == mode else {
                     throw ImportError.invalid("Camera transfer mode changed during download.")
                 }
@@ -319,8 +373,8 @@ public actor PTPCardSource: PhotoSource {
                 progress(offset, total)
             }
             try Task.checkCancellation()
-            if mode == .original && !sizeUntrusted, let expected = item.size, offset < expected {
-                throw ImportError.incomplete("\(item.name): the full-size photo was requested, but only \(offset) of \(expected) bytes arrived. Try again with image resizing turned off on the camera.")
+            if mode == .original && !sizeUntrusted, offset < expectedSize {
+                throw ImportError.incomplete("\(item.name): the full-size photo was requested, but only \(offset) of \(expectedSize) bytes arrived. Try again with image resizing turned off on the camera.")
             }
             try part.finish()
         } catch {
@@ -342,11 +396,16 @@ public actor PTPCardSource: PhotoSource {
 
     // MARK: Describing
 
-    private func describe(_ h: UInt32) async throws -> ImportItem? {
-        if let known = described[h] { return known.item }
+    private func describe(_ h: UInt32, browsing: Bool = false, kind: ImportFileKind? = nil,
+                          requireObjectInfo: Bool = false) async throws -> ImportItem? {
+        let deferred = fastBrowse && browsing && !realSizeApplied
+        if !requireObjectInfo, let known = described[h] {
+            previousDescriptionDenied = false
+            return known.item
+        }
         var item: ImportItem?
         var mayHavePlaceholderSize = false
-        if layout == .fujiWifi && objectPropsWork != false {
+        if layout == .fujiWifi && !requireObjectInfo && objectPropsWork != false {
             item = try await quickDescription(h)
             if item == nil {
                 if objectPropsWork == nil { log("object properties unanswered; using GetObjectInfo (slower) from now on") }
@@ -359,10 +418,24 @@ public actor PTPCardSource: PhotoSource {
             if layout == .fujiWifi && !realSizeWanted {
                 // Without D227 = 1 a Fuji body reports ~100 KB for every file (libfuji fujiptp.h:57-63).
                 realSizeWanted = true
-                try await prepareWifi()
+                if !deferred { try await prepareWifi() }
             }
             mayHavePlaceholderSize = layout == .fujiWifi && !realSizeApplied
-            let r = try await call(PTP.Op.getObjectInfo, [h], "GetObjectInfo", allowFailure: true)
+            let r = try await call(PTP.Op.getObjectInfo, [h], "GetObjectInfo", allowFailure: true, kind: kind)
+            // A single inaccessible object may be a RAF. Multiple consecutive denials on
+            // handles from the gallery can mean the body powered off without closing TCP.
+            var denied = layout == .fujiWifi && browsing && r.code == PTP.Response.accessDenied
+            if denied {
+                // ObjectSize can be unavailable even when ObjectFileName works. Check for
+                // a RAW-only restriction before treating consecutive denials as a lost link.
+                let name = try await call(PTP.Op.getObjectPropValue, [h, UInt32(FujiWifiProp.objectFileName)],
+                                          "ObjectFileName", allowFailure: true)
+                if name.isOK, ImportFileKind(filename: parsePTPString(name.data)) == .raw { denied = false }
+            }
+            if denied && previousDescriptionDenied {
+                throw ImportError.link("Repeated AccessDenied (0x200F) while listing camera handles.")
+            }
+            previousDescriptionDenied = denied
             // fuji-bridge: skip a dead handle (0x2009) and keep going; same for any other refusal of one object.
             guard r.isOK else {
                 if r.code != PTP.Response.invalidObjectHandle { log("GetObjectInfo refused for handle \(h) (\(PTP.Response.name(r.code))); skipping it") }
@@ -370,10 +443,13 @@ public actor PTPCardSource: PhotoSource {
             }
             guard let info = PTPObjectInfo(r.data, layout: layout) else { return nil }
             if info.isFolder { return nil }
-            item = ImportItem(id: "ptp:\(h)", name: info.filename, size: info.size > 0 ? info.size : nil,
+            item = ImportItem(id: "ptp:\(h)", name: info.filename, size: !deferred && info.size > 0 ? info.size : nil,
                               captured: info.captureDate.flatMap(CaptureTime.parsePTP))
         }
-        if let item { described[h] = (item, mayHavePlaceholderSize) }
+        if let item {
+            previousDescriptionDenied = false
+            described[h] = (item, mayHavePlaceholderSize)
+        }
         return item
     }
 
@@ -449,11 +525,21 @@ public actor PTPCardSource: PhotoSource {
         try await FujiWifiCommand.setProperty(transport, property: prop, data: PTPPack.u16(value), timeout: commandTimeout)
     }
 
-    private func call(_ op: UInt16, _ params: [UInt32], _ what: String, allowFailure: Bool = false, timeout: Duration? = nil) async throws -> PTPResult {
+    private func call(_ op: UInt16, _ params: [UInt32], _ what: String, allowFailure: Bool = false,
+                      timeout: Duration? = nil, kind: ImportFileKind? = nil) async throws -> PTPResult {
         try Task.checkCancellation()
-        let r: PTPResult
+        var r: PTPResult
         do {
             r = try await transport.transact(op, params: params, dataOut: nil, timeout: timeout ?? commandTimeout)
+            // Confirm the denial on the same idempotent read before escalating. Some cameras
+            // deliberately refuse RAF over Wi-Fi even on a healthy connection.
+            if layout == .fujiWifi, let kind, kind != .raw, r.code == PTP.Response.accessDenied {
+                try Task.checkCancellation()
+                r = try await transport.transact(op, params: params, dataOut: nil, timeout: timeout ?? commandTimeout)
+                if r.code == PTP.Response.accessDenied {
+                    throw ImportError.link("Repeated AccessDenied (0x200F) during \(what).")
+                }
+            }
         } catch let e as ImportError {
             throw e
         } catch let e as CameraError {
