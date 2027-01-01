@@ -1,5 +1,7 @@
 # X100VI settings file: the verified map
 
+For the X-E5 still-photo dial, see [FS1–FS3 on firmware 1.12](#x-e5-still-photo-dial-on-firmware-112). The X100VI offsets below apply only to the X100VI.
+
 Status: **hardware-verified on X100VI fw 1.31 (2026-12-03 / 2026-12-04).** Maps the Fujifilm settings backup file
 (`FUJIFILMX-BACKUP`, 70,524 bytes, [FUJIFILM-PROTOCOL.md](FUJIFILM-PROTOCOL.md) section 4). The initial candidate map
 was derived offline from one X100VI (fw 1.10 and 1.31) and the X-T5 map of the helios project (`CITED helios (MIT)`,
@@ -940,3 +942,49 @@ SEC, OFF), PERFORMANCE (BOOST, NORMAL, ECONOMY), EVF/LCD BOOST SETTING, AUTO POW
 NO., EDIT FILE NAME, SELECT FOLDER, COPYRIGHT INFO, GEOTAGGING. NETWORK/USB SETTING: Bluetooth/SMARTPHONE SETTING,
 AIRPLANE MODE, NETWORK SETTING, Frame.io Camera to Cloud, CONNECTION MODE, USB POWER SUPPLY/COMM SETTING, INFORMATION,
 RESET NETWORK/USB SETTING.
+
+## X-E5 still-photo dial on firmware 1.12
+
+**Experimental, offline only.** Opt in with `--experimental-xe5` in the CLI or
+`try XE5FilmDial(data, experimentalFirmware: "1.12")` in Swift.
+FS1, FS2 and FS3 are independent of C1–C7. Confirm **1.12** on the camera. The backup header
+records the file version (`0100`) and cannot confirm the camera firmware. Start with a fresh,
+unaltered backup from that camera. Keep the original for rollback. Both files contain private
+camera settings.
+
+Read all three positions, then put only the changes you want in `dial.json`. For example, this
+sets FS1 sharpness to −2 and FS3 grain strength to Strong, leaving the grain size alone.
+
+```json
+{"FS1":{"sharpness":-2},"FS3":{"grain_strength":"Strong"}}
+```
+
+```sh
+fuji settings-map before.dat --experimental-xe5 --firmware 1.12 --json
+fuji settings-patch before.dat --experimental-xe5 --firmware 1.12 --plan dial.json --out new.dat
+fuji settings-map new.dat --experimental-xe5 --firmware 1.12 --slot FS3 --json
+```
+
+The commands work offline. The patcher checks the changed bytes, reads back each requested
+value and saves a new private file. It refuses to overwrite an existing file. A plan that
+changes nothing produces no file.
+
+Use the keys from `settings-map`. Omit unknown values and inactive fields. This dial plan has
+its own format. The supported `film_sim` values are `Classic Chrome`, `Classic Neg`,
+`Nostalgic Neg` and `Acros`. Acros exposes the two tint axes and preserves the stored color.
+Film filter variants and movie settings stay untouched. Set `grain_size` only with grain active.
+White balance shifts apply to the selected mode (`Auto`, `Daylight` or `Kelvin`). Include
+`kelvin` when switching to Kelvin. Tone and dynamic range edits require `dr_priority` Off.
+
+**Evidence and limits.** [Issue #46](https://github.com/maam00/fujikit/issues/46) and the
+[owner's hardware report](https://github.com/zgrimz/fujifilm-ptp-reference/issues/2)
+describe one X-E5 using a separate Python editor. The
+[offset map](https://github.com/zgrimz/fujifilm-ptp-reference/blob/main/docs/12-settings-file.md)
+includes inferred steps from the custom banks. Our Swift tests use synthetic files. The
+X-E5 checksum at `0x120` is adjusted by the sum of the byte differences modulo 65,536. This
+cannot establish that the original file was intact.
+
+A separate whole-file restore replaces **every setting**. Its model check cannot establish
+that the backup came from the same physical camera. The dial editor adds no camera write
+permissions. Hardware verification still requires a restart, comparison with the dial menus
+and a fresh backup, and a check that C1–C7 match their original values.

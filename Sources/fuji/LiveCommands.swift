@@ -35,6 +35,12 @@ enum LiveCLI {
             OFFLINE. The same, from a whole-slot plan: per slot a look and/or "behaviour" fields (self_timer,
             image_quality, af_mode, auto_iso1_max …; docs/SETTINGS-FILE-MAP.md §5). A look value never seen on a real
             file needs --allow-inferred; a behaviour field that is still a hypothesis needs --allow-hypothesis.
+        fuji settings-patch <in.dat> --experimental-xe5 --firmware 1.12 --plan <dial.json> --out <new.dat>
+            EXPERIMENTAL, OFFLINE. X-E5 still-photo dial only. Confirm firmware 1.12 on the camera first.
+            Use a fresh backup from the same camera. Keep the original private for rollback.
+            Example dial.json (see docs/SETTINGS-FILE-MAP.md)
+            {"FS1":{"sharpness":-2},"FS3":{"grain_strength":"Strong"}}
+            The new file contains the camera's complete settings. This command never uploads it.
         --rehearse (props, look-live, look-restore): run against a built-in pretend X100VI that enforces the live
                    gates; nothing leaves this Mac. Each run starts from the same pretend live look.
         options: --verbose  --timeout <s>  --catalog <s>  --backups <dir>
@@ -86,6 +92,13 @@ enum LiveCLI {
     }
 
     static func run(_ argv: [String]) async throws {
+        let options = CLI.Options(argv)
+        if options.command == "settings-patch",
+           options.values["--firmware"] != nil || options.flags.contains("--experimental-xe5") {
+            if options.flags.contains("--help") || options.flags.contains("-h") { print(usage); return }
+            if let error = options.parseError { throw error }
+            return try patchFilmDial(options)
+        }
         let a = Args(argv)
         if a.flags.contains("--help") || a.flags.contains("-h") { print(usage); return }
         if a.command == "look-live" || a.command == "look-restore" {
@@ -214,6 +227,23 @@ enum LiveCLI {
     }
 
     // MARK: settings-patch (offline)
+
+    private static func patchFilmDial(_ o: CLI.Options) throws {
+        guard o.positional.count == 1, o.flags == ["--experimental-xe5"], o.values.count == 3,
+              let firmware = o.values["--firmware"], let plan = o.values["--plan"], let out = o.values["--out"] else {
+            throw CameraError.invalid("Use settings-patch <in.dat> --experimental-xe5 --firmware 1.12 --plan <dial.json> --out <new.dat>.")
+        }
+        let original = try Data(contentsOf: URL(fileURLWithPath: o.positional[0]))
+        let dial = try XE5FilmDial(original, experimentalFirmware: firmware)
+        let patched = try dial.patched(plan: Data(contentsOf: URL(fileURLWithPath: plan)))
+        guard patched != original else {
+            print("No film dial settings changed. No file created.")
+            return
+        }
+        // Exclusive creation, owner-only permissions and byte-for-byte readback.
+        try savePrivateDurable(patched, to: out)
+        print("Experimental X-E5 backup saved at \(out). Keep both files private and retain the original for rollback. No camera contacted.")
+    }
 
     static func settingsPatch(_ a: Args) throws {
         guard let input = a.positional.first, let out = a.values["--out"], !out.isEmpty else {

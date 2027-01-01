@@ -371,8 +371,9 @@ extension FujiSettingsFile {
         public var lengthConsistent: Bool
         /// The mapped layout it matches (`Layout.key`), or nil: not mapped yet.
         public var layout: String?
-        /// Low half of the u32 at 0x108, its high half, the 16-bit sum of the payload without that field, and
-        /// K = stored − sum (mod 2¹⁶). K is a per-body constant while the additive model holds: compare across files.
+        /// The observed checksum position. Older serialized probes may omit it.
+        public var checksumOffset: Int?
+        /// Only the X100VI hypothesis includes the high half, payload sum and K = stored − sum (mod 2¹⁶).
         public var checksumStored: Int?
         public var checksumHighHalf: Int?
         public var payloadSum16: Int?
@@ -395,12 +396,27 @@ extension FujiSettingsFile {
             return p
         }
         p.layout = layout(model: h.model, version: h.version, size: b.count, payloadStart: h.payloadStart)?.key
-        if p.layout == nil { p.notes.append("not mapped yet: no layout in FujiSettingsFile.layouts has this model, version, size and payload start") }
         if !h.lengthConsistent { p.notes.append("header payload length doesn't match the file size (truncated?)") }
+        // X-E5 and X100VI backups can have identical geometry but different checksum and name fields.
+        // No whole-payload constant was established on the X-E5. Never interpret 0x108 or the
+        // X100VI name bytes on this model, including on unsupported file revisions.
+        if h.model == "X-E5" {
+            guard XE5FilmDial.matches(h) else {
+                p.notes.append("Unknown X-E5 backup layout. Checksum and slot fields skipped.")
+                return p
+            }
+            p.checksumOffset = XE5FilmDial.checksumOffset
+            p.checksumStored = Int(LE.u16(b, XE5FilmDial.checksumOffset))
+            p.notes.append("X-E5 checksum position reported on firmware 1.12. Firmware and checksum validity cannot be inferred from the header.")
+            p.notes.append("C-bank decoding unavailable. If the camera runs 1.12, inspect FS1–FS3 with fuji settings-map <file.dat> --experimental-xe5 --firmware 1.12.")
+            return p
+        }
+        if p.layout == nil { p.notes.append("not mapped yet: no layout in FujiSettingsFile.layouts has this model, version, size and payload start") }
         if h.payloadStart >= 0xA8, h.payloadStart <= checksumOffset, checksumOffset + 4 <= b.count {
             var sum = 0
             for i in h.payloadStart..<b.count where !(checksumOffset..<checksumOffset + 4).contains(i) { sum += Int(b[i]) }
             let stored = Int(LE.u16(b, checksumOffset))
+            p.checksumOffset = checksumOffset
             p.checksumStored = stored
             p.checksumHighHalf = Int(LE.u16(b, checksumOffset + 2))
             p.payloadSum16 = sum & 0xFFFF

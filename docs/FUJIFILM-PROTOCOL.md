@@ -644,6 +644,9 @@ precede their slot's anchor (Kelvin at −`0x74`). Equal file length alone canno
 
 ## 4. The settings file (FUJIFILMX-BACKUP)
 
+The X-E5 on firmware 1.12 has a separate [still-photo dial map](SETTINGS-FILE-MAP.md#x-e5-still-photo-dial-on-firmware-112)
+and uses the checksum at `0x120`. The X100VI checksum and C-bank offsets below do not apply to that camera.
+
 Everything in this section describes the X100VI fw 1.10 file unless stated. The same file comes over USB (plain) and
 Bluetooth (zlib). Our decoder and patcher: `Sources/FujiKit/SettingsFile/` and `ble/fuji_ble/`
 (`CODE`); slot map: `ble/maps/x100vi-fw110.json`.

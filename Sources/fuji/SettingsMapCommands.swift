@@ -23,6 +23,9 @@ enum SettingsMapCLI {
             OFFLINE, read-only. Decodes C1…C7 of one file through the whole candidate map, shows the raw bytes at
             every candidate offset of the X-T5 fields whose position is not pinned yet, and counts how much of the
             non-zero file the map accounts for.
+        fuji settings-map <file.dat> --experimental-xe5 --firmware 1.12 [--slot FS1|FS2|FS3] [--json]
+            EXPERIMENTAL, OFFLINE. Read the X-E5 still-photo dial. Confirm the firmware on the camera first.
+            Omit --slot for all three positions. Unknown values stay unknown.
         fuji settings-check-photos <folder> --settings <file.dat> [--json]
             OFFLINE, read-only. Reads how each RAF and JPEG under <folder> was taken (the first bytes of each file;
             nothing is changed or written) and compares it with what the map decodes from the settings file. The film
@@ -48,8 +51,16 @@ enum SettingsMapCLI {
             print(usage)
             return 0
         }
-        let allowedValues: Set<String> = o.command == "settings-check-photos" ? ["--settings"] : o.command == "settings-session" ? ["--round"] : []
-        let unknown = o.flags.subtracting(["--json", "--include-slot-names"]).union(Set(o.values.keys).subtracting(allowedValues))
+        if let error = o.parseError { throw error }
+        let allowedValues: Set<String> = switch o.command {
+        case "settings-check-photos": ["--settings"]
+        case "settings-session": ["--round"]
+        case "settings-map": ["--firmware", "--slot"]
+        default: []
+        }
+        var allowedFlags: Set<String> = ["--json", "--include-slot-names"]
+        if o.command == "settings-map" { allowedFlags.insert("--experimental-xe5") }
+        let unknown = o.flags.subtracting(allowedFlags).union(Set(o.values.keys).subtracting(allowedValues))
         guard unknown.isEmpty else {
             throw CameraError.invalid("\(o.command): unknown option(s) \(unknown.sorted().joined(separator: ", "))")
         }
@@ -97,6 +108,25 @@ enum SettingsMapCLI {
         }
         if o.command == "settings-map" {
             guard o.positional.count == 1 else { throw CameraError.invalid("settings-map needs one settings .dat file (settings-map --help)") }
+            if !o.values.isEmpty || o.flags.contains("--experimental-xe5") {
+                guard o.flags.contains("--experimental-xe5"), let firmware = o.values["--firmware"], !names else {
+                    throw CameraError.invalid("X-E5 film dial inspection requires --experimental-xe5 --firmware 1.12 and has no slot names.")
+                }
+                var slots = XE5FilmDial.Slot.allCases
+                if let requested = o.values["--slot"] {
+                    guard let slot = XE5FilmDial.Slot(rawValue: requested.uppercased()) else {
+                        throw CameraError.invalid("Choose FS1, FS2 or FS3 for the X-E5 film dial.")
+                    }
+                    slots = [slot]
+                }
+                let dial = try XE5FilmDial(Data(contentsOf: URL(fileURLWithPath: o.positional[0])), experimentalFirmware: firmware)
+                let report = Dictionary(uniqueKeysWithValues: slots.map { ($0.rawValue, dial.settings(for: $0)) })
+                if !o.flags.contains("--json") {
+                    print("Experimental X-E5 still-photo dial · owner-specified firmware \(firmware) · offline, read-only")
+                }
+                print(String(decoding: try encoder.encode(report), as: UTF8.self))
+                return 0
+            }
             let report = SettingsMap.report(for: try load(o.positional[0]), includeNames: names)
             if o.flags.contains("--json") {
                 print(String(decoding: try encoder.encode(report), as: UTF8.self))

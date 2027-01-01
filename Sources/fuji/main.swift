@@ -272,14 +272,18 @@ enum CLI {
                                      OFFLINE: edit a settings backup, fix its checksum, check the round trip
           settings-patch <in.dat> --out <out.dat> --plan <slot-plan.json> [--allow-inferred] [--allow-hypothesis]
                                      OFFLINE: the same from a whole-slot plan (looks + behaviour fields)
+          settings-patch <in.dat> --experimental-xe5 --firmware 1.12 --plan <dial.json> --out <new.dat>
+                                     OFFLINE: edit still-photo FS1–FS3 in a separate X-E5 backup
           settings-probe <file.dat> [more.dat …] [--json] [--include-slot-names]
-                                     OFFLINE, read-only: size, header, payload, checksum K, and whether seven records
-                                     from the end have names at +0x1E5. For files FujiKit hasn't mapped; never patches
+                                     OFFLINE, read-only: header, payload and candidate checksum. X-E5 skips the
+                                     X100VI name and checksum-constant checks. Never patches.
           settings-diff <before.dat> <after.dat> [--json] [--include-slot-names]
                                      OFFLINE, read-only: every byte that differs between two settings files, by slot
                                      record or absolute offset, with the candidate label (settings-diff --help)
           settings-map <file.dat> [--json] [--include-slot-names]
                                      OFFLINE, read-only: C1-C7 decoded through the whole candidate map
+          settings-map <file.dat> --experimental-xe5 --firmware 1.12 [--slot FS1|FS2|FS3] [--json]
+                                     OFFLINE, read-only: X-E5 still-photo film dial positions
           settings-check-photos <folder> --settings <file.dat> [--json]
                                      OFFLINE, read-only: what the photos in a folder record against what the settings
                                      file says each slot holds (settings-check-photos --help)
@@ -996,9 +1000,17 @@ enum CLI {
         for (file, p) in zip(o.positional, probes) {
             print("\(file): \(p.size) bytes · " + (p.magicOK ? "FUJIFILMX-BACKUP v\(p.version) model \(p.model.isEmpty ? "?" : p.model)" : "no FUJIFILMX-BACKUP magic")
                 + " · payload 0x\(String(p.payloadStart, radix: 16, uppercase: true))+\(p.payloadLength) (\(p.lengthConsistent ? "consistent" : "INCONSISTENT"))")
-            print("  layout: \(p.layout ?? "not mapped yet")")
-            if let k = p.checksumConstant, let stored = p.checksumStored, let high = p.checksumHighHalf, let sum = p.payloadSum16 {
-                print(String(format: "  checksum @0x108: stored 0x%04X (high half 0x%04X), payload sum 0x%04X, K = 0x%04X", stored, high, sum, k))
+            if p.model == "X-E5" {
+                print("  C1–C7 layout unavailable")
+            } else {
+                print("  layout: \(p.layout ?? "not mapped yet")")
+            }
+            if let offset = p.checksumOffset, let stored = p.checksumStored {
+                var line = String(format: "  checksum @0x%X: stored 0x%04X", offset, stored)
+                if let k = p.checksumConstant, let high = p.checksumHighHalf, let sum = p.payloadSum16 {
+                    line += String(format: " (high half 0x%04X), payload sum 0x%04X, K = 0x%04X", high, sum, k)
+                }
+                print(line)
             }
             for r in p.records {
                 print(String(format: "  record %d @0x%X: name @0x%X ", r.slot, r.anchor, r.nameOffset)
