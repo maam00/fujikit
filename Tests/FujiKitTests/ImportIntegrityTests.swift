@@ -9,6 +9,43 @@ import Testing
 struct ImportIntegrityTests {
     private let day = "2026-10-09"
 
+    @Test func importThroughSearchOnlyAncestor() async throws {
+        let root = try TempDir.make("search-only")
+        let fm = FileManager.default
+        defer {
+            try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+            try? fm.removeItem(at: root)
+        }
+        let documents = root.appendingPathComponent("Documents", isDirectory: true)
+        try fm.createDirectory(at: documents, withIntermediateDirectories: false)
+        // Model an app container whose ancestors allow traversal but not listing.
+        try fm.setAttributes([.posixPermissions: 0o100], ofItemAtPath: root.path)
+
+        let library = ImportLibrary(root: documents.appendingPathComponent("Library", isDirectory: true))
+        let bytes = SyntheticJPEG.make(dateTimeOriginal: exifDate(day))
+        let item = ImportItem(id: "1", name: "A.JPG", size: bytes.count, captured: CaptureTime.parsePTP(ptpDate(day)))
+        let source = ScriptedSource(items: [item], bodies: ["1": bytes])
+        let first = try await PhotoImporter.importItems([item], from: source, into: library)
+        #expect(first.saved.map(\.file) == [item.name])
+        #expect(try Data(contentsOf: library.folder(for: day).appendingPathComponent(item.name)) == bytes)
+        let second = try await PhotoImporter.importItems([item], from: source, into: library)
+        #expect(second.plan.already == 1)
+    }
+
+    @Test func intermediateSymlinkCannotRedirectDirectoryCreation() throws {
+        let root = try TempDir.make("ancestor-link")
+        let fm = FileManager.default
+        defer { try? fm.removeItem(at: root) }
+        let target = root.appendingPathComponent("target")
+        try fm.createDirectory(at: target.appendingPathComponent("existing"), withIntermediateDirectories: true)
+        let link = root.appendingPathComponent("link")
+        try fm.createSymbolicLink(at: link, withDestinationURL: target)
+        let existing = link.appendingPathComponent("existing")
+        #expect(throws: ImportError.self) { try ImportDirectory.pin(existing) }
+        #expect(throws: ImportError.self) { try ImportDirectory.pin(existing.appendingPathComponent("new"), create: true) }
+        #expect(!fm.fileExists(atPath: target.appendingPathComponent("existing/new").path))
+    }
+
     @Test func dryRunDoesNotAdoptFilesOrRewriteManifests() async throws {
         let root = try TempDir.make("plan")
         defer { try? FileManager.default.removeItem(at: root) }

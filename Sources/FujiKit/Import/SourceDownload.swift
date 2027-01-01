@@ -1,8 +1,7 @@
 import Darwin
 import Foundation
 
-/// Open each directory exactly once on the way down. Never resolve a symlink
-/// supplied by a card, library or provider, including during directory creation.
+/// Pin a directory without following symlinks, including during directory creation.
 final class ImportDirectory: Sendable {
     let fd: Int32
     private init(fd: Int32) { self.fd = fd }
@@ -17,19 +16,29 @@ final class ImportDirectory: Sendable {
         var names = url.path.split(separator: "/").map(String.init)
         // Darwin's system aliases. Never resolve arbitrary paths with realpath.
         if names.first == "var" || names.first == "tmp" { names.insert("private", at: 0) }
-        var current = open("/", flags)
-        guard current >= 0 else { throw ImportError.invalid("Cannot open the filesystem root.") }
-        defer { if current >= 0 { close(current) } }
-        for name in names {
-            try checkName(name)
-            var next = openat(current, name, flags)
-            if next < 0, errno == ENOENT {
-                guard create else { return nil }
-                guard mkdirat(current, name, 0o700) == 0 || errno == EEXIST else {
-                    throw ImportError.invalid("Cannot create \(name).")
-                }
-                next = openat(current, name, flags)
+        for name in names { try checkName(name) }
+
+        // A sandbox may allow traversal through /private but deny opening it for reading.
+        // Pin the deepest existing directory and reject symlinks anywhere in its path.
+        var prefix = names[...]
+        var current: Int32
+        while true {
+            let path = "/" + prefix.joined(separator: "/")
+            current = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+            if current >= 0 { break }
+            let code = errno
+            guard code == ENOENT, !prefix.isEmpty else {
+                throw ImportError.invalid("Cannot safely open folder \(prefix.last ?? "/") (errno \(code)).")
             }
+            guard create else { return nil }
+            prefix = prefix.dropLast()
+        }
+        defer { if current >= 0 { close(current) } }
+        for name in names.dropFirst(prefix.count) {
+            guard mkdirat(current, name, 0o700) == 0 || errno == EEXIST else {
+                throw ImportError.invalid("Cannot create \(name).")
+            }
+            let next = openat(current, name, flags)
             guard next >= 0 else { throw ImportError.invalid("Cannot safely open folder \(name).") }
             close(current)
             current = next
