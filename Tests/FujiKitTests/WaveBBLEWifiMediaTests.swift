@@ -405,6 +405,28 @@ struct WaveBWifiTests {
         #expect(try await library.manifest(for: day).files.count == 1)
     }
 
+    @Test("A stale selection fails on its own and leaves the valid original in the import")
+    func staleSelectionDoesNotCancelBatch() async throws {
+        let root = try TempDir.make("stale-selected")
+        defer { try? FileManager.default.removeItem(at: root) }
+        var behavior = FakeFujiWifiCamera.Behavior()
+        behavior.answersObjectProps = false
+        let frames = FakeFujiWifiCamera.sampleCard(day: "2026-10-09", todayCount: 2, olderCount: 0)
+        let fake = FakeFujiWifiCamera(frames: frames, behavior: behavior)
+        let port = try await fake.start()
+        defer { fake.stop() }
+        var config = FujiWifiCamera.Config(transport: .init(host: "127.0.0.1", port: port))
+        config.fastBrowse = true
+        let camera = FujiWifiCamera(config: config)
+        var items = try await camera.list(hint: .init()).filter { $0.kind == .jpeg }
+        try #require(items.count == 2 && items.allSatisfy { $0.size == nil })
+        items[1].name = "STALE.JPG"
+        let result = try await PhotoImporter.importItems(items, from: camera, into: ImportLibrary(root: root))
+        await camera.close()
+        #expect(!result.interrupted && result.saved.map(\.file) == [items[0].name])
+        #expect(result.failures.map(\.name) == ["STALE.JPG"])
+    }
+
     @Test func deferredSizeChecksHandleIdentity() async throws {
         let wire = WaveBCard(descriptions: [1: info("1.JPG")])
         let card = PTPCardSource(transport: wire, layout: .fujiWifi, route: .wifi, handles: [1], fastBrowse: true)

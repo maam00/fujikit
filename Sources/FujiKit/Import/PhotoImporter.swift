@@ -140,6 +140,7 @@ public enum PhotoImporter {
         // only the downloaded bytes can disambiguate a missing size.
         let deferredSizes = (await camera?.fastBrowse ?? (route == .wifi)) && !options.thumbsOnly
         var todo: [(item: ImportItem, day: String, fileName: String)] = []
+        var selectionFailures: [(ImportItem, String)] = []
         var already = 0
         for var item in inRange {
             try ImportPath.check(item.name)
@@ -148,7 +149,17 @@ public enum PhotoImporter {
                 // A smaller Photos copy can have exactly the same name and timestamp.
                 // Resolve only selected files, never the rest of a fast gallery.
                 if let limit = options.limit, todo.count >= limit { continue }
-                item.size = try await camera.resolveDeferredSize(item, requireOriginal: options.requireOriginal)
+                do {
+                    item.size = try await camera.resolveDeferredSize(item, requireOriginal: options.requireOriginal)
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch let error as ImportError where error.isLinkFailure {
+                    throw error
+                } catch {
+                    try Task.checkCancellation()
+                    selectionFailures.append((item, "\(error)"))
+                    continue
+                }
                 try Task.checkCancellation()
             }
             if options.reimport || (deferredSizes && item.size == nil) {
@@ -170,6 +181,10 @@ public enum PhotoImporter {
                                      tooOld: tooOld, undated: undated, otherKinds: otherKinds)
         events(.planned(plan))
         var summary = ImportSummary(route: route, plan: plan)
+        for (item, reason) in selectionFailures {
+            summary.failures.append((item.name, reason))
+            events(.failed(item, reason))
+        }
         var folders = Set<URL>()
         if options.dryRun || todo.isEmpty {
             summary.seconds = seconds(since: started)
