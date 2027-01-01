@@ -16,36 +16,35 @@ extension DevelopBatch {
         var files: [String: Record] = [:]
     }
 
-    static func regularFile(_ url: URL) throws -> FileHandle {
-        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard fd >= 0 else { throw CameraError.invalid("Cannot open the RAF as a regular file.") }
-        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        var st = stat()
-        guard fstat(fd, &st) == 0, st.st_mode & S_IFMT == S_IFREG else {
-            throw CameraError.invalid("Expected a regular RAF file.")
-        }
-        return file
+    package static func regularFile(_ url: URL) throws -> FileHandle {
+        do { return try ImportDirectory.regularFile(at: url) }
+        catch { throw CameraError.invalid("Cannot open the RAF as a regular file.") }
     }
 
     // Keep a directory descriptor throughout the run. Pin every output operation to it,
     // reject symlinks, and serialize writers even when two CLI processes start together.
     package final class Output: Sendable {
-        let fd: Int32
+        private let directory: ImportDirectory
+        private let url: URL
+        private var fd: Int32 { directory.fd }
+
         package init?(_ url: URL, creating: Bool) throws {
-            if creating {
-                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
-                                                        attributes: [.posixPermissions: 0o700])
+            self.url = url
+            do {
+                guard let dir = try ImportDirectory.existing(url, create: creating) else { return nil }
+                directory = dir
+            } catch {
+                throw CameraError.invalid("Choose a regular output directory, without a symlink.")
             }
-            let dir = open(url.path, O_DIRECTORY | O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-            if dir < 0, !creating, errno == ENOENT { return nil }
-            guard dir >= 0 else { throw CameraError.invalid("Choose a regular output directory, without a symlink.") }
-            if creating, flock(dir, LOCK_EX | LOCK_NB) != 0 {
-                close(dir)
+            if creating, flock(fd, LOCK_EX | LOCK_NB) != 0 {
                 throw CameraError.invalid("Cannot lock the output folder. Another batch may be running.")
             }
-            fd = dir
         }
-        deinit { close(fd) }
+
+        func verify() throws {
+            do { try directory.verify(url) }
+            catch { throw CameraError.invalid("Output directory changed. Stopping before camera cleanup.") }
+        }
 
         package func requireUnused(_ name: String) throws {
             var info = stat()
@@ -62,19 +61,23 @@ extension DevelopBatch {
             guard try read(name, limit: data.count) == data else {
                 throw CameraError.invalid("Could not verify \(name) after saving.")
             }
+            try verify()
         }
 
         /// A timing repeat may omit a second copy only after verifying the original again.
         /// A changed or missing first output is never silently replaced.
         package func saveRender(_ bytes: Data, as name: String, reusing previous: String? = nil) throws -> String {
             if RenderedImageKind(sniffing: bytes) == .jpeg { try DevelopBatch.validateJPEG(bytes) }
-            if let previous, try read(previous, limit: Self.imageLimit) == bytes { return previous }
+            if let previous, try read(previous, limit: Self.imageLimit) == bytes {
+                try verify()
+                return previous
+            }
             try saveNew(bytes, as: name)
             return name
         }
 
         func read(_ name: String, limit: Int) throws -> Data? {
-            guard !name.contains("/") else { throw CameraError.invalid("Expected one file name.") }
+            try ImportDirectory.checkName(name)
             let handle = openat(fd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
             if handle < 0, errno == ENOENT { return nil }
             guard handle >= 0 else { throw CameraError.invalid("Cannot open \(name). Check for links or permissions.") }
@@ -104,7 +107,9 @@ extension DevelopBatch {
         }
 
         func publish(_ data: Data, as name: String, replacing previous: Manifest? = nil) throws {
-            guard !name.contains("/"), previous == nil || name == manifestName else {
+            try verify()
+            try ImportDirectory.checkName(name)
+            guard previous == nil || name == manifestName else {
                 throw CameraError.invalid("Unsafe output name.")
             }
             let partial = ".develop-\(UUID().uuidString).partial"
@@ -118,6 +123,7 @@ extension DevelopBatch {
             if let previous, try manifest() != previous {
                 throw CameraError.invalid("The ledger changed during publication.")
             }
+            try verify()
             guard renameatx_np(fd, partial, fd, name, previous != nil ? 0 : UInt32(RENAME_EXCL)) == 0,
                   fsync(fd) == 0 else {
                 throw CameraError.invalid("Cannot publish \(name). Check free space, permissions and existing files.")
@@ -143,6 +149,7 @@ extension DevelopBatch {
                 checked.insert(job.source.url)
             }
             try Self.validateJPEG(bytes)
+            try folder.verify()
             return .done
         } catch { return .conflict(Self.describe(error)) }
     }
@@ -187,6 +194,7 @@ extension DevelopBatch {
         guard try folder.read(job.file, limit: Output.imageLimit) == data, try folder.manifest() == next else {
             throw CameraError.invalid("Could not verify the saved JPEG and ledger. Stopping before cleanup.")
         }
+        try folder.verify()
         manifest = next
     }
 }

@@ -300,10 +300,10 @@ public enum CodeMap {
 
         // 1. Backups, before anything is written.
         let slotsBackup = try await cam.backup()
-        guard slotsBackup.hasCameraIdentity, let original = slotsBackup.slots.first(where: { $0.slot == slot }),
-              original.isComplete(for: model) else {
+        guard slotsBackup.hasCameraIdentity, let original = slotsBackup.slots.first(where: { $0.slot == slot }) else {
             throw CameraError.invalid("A restorable backup of C\(slot) is required. Nothing was written.")
         }
+        try original.requireLosslessRestore(for: model)
         let slotsPath = try save.slots(slotsBackup)
         say("backed up C1–C7 → \(slotsPath)")
         let b0Data = try await cam.getSettingsFile()

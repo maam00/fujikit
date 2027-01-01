@@ -5,14 +5,18 @@ import FujiKit
 private actor TetherProbeFixture: PTPTransport {
     let mode: PTPResult
     let missingInfo: Bool
+    let openError: CameraError?
     private(set) var operations: [UInt16] = []
     private(set) var parameters: [[UInt32]] = []
     private(set) var closed = false
-    init(mode: PTPResult, missingInfo: Bool = false) {
+    init(mode: PTPResult, missingInfo: Bool = false, openError: CameraError? = nil) {
         self.mode = mode
         self.missingInfo = missingInfo
+        self.openError = openError
     }
-    func open(timeout: Duration) async throws {}
+    func open(timeout: Duration) async throws {
+        if let openError { throw openError }
+    }
     func close() async { closed = true }
     func transact(_ operation: UInt16, params: [UInt32], dataOut: Data?, timeout: Duration?) async throws -> PTPResult {
         #expect(dataOut == nil)
@@ -33,6 +37,15 @@ private actor TetherProbeFixture: PTPTransport {
 
 @Suite("Read-only tether evidence")
 struct TetherProbeTests {
+    @Test("An open timeout still closes the dedicated USB session without sending a command")
+    func openTimeout() async throws {
+        let error = CameraError.timeout("opening USB")
+        let fixture = TetherProbeFixture(mode: PTPResult(code: 0x2001), openError: error)
+        await #expect(throws: error) { try await TetherProbe.inspect(transport: fixture) }
+        #expect(await fixture.operations.isEmpty)
+        #expect(await fixture.closed)
+    }
+
     @Test("Inspect uses only DeviceInfo and USB mode, never a shutter or slot command")
     func restrictCalls() async throws {
         let fixture = TetherProbeFixture(mode: PTPResult(code: 0x2001, data: Data([5, 0])))

@@ -342,7 +342,7 @@ public struct RawProp: Equatable, Hashable, Sendable {
         if b.count >= 3 {
             let n = Int(b[0])
             let expected = 1 + n * 2
-            if n >= 2 && (expected == b.count || expected == b.count + 1) { return .string(parsePTPString(bytes)) }
+            if n >= 2 && expected == b.count { return .string(parsePTPString(bytes)) }
         }
         switch b.count {
         case 2: return .int(Int(Int16(bitPattern: LE.u16(b, 0))))

@@ -94,6 +94,8 @@ public enum USBQualification {
         public var backupSHA256: String
         public var target = "C\(USBQualification.slot)"
         public var testLook: String
+        // Older records only identify the test look by its (possibly truncated) name.
+        var testLookSHA256: String?
         /// The firmware already had verified writes (a re-check), or not (a qualification).
         public var verifiedBeforeRun: Bool
         public var result: Result
@@ -109,7 +111,7 @@ public enum USBQualification {
         enum CodingKeys: String, CodingKey {
             case schemaVersion = "schema_version", profile, model, firmware, transport, tool, toolVersion = "tool_version", host, date, supervised
             case operatorNote = "operator", backupBeforeWrite = "backup_before_write", backupSHA256 = "backup_sha256", target
-            case testLook = "test_look", verifiedBeforeRun = "verified_before_run", result, checks
+            case testLook = "test_look", testLookSHA256 = "test_look_sha256", verifiedBeforeRun = "verified_before_run", result, checks
             case restartProbeSHA256 = "restart_probe_sha256", coverage, notCovered = "not_covered", privateMaterial = "private_material", next
         }
 
@@ -239,6 +241,25 @@ public enum USBQualification {
         }
     }
 
+    // A backup can be complete for the saved look but omit a hidden property
+    // the test would overwrite, such as Kelvin or color under a monochrome sim.
+    private static func checkedLookHash(_ look: Recipe, target: SlotSnapshot, model: String, full: Bool) throws -> String {
+        try look.validate(for: model)
+        let base = target.rawProps
+        let saved = Set(base.map(\.id))
+        let variants = full ? coverageLooks(look, kelvin: saved.contains(FujiProp.colorTemperature), model: model).map(\.look) : []
+        let writes = SlotEncoder.writes(for: look, base: base, model: model)
+        var required = Set(writes.map(\.propID))
+        for variant in variants {
+            required.formUnion(SlotEncoder.writes(for: variant, base: base, model: model).map(\.propID))
+        }
+        if let missing = required.subtracting(saved).min() {
+            throw CameraError.invalid("C\(target.slot) lacks a backup of \(FujiProp.label(missing)) (\(hex16(missing))). Nothing was written.")
+        }
+        // Bind the restart to the effective writes, ignoring non-camera metadata.
+        return sha256(Data(([look.slotName] + writes.map(\.description)).joined(separator: "\n").utf8))
+    }
+
     // MARK: The bar
 
     /// Steps 1–5. Throws only before anything is written; once the write has begun, every failure is in the record.
@@ -276,12 +297,13 @@ public enum USBQualification {
         let slot = before.count
         let backup = SlotBackup(model: id.info.model, serial: id.info.serialNumber, firmware: id.info.deviceVersion, slots: before)
         try requireRestorableBank(backup, target: slot)
+        let lookHash = try checkedLookHash(look, target: before[slot - 1], model: id.model, full: full)
         let data = try backup.jsonData()
         let path = try keepBackup(backup, data) // Durable barrier: no name or value is written before this returns.
         log("backed up C1–C\(slot) (private file, sha256 \(sha256(data).prefix(12))…); the test uses C\(slot)")
         var record = Record(profile: "\(id.model.filter { !$0.isWhitespace })-\(id.firmware)", model: id.model, firmware: id.firmware,
                             host: host, date: date, backupSHA256: sha256(data), target: "C\(slot)", testLook: look.slotName,
-                            verifiedBeforeRun: id.verified, result: .notQualified,
+                            testLookSHA256: lookHash, verifiedBeforeRun: id.verified, result: .notQualified,
                             checks: Checks(write: Check(.notRun, "not reached"), readback: Check(.notRun, "not reached"),
                                            exactRestore: Check(.notRun, "not reached"), restartPersistence: Check(.notRun, restartNotRun(slot))),
                             next: "")
@@ -377,6 +399,12 @@ public enum USBQualification {
         }
         try requireRestorableBank(backup, target: slot)
         let look = adapted(look, model: id.model)
+        if input.result == .passedCurrentSession {
+            let hash = try checkedLookHash(look, target: backup.slots[slot - 1], model: id.model, full: false)
+            guard input.testLook == look.slotName, input.testLookSHA256 == nil || input.testLookSHA256 == hash else {
+                throw CameraError.invalid("Use the same test look as the original qualification. Nothing was written.")
+            }
+        }
         var record = input
         let now = try await cam.readExistingSlots(owner: owner)
         guard now.count == backup.slots.count else {
@@ -488,13 +516,17 @@ public enum USBQualification {
         let reports = try await cam.restoreQualification(backup.slots[slot - 1], checking: expected, owner: owner)
         let after = try await cam.readExistingSlots(owner: owner)
         let diffs = differences(backup.slots, after)
-        let notes = reports.flatMap { $0.rejected + $0.mismatched }
+        let issues = reports.reduce(0) { $0 + $1.rejected.count + $1.mismatched.count }
+        let missing = reports.flatMap(\.missingResponses).count
+        var notes: [String] = []
+        if issues > 0 { notes.append("restore issues: \(issues)") }
+        if missing > 0 { notes.append("\(missing) missing PTP response(s) during restore") }
         log("C\(slot) restore: \(notes.isEmpty ? "clean" : notes.joined(separator: "; ")) · final comparison: \(diffs.isEmpty ? "identical" : diffs.joined(separator: ", "))")
         if notes.isEmpty && diffs.isEmpty {
             return Check(.passed, "C\(slot) was put back from the session's backup; a final read of \(allSlots(slot)) matched that backup (names and every property, allowing equivalent Grain Off codes).")
         }
-        return Check(.failed, "C\(slot) was not put back exactly: " + (notes.isEmpty ? "" : "restore issues: \(notes.count); ")
-            + (diffs.isEmpty ? "the final comparison matched." : "the final comparison differs at \(diffs.prefix(10).joined(separator: ", ")).") + " Keep the backup.")
+        notes.append(diffs.isEmpty ? "the final comparison matched" : "the final comparison differs at \(diffs.prefix(10).joined(separator: ", "))")
+        return Check(.failed, "Could not confirm exact restore of C\(slot): \(notes.joined(separator: "; ")). Keep the backup.")
     }
 
     /// Slot-by-slot differences: names and every property's presence and bytes. Labels only, never values.

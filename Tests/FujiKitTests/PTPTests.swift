@@ -98,6 +98,8 @@ struct PTPTests {
         #expect(RawProp(id: 0xD19B, bytes: Data([0xFB, 0xFF])).value == .int(-5))
         #expect(RawProp(id: 0xD199, bytes: Data([0x07, 0x80])).intValue == -32761) // WB is masked & 0xFFFF later
         #expect(RawProp(id: 1, bytes: Data([0x10, 0, 0, 0])).value == .int(16))
+        #expect(RawProp(id: 1, bytes: PTPPack.u32(2)).value == .int(2))
+        #expect(RawProp(id: 1, bytes: PTPPack.u32(0x0102)).value == .int(0x0102))
         #expect(RawProp(id: 1, bytes: Data([3])).value == .int(3))
         #expect(RawProp(id: FujiProp.name, bytes: PTPPack.string("Moody B&W")).value == .string("Moody B&W"))
         #expect(RawProp(id: 1, bytes: Data([1, 2, 3])).value == .hex("010203"))

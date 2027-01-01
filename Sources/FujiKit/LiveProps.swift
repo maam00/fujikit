@@ -817,7 +817,7 @@ public enum LiveISO: Sendable, Hashable {
         }
     }
 
-    public var bytes: Data? { wire.map { PTPPack.u32(UInt32(bitPattern: Int32($0))) } }
+    public var bytes: Data? { wire.flatMap(Int32.init(exactly:)).map { PTPPack.u32(UInt32(bitPattern: $0)) } }
 
     public var label: String {
         switch self {

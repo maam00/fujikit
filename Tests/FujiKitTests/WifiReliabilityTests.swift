@@ -160,6 +160,37 @@ struct WifiReliabilityTests {
         await cam.close()
     }
 
+    @Test("Closing during reconnect backoff cannot reopen the gallery")
+    func closeDuringBackoff() async throws {
+        var behavior = FakeFujiWifiCamera.Behavior()
+        behavior.dropAfterPartialBytes = 0
+        let frames = FakeFujiWifiCamera.sampleCard(day: "2026-10-09", todayCount: 1, olderCount: 0)
+        let fake = FakeFujiWifiCamera(frames: frames, behavior: behavior)
+        var cfg = WifiRun.config
+        cfg.transport.port = try await fake.start()
+        defer { fake.stop() }
+        cfg.reconnectPauses = [.milliseconds(500)]
+        let rejoined = Mutex(false)
+        let cam = FujiWifiCamera(config: cfg, log: { message in
+            // The next suspension on the camera actor is the reconnect delay.
+            if message == "on the camera's network" { rejoined.withLock { $0 = true } }
+        }, rejoin: { true })
+        let items = try await cam.list(hint: ListHint())
+        let item = try #require(items.first)
+        let reading = Task { try await cam.read(item, offset: 0, length: 512) }
+        defer { reading.cancel() }
+        for _ in 0..<300 {
+            if rejoined.withLock({ $0 }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let reachedBackoff = rejoined.withLock { $0 }
+        try #require(reachedBackoff)
+        await cam.close()
+        await #expect(throws: CancellationError.self) { _ = try await reading.value }
+        #expect(fake.record.connections == 1)
+        #expect(await cam.gallery == nil)
+    }
+
     @Test("Address waits exit on task cancellation instead of spinning until the DHCP timeout")
     func cancelAddressWait() async throws {
         let waiting = Task { await CameraNetwork.waitForAddress(near: "203.0.113.1", interface: "dialin-test-no-interface", timeout: .seconds(20)) }

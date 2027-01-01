@@ -116,6 +116,8 @@ struct ImportWifiTests {
         ack.replaceSubrange(12..<28, with: FujiPTPIP.cameraGUID)
         for (i, u) in "X100VI".utf16.enumerated() { ack[28 + i * 2] = UInt8(u) }
         #expect(FujiPTPIP.parseInitReply(ack) == .ack(cameraName: "X100VI"))
+        let packet = (Data(count: 32) + ack).dropFirst(32)
+        #expect(FujiPTPIP.parseInitReply(packet) == .ack(cameraName: "X100VI"))
         var fail = Data()
         fail.appendLE32(12); fail.appendLE32(5); fail.appendLE32(0x2019)
         #expect(FujiPTPIP.parseInitReply(fail) == .fail(reason: 0x2019))
@@ -164,6 +166,26 @@ struct ImportWifiTests {
     }
 
     // MARK: Whole import over TCP
+
+    @Test("An undated file breaks a run of older dates when listing newest first")
+    func interruptedOlderRun() async throws {
+        let frames = (1...10).map { i in
+            let date = i == 1 ? "20261009T123456" : i == 6 ? "" : "20261008T123456"
+            return FakeFujiWifiCamera.Frame(handle: UInt32(i), name: "DSCF\(i).JPG", data: Data(count: 512), date: date)
+        }
+        var behavior = FakeFujiWifiCamera.Behavior()
+        behavior.answersObjectProps = false
+        let fake = FakeFujiWifiCamera(frames: frames, behavior: behavior)
+        let port = try await fake.start()
+        defer { fake.stop() }
+        var config = WifiRun.config
+        config.transport.port = port
+        let camera = FujiWifiCamera(config: config)
+        let items = try await camera.list(hint: ListHint(since: day))
+        await camera.close()
+        #expect(items.count == frames.count)
+        #expect(items.last?.dayKey == day)
+    }
 
     @Test("Import over TCP: Init Fail retried, OK wait, DF01 = 20, fast path, D226 2 → 0, files byte-identical, CloseSession + goodbye")
     func fullImport() async throws {

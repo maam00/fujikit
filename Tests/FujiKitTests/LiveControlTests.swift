@@ -226,6 +226,29 @@ struct LiveLinkTests {
         #expect(rr.write.refused == [0xD032: PTP.Response.invalidDevicePropValue] && !rr.isClean)
     }
 
+    @Test("LiveLookReport.isClean fails if a later write resets an earlier property, and duplicate refusals don't trap")
+    func liveReportAndISOBoundarySafety() {
+        let entry1 = LiveWriteEntry(code: 0xD001, sent: PTPPack.u16(11), landed: nil, response: 0x201C, readBack: nil)
+        let entry2 = LiveWriteEntry(code: 0xD001, sent: PTPPack.u16(2), landed: nil, response: 0x2019, readBack: nil)
+        let dupWrite = LiveWriteReport(entries: [entry1, entry2])
+        #expect(dupWrite.refused == [0xD001: 0x2019])
+
+        let okWrite = LiveWriteReport(entries: [
+            LiveWriteEntry(code: 0xD001, sent: PTPPack.u16(11), landed: PTPPack.u16(11), response: PTP.Response.ok, readBack: PTPPack.u16(11)),
+            LiveWriteEntry(code: 0xD017, sent: PTPPack.u16(5200), landed: PTPPack.u16(5200), response: PTP.Response.ok, readBack: PTPPack.u16(5200)),
+        ])
+        let snap = LiveSnapshot(model: "X100VI", firmware: "1.31", values: [:])
+        let drifted = LiveLookReport(
+            before: snap,
+            planned: [PropWrite(propID: 0xD001, bytes: PTPPack.u16(11)), PropWrite(propID: 0xD017, bytes: PTPPack.u16(5200))],
+            skipped: [],
+            write: okWrite,
+            after: [0xD001: PTPPack.u16(11), 0xD017: PTPPack.u16(4800)]
+        )
+        #expect(!drifted.isClean)
+        #expect(LiveISO.iso(Int.max).bytes == nil)
+    }
+
     @Test("A conformer that predates live looks throws instead of pretending")
     func legacyConformer() async {
         await #expect(throws: CameraError.self) { try await PreLiveLink().applyLookLive(.testLook()) }

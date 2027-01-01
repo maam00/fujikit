@@ -92,7 +92,7 @@ public struct LiveWriteReport: Sendable, Equatable {
     public var attempted: Int { entries.count }
     public var written: [PropWrite] { entries.compactMap { e in e.landed.map { PropWrite(propID: e.code, bytes: $0) } } }
     public var refused: [UInt16: UInt16] {
-        Dictionary(uniqueKeysWithValues: entries.filter { !$0.accepted }.map { ($0.code, $0.response) })
+        Dictionary(entries.filter { !$0.accepted }.map { ($0.code, $0.response) }, uniquingKeysWith: { _, last in last })
     }
     /// Accepted but read back different ("didn't stick").
     public var mismatched: [String] {
@@ -242,7 +242,15 @@ public struct LiveLookReport: Sendable, Equatable {
         self.autoUpdate = autoUpdate
     }
 
-    public var isClean: Bool { write.isClean && skipped.isEmpty }
+    public var isClean: Bool {
+        guard write.isClean, skipped.isEmpty else { return false }
+        // A later write can reset a property that already passed its immediate readback.
+        let expected = Dictionary(planned.map { ($0.propID, $0.bytes) }, uniquingKeysWith: { _, last in last })
+        return expected.allSatisfy { code, bytes in
+            guard let actual = after[code] else { return false }
+            return LiveLook.sameValue(code, actual, bytes)
+        }
+    }
 
     /// "D001 film simulation: Classic Chrome (11) → Velvia (2)" for each planned code, plus notes.
     public var lines: [String] {
@@ -549,6 +557,13 @@ extension FujiCamera {
         if properties.contains(autoCode) { autoUpdate = try await readLive([autoCode]).values[autoCode] }
         let snapshot = LiveSnapshot(model: model, firmware: firmware, read: before, touched: toWrite.map(\.propID),
                                     redactingSerial: deviceInfo.serialNumber)
+        let saved = snapshot.rawValues
+        for w in toWrite {
+            guard let size = LiveProps.prop(w.propID)?.type.byteCount,
+                  saved[w.propID]?.count == size, w.bytes.count == size else {
+                throw CameraError.invalid("Missing or invalid live value for \(LiveHex.code(w.propID)). Nothing was written.")
+            }
+        }
         try onSnapshot(snapshot)
         if !skipped.isEmpty { log("not advertised in this mode, skipped: " + skipped.map(LiveHex.code).joined(separator: " ")) }
 

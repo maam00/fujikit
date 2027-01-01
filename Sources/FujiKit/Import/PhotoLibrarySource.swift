@@ -1,8 +1,8 @@
 // The "FUJIFILM's phone app already auto-transferred them" route: find today's X100VI photos in the Photos library (iPhone, or a Mac
 // with iCloud Photos) and copy the original resource out with its EXIF intact. iOS + macOS, PhotoKit.
 //
-// How a photo is recognised: EXIF Make contains FUJIFILM and Model is X100VI, read from the first chunk of the asset's
-// own file (PHAssetResourceManager streams it; we stop after 64 KB). Cheap prefilter first: the resource's original
+// An explicit camera filter requires matching Fujifilm EXIF, even for RAF files. Without a filter, a RAF file
+// can be identified by extension if its preview is beyond the first 64 KB. Cheap prefilter first: the resource's original
 // file name looks like a Fujifilm one (DSCF/_DSF + digits, or .RAF). `deepScan` checks every image of the day instead.
 //
 // Notes for the app:
@@ -49,6 +49,14 @@ public final class PhotoLibrarySource: PhotoSource, @unchecked Sendable {
         return false
     }
 
+    static func matches(_ filename: String, exif: ExifInfo?, model: String?) -> Bool {
+        guard let model, !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return exif?.isFujifilm == true || filename.uppercased().hasSuffix(".RAF")
+        }
+        let wanted = CameraCompatibility.modelKey(model)
+        return !wanted.isEmpty && exif?.isFujifilm == true && CameraCompatibility.modelKey(exif?.model) == wanted
+    }
+
     public func list(hint: ListHint) async throws -> [ImportItem] {
         guard await Self.authorize() else {
             throw ImportError.notAuthorized("No access to the Photos library. Allow it in System Settings / Settings › Privacy › Photos.")
@@ -71,19 +79,11 @@ public final class PhotoLibrarySource: PhotoSource, @unchecked Sendable {
             guard deepScan || Self.looksFujifilm(r.originalFilename) else { continue }
             let head = await Self.head(of: r, bytes: 65_536)
             let exif = head.flatMap(ExifReader.read)
-            let isRAF = r.originalFilename.uppercased().hasSuffix(".RAF")
-            let matchesModel: Bool
-            if let filter = model, !filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                let want = CameraCompatibility.modelKey(filter)
-                matchesModel = exif.map { $0.isFujifilm && CameraCompatibility.modelKey($0.model) == want } == true
-            } else {
-                matchesModel = exif?.isFujifilm == true
-            }
-            guard isRAF || matchesModel else { continue }
+            guard Self.matches(r.originalFilename, exif: exif, model: model) else { continue }
             let id = "photos:\(asset.localIdentifier):\(r.type.rawValue)"
             lock.withLock { resources[id] = r }
             let captured = exif?.captured ?? asset.creationDate.map { CaptureTime(date: $0) }
-            out.append(ImportItem(id: id, name: r.originalFilename, size: nil, captured: captured, camera: exif?.model ?? model))
+            out.append(ImportItem(id: id, name: r.originalFilename, size: nil, captured: captured, camera: exif?.model))
         }
         log("Photos: \(out.count) \(model ?? "Fujifilm") files")
         return out

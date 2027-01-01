@@ -14,7 +14,7 @@ import Foundation
 // Keep user-selected roots (including mounted libraries) separate from these names.
 enum ImportPath {
     static func check(_ name: String) throws {
-        guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/"), !name.contains("\\"),
+        guard !name.isEmpty, !name.hasPrefix("."), !name.utf8.contains(0x2f), !name.utf8.contains(0x5c),
               !name.utf8.contains(0), name.lowercased() != "manifest.json" else {
             throw ImportError.invalid("Expected a single photo name or day folder.")
         }

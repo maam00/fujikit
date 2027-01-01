@@ -1,65 +1,87 @@
 import Darwin
 import Foundation
 
-/// Pin a directory without following symlinks, including during directory creation.
-final class ImportDirectory: Sendable {
-    let fd: Int32
+/// Pin a local directory without following links, including during creation.
+package final class ImportDirectory: Sendable {
+    package let fd: Int32
     private init(fd: Int32) { self.fd = fd }
     deinit { close(fd) }
 
     private static let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
 
-    static func existing(_ url: URL, create: Bool = false) throws -> ImportDirectory? {
-        guard url.isFileURL, url.path.hasPrefix("/"), !url.path.utf8.contains(0) else {
-            throw ImportError.invalid("Expected a local folder.")
+    // URL.path leaves encoded NULs and slashes escaped. Decode one component at
+    // a time so neither can change what the kernel sees. Do not standardize "..".
+    static func components(_ url: URL) throws -> [String] {
+        let absolute = url.absoluteURL
+        let path = absolute.path(percentEncoded: true)
+        guard absolute.isFileURL, path.hasPrefix("/"),
+              (absolute.host ?? "").isEmpty || absolute.host?.lowercased() == "localhost" else {
+            throw ImportError.invalid("Expected a local file URL.")
         }
-        var names = url.path.split(separator: "/").map(String.init)
-        // Darwin's system aliases. Never resolve arbitrary paths with realpath.
-        if names.first == "var" || names.first == "tmp" { names.insert("private", at: 0) }
-        for name in names { try checkName(name) }
+        var names = try path.split(separator: "/").map { part in
+            guard let name = part.removingPercentEncoding else {
+                throw ImportError.invalid("Invalid file path.")
+            }
+            try checkName(name)
+            return name
+        }
+        // Only the three fixed Darwin aliases, never realpath on an arbitrary path.
+        if let first = names.first, ["var", "tmp", "etc"].contains(first) { names.insert("private", at: 0) }
+        return names
+    }
 
-        // A sandbox may allow traversal through /private but deny opening it for reading.
-        // Pin the deepest existing directory and reject symlinks anywhere in its path.
+    static func existing(_ url: URL, create: Bool = false, durable: Bool = false) throws -> ImportDirectory? {
+        let names = try components(url)
+        // A sandbox can grant traversal through /private without granting a
+        // read-open of /private. Only back up on ENOENT, and only for creation.
         var prefix = names[...]
-        var current: Int32
         while true {
             let path = "/" + prefix.joined(separator: "/")
-            current = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
-            if current >= 0 { break }
+            let handle = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+            if handle >= 0 {
+                var directory = ImportDirectory(fd: handle)
+                for name in names.dropFirst(prefix.count) {
+                    directory = try directory.createChild(name, durable: durable)
+                }
+                return directory
+            }
             let code = errno
             guard code == ENOENT, !prefix.isEmpty else {
-                throw ImportError.invalid("Cannot safely open folder \(prefix.last ?? "/") (errno \(code)).")
+                throw ImportError.invalid("Cannot safely open the folder. \(String(cString: strerror(code))).")
             }
             guard create else { return nil }
             prefix = prefix.dropLast()
         }
-        defer { if current >= 0 { close(current) } }
-        for name in names.dropFirst(prefix.count) {
-            guard mkdirat(current, name, 0o700) == 0 || errno == EEXIST else {
-                throw ImportError.invalid("Cannot create \(name).")
-            }
-            let next = openat(current, name, flags)
-            guard next >= 0 else { throw ImportError.invalid("Cannot safely open folder \(name).") }
-            close(current)
-            current = next
-        }
-        let result = ImportDirectory(fd: current)
-        current = -1
-        return result
     }
 
-    static func pin(_ url: URL, create: Bool = false) throws -> ImportDirectory {
-        guard let directory = try existing(url, create: create) else { throw ImportError.invalid("Missing import folder.") }
+    // Another creator may win after lookup. Open even an EEXIST winner
+    // relative to the pinned parent and never follow a substituted link.
+    func createChild(_ name: String, exclusive: Bool = false, durable: Bool = false) throws -> ImportDirectory {
+        try Self.checkName(name)
+        let created = mkdirat(fd, name, 0o700) == 0
+        guard created || (!exclusive && errno == EEXIST) else {
+            throw ImportError.invalid("Cannot create the folder.")
+        }
+        let child = openat(fd, name, Self.flags)
+        guard child >= 0 else { throw ImportError.invalid("Cannot safely open the new folder.") }
+        if created && durable { _ = fsync(fd) }
+        return ImportDirectory(fd: child)
+    }
+
+    package static func pin(_ url: URL, create: Bool = false, durable: Bool = false) throws -> ImportDirectory {
+        guard let directory = try existing(url, create: create, durable: durable) else {
+            throw ImportError.invalid("Missing import folder.")
+        }
         return directory
     }
 
-    static func checkName(_ name: String) throws {
-        guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.utf8.contains(0) else {
+    package static func checkName(_ name: String) throws {
+        guard !name.isEmpty, name != ".", name != "..", !name.utf8.contains(0x2f), !name.utf8.contains(0) else {
             throw ImportError.invalid("Invalid import path component.")
         }
     }
 
-    func verify(_ url: URL) throws {
+    package func verify(_ url: URL) throws {
         let current = try Self.pin(url)
         var a = stat(), b = stat()
         guard fstat(fd, &a) == 0, fstat(current.fd, &b) == 0,
@@ -99,7 +121,16 @@ final class ImportDirectory: Sendable {
     func readFile(_ name: String) throws -> FileHandle {
         try Self.checkName(name)
         let input = openat(fd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard input >= 0 else { throw ImportError.invalid("Cannot open \(name).") }
+        return try Self.checkedFile(input)
+    }
+
+    static func regularFile(at url: URL) throws -> FileHandle {
+        let path = "/" + (try components(url)).joined(separator: "/")
+        return try checkedFile(open(path, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC))
+    }
+
+    private static func checkedFile(_ input: Int32) throws -> FileHandle {
+        guard input >= 0 else { throw ImportError.invalid("Cannot open the file.") }
         var value = stat()
         guard fstat(input, &value) == 0, value.st_mode & S_IFMT == S_IFREG else {
             close(input)
@@ -109,7 +140,7 @@ final class ImportDirectory: Sendable {
     }
 
     static func readFile(at url: URL) throws -> FileHandle {
-        try pin(url.deletingLastPathComponent()).readFile(url.lastPathComponent)
+        try regularFile(at: url)
     }
 
     func replace(_ name: String, with data: Data) throws {
@@ -145,8 +176,8 @@ final class SourceDownload: Sendable {
 
     static func requireUnused(_ destination: URL) throws {
         let name = destination.lastPathComponent
-        guard destination.isFileURL, !destination.hasDirectoryPath, !destination.path.utf8.contains(0),
-              !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\\"),
+        guard destination.isFileURL, !destination.hasDirectoryPath, try ImportDirectory.components(destination).last == name,
+              !name.isEmpty, name != ".", name != "..", !name.utf8.contains(0x2f), !name.utf8.contains(0x5c),
               try ImportDirectory.existing(destination.deletingLastPathComponent())?.info(name) == nil else {
             throw ImportError.invalid("Choose a new file for the download.")
         }
@@ -190,8 +221,8 @@ final class SourceDownload: Sendable {
         let target = file.lastPathComponent
         let saved = name ?? target
         var info = stat()
-        guard !saved.isEmpty, saved != ".", saved != "..", !saved.contains("/"),
-              !saved.contains("\\"), !saved.utf8.contains(0),
+        guard !saved.isEmpty, saved != ".", saved != "..", !saved.utf8.contains(0x2f),
+              !saved.utf8.contains(0x5c), !saved.utf8.contains(0),
               fstatat(directoryFD, saved, &info, AT_SYMLINK_NOFOLLOW) == 0,
               info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1, info.st_size > 0 else {
             throw ImportError.incomplete("The provider did not return a regular photo file.")

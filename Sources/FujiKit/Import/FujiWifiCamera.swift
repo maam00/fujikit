@@ -93,10 +93,15 @@ public actor FujiWifiCamera: PhotoSource {
     @discardableResult
     public func connect() async throws -> Gallery {
         try Task.checkCancellation()
-        if let gallery, await transport.isOpen { return gallery }
         let expected = generation
+        if let gallery {
+            let open = await transport.isOpen
+            try checkCurrent(expected)
+            if open { return gallery }
+        }
         do {
             try await transport.open(timeout: config.transport.connectTimeout)
+            try checkCurrent(expected)
             let g = try await FujiWifiHandshake.run(guarded, config: config, cameraName: await transport.cameraName, full: true,
                                                     log: log, prompt: prompt)
             try checkCurrent(expected)
@@ -106,12 +111,14 @@ public actor FujiWifiCamera: PhotoSource {
             } else {
                 let c = PTPCardSource(transport: guarded, layout: .fujiWifi, route: .wifi, handles: g.handles, log: log)
                 await c.setPhotoSize(pendingPhotoSize ?? config.photoSize)
+                try checkCurrent(expected)
                 card = c
             }
             try checkCurrent(expected)
             gallery = g
             return g
         } catch {
+            guard expected == generation else { throw CancellationError() }
             gallery = nil
             await transport.close()
             throw error
@@ -182,12 +189,15 @@ public actor FujiWifiCamera: PhotoSource {
                 attempt += 1
                 log("lost the camera during \(what) (\(e)); reconnecting, attempt \(attempt) of \(config.reconnectPauses.count)")
                 await transport.close()
+                try checkCurrent(expected)
                 gallery = nil
                 if let rejoin {
                     log(await rejoin() ? "on the camera's network" : "not on the camera's network, and re-joining didn't work")
                     try checkCurrent(expected)
                 }
                 if pause > .zero { try await Task.sleep(for: pause) }
+                // A close during backoff must not start a new generation's session.
+                try checkCurrent(expected)
                 do {
                     _ = try await connect()
                     try checkCurrent(expected)

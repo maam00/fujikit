@@ -262,6 +262,18 @@ struct SourceIntegrityTests {
         }
         #expect(PhotoLibrarySource.looksFujifilm("DSCF1234.JPG"))
     }
+
+    @Test("An explicit Photos model filter also applies to RAF files")
+    func photoModelFilter() throws {
+        let jpeg = SyntheticJPEG.make(model: "X-T4", dateTimeOriginal: "2026:10:09 12:34:56")
+        let exif = try #require(ExifReader.read(SyntheticJPEG.raf(embedding: jpeg, model: "X-T4")))
+        let name = "DSCF1234.RAF"
+        #expect(PhotoLibrarySource.matches(name, exif: exif, model: "FUJIFILM XT4"))
+        #expect(!PhotoLibrarySource.matches(name, exif: exif, model: "X100VI"))
+        #expect(!PhotoLibrarySource.matches(name, exif: nil, model: "X-T4"))
+        #expect(PhotoLibrarySource.matches(name, exif: nil, model: nil))
+        #expect(!PhotoLibrarySource.matches("DSCF1234.JPG", exif: nil, model: nil))
+    }
     #endif
 }
 

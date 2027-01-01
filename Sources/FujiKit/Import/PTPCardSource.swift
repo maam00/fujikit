@@ -154,6 +154,7 @@ public actor PTPCardSource: PhotoSource {
                     break
                 }
             } else {
+                olderRun = 0
                 undatedRun += 1
                 if undatedRun >= Self.undatedRunStop {
                     log("stopped listing at \(item.name): \(Self.undatedRunStop) in a row without a readable date. "

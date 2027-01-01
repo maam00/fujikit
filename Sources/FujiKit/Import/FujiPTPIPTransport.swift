@@ -84,7 +84,7 @@ public enum FujiPTPIP {
         guard Int(LE.u32(b, 0)) == b.count else { return .unexpected(type: type) }
         switch type {
         case 2:
-            guard b.count == initAckLength, p.subdata(in: 12..<28) == cameraGUID else {
+            guard b.count == initAckLength, b[12..<28].elementsEqual(cameraGUID) else {
                 return .unexpected(type: type)
             }
             var units: [UInt16] = []

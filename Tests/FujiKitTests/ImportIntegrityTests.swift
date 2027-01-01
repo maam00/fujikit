@@ -43,7 +43,44 @@ struct ImportIntegrityTests {
         let existing = link.appendingPathComponent("existing")
         #expect(throws: ImportError.self) { try ImportDirectory.pin(existing) }
         #expect(throws: ImportError.self) { try ImportDirectory.pin(existing.appendingPathComponent("new"), create: true) }
+        #expect(throws: CameraError.self) { _ = try DevelopBatch.Output(existing.appendingPathComponent("dev"), creating: true) }
         #expect(!fm.fileExists(atPath: target.appendingPathComponent("existing/new").path))
+        #expect(!fm.fileExists(atPath: target.appendingPathComponent("existing/dev").path))
+    }
+
+    @Test("DevelopBatch output succeeds through a search-only ancestor directory")
+    func developOutputThroughSearchOnlyAncestor() throws {
+        let root = try TempDir.make("develop-search-only")
+        let fm = FileManager.default
+        defer {
+            try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+            try? fm.removeItem(at: root)
+        }
+        let documents = root.appendingPathComponent("Documents", isDirectory: true)
+        try fm.createDirectory(at: documents, withIntermediateDirectories: false)
+        try fm.setAttributes([.posixPermissions: 0o100], ofItemAtPath: root.path)
+        let devOut = documents.appendingPathComponent("Developed/Sub", isDirectory: true)
+        #expect(try DevelopBatch.Output(devOut, creating: false) == nil)
+        let output = try #require(try DevelopBatch.Output(devOut, creating: true))
+        try output.verify()
+    }
+
+    @Test("Percent-encoded separators, combining-slash bytes, and non-local file URLs are rejected")
+    func encodedAndByteLevelPathSeparatorsRejected() throws {
+        let root = try TempDir.make("separators")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let combiningSlash = "bad/\u{0301}name"
+        #expect(throws: ImportError.self) { try ImportDirectory.checkName(combiningSlash) }
+        #expect(throws: ImportError.self) { try ImportPath.check(combiningSlash) }
+        if let encodedSlash = URL(string: "file://\(root.path)/foo%2Fbar") {
+            #expect(throws: ImportError.self) { try ImportDirectory.components(encodedSlash) }
+        }
+        if let encodedNul = URL(string: "file://\(root.path)/foo%00bar") {
+            #expect(throws: ImportError.self) { try ImportDirectory.components(encodedNul) }
+        }
+        if let remoteHost = URL(string: "file://example.com/tmp/photos") {
+            #expect(throws: ImportError.self) { try ImportDirectory.components(remoteHost) }
+        }
     }
 
     @Test func dryRunDoesNotAdoptFilesOrRewriteManifests() async throws {

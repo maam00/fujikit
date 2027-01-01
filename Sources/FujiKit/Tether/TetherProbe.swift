@@ -31,8 +31,8 @@ public enum TetherProbe {
     /// Opens and closes its own session. Pass a dedicated, idle transport.
     public static func inspect(transport: any PTPTransport, timeout: Duration = .seconds(15)) async throws -> Report {
         try Task.checkCancellation()
-        try await transport.open(timeout: timeout)
         do {
+            try await transport.open(timeout: timeout)
             let result = try await read(transport, timeout: timeout)
             await transport.close()
             return result
