@@ -31,6 +31,7 @@ public final class ImageCaptureFileSource: PhotoSource {
     private var proxy: FileSourceProxy?
     private var deviceProxy: FileSourceProxy?
     private let devices = USBDeviceLifecycle<ICCameraDevice>()
+    var importGeneration: UInt64 { devices.generation }
     private var opening = false
     private var closing = false
     private var closeRequired = false

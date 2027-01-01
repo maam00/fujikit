@@ -236,11 +236,18 @@ public actor ImportLibrary {
 
     /// The camera's preview, as `<day>/.thumbs/<name>.jpg`.
     public func saveThumbnail(_ data: Data, for item: ImportItem, day: String) throws -> URL {
+        try saveThumbnail(data, for: item, day: day, byContent: false)
+    }
+
+    func saveThumbnail(_ data: Data, for item: ImportItem, day: String, byContent: Bool) throws -> URL {
         try ImportPath.check(item.name)
         try ImportPath.check(day)
         let dir = folder(for: day).appendingPathComponent(".thumbs", isDirectory: true)
         let directory = try ImportDirectory.pin(dir, create: true)
-        let url = dir.appendingPathComponent(item.name + ".jpg")
+        // A gallery can contain multiple objects named DSCF0001.JPG on the same day.
+        // Give cached previews stable URLs that survive the next thumbnail event.
+        let key = byContent ? Data(SHA256.hash(data: data)).hexString : item.name
+        let url = dir.appendingPathComponent(key + ".jpg")
         try directory.replace(url.lastPathComponent, with: data)
         return url
     }

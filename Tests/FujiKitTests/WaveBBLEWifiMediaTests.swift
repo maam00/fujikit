@@ -422,6 +422,14 @@ struct WaveBWifiTests {
         try #require(items.count == 2 && items.allSatisfy { $0.size == nil })
         items[1].name = "STALE.JPG"
         let result = try await PhotoImporter.importItems(items, from: camera, into: ImportLibrary(root: root))
+        #expect(result.failedItems == [items[1]])
+        let reads = fake.record.partials.count
+        let retry = try await PhotoImporter.retryFailed(result, from: camera, into: ImportLibrary(root: root))
+        #expect(retry.failedItems == [items[1]] && retry.saved.isEmpty)
+        #expect(fake.record.partials.count == reads)
+        let preview = try await PhotoImporter.importItems([items[1]], from: camera, into: ImportLibrary(root: root),
+                                                         options: .init(dryRun: true))
+        #expect(preview.failedItems.isEmpty && preview.failures.count == 1)
         await camera.close()
         #expect(!result.interrupted && result.saved.map(\.file) == [items[0].name])
         #expect(result.failures.map(\.name) == ["STALE.JPG"])

@@ -77,6 +77,7 @@ public actor FujiWifiCamera: PhotoSource {
     private let guarded: ReadOnlyPTP
     private var card: PTPCardSource?
     private var generation: UInt64 = 0
+    private(set) var importGeneration: UInt64 = 0
     public private(set) var gallery: Gallery?
 
     /// - Parameters:
@@ -126,6 +127,7 @@ public actor FujiWifiCamera: PhotoSource {
                 card = c
             }
             try checkCurrent(expected)
+            importGeneration &+= 1
             gallery = g
             return g
         } catch {
@@ -173,10 +175,12 @@ public actor FujiWifiCamera: PhotoSource {
     public func probeCatalog(_ cached: CardCatalogFingerprint) async throws -> CardCatalogMatch {
         let refresh = gallery != nil
         try await connect()
-        return try await withReconnect("checking the card catalog") { card in
+        let match = try await withReconnect("checking the card catalog") { card in
             let handles = try await self.catalogHandles(refresh: refresh)
             return try await card.probeCatalog(cached, handles: handles)
         }
+        if match == .changed { importGeneration &+= 1 }
+        return match
     }
 
     private func catalogHandles(refresh: Bool) async throws -> [UInt32] {
@@ -185,6 +189,7 @@ public actor FujiWifiCamera: PhotoSource {
         let expected = generation
         let latest = try await FujiWifiHandshake.handleList(guarded, knownCount: nil, log: log)
         try checkCurrent(expected)
+        if latest.handles != gallery.handles { importGeneration &+= 1 }
         self.gallery?.handles = latest.handles
         if latest.objectCount != nil || gallery.handles.count != latest.handles.count {
             self.gallery?.objectCount = latest.objectCount
@@ -213,6 +218,7 @@ public actor FujiWifiCamera: PhotoSource {
 
     public func close() async {
         generation &+= 1
+        importGeneration &+= 1
         gallery = nil
         await card?.close()
         card = nil

@@ -211,6 +211,8 @@ public struct ImportOptions: Sendable {
     public var since: String?
     /// Fetch the camera's small preview for each new photo first (fast look before the full files).
     public var thumbnails: Bool
+    /// JPEGs already fetched while browsing this source. Missing entries use the ordinary thumbnail path.
+    public var cachedThumbnails: ImportThumbnailCache?
     /// Stop after the thumbnails.
     public var thumbsOnly: Bool
     public var includeRAW: Bool
@@ -312,6 +314,15 @@ public struct ImportSummary: Sendable {
     public var saved: [ImportManifest.Entry] = []
     public var thumbnails = 0
     public var failures: [(name: String, reason: String)] = []
+    /// Full downloads that failed, once per item, in attempt order. Does not include
+    /// failed previews, cancellations, unattempted files or items that also succeeded.
+    public internal(set) var failedItems: [ImportItem] = []
+    var retrySession: ImportSession?
+    var retryRequiresOriginal = false
+    mutating func recordFailure(_ item: ImportItem, reason: String) {
+        failures.append((item.name, reason))
+        if !failedItems.contains(item) { failedItems.append(item) }
+    }
     public var bytes = 0
     public var seconds = 0.0
     /// Day folders touched.

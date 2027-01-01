@@ -33,6 +33,54 @@ extension FujiWifiCamera: SizeSelectableSource {
 }
 extension PTPCardSource: SizeSelectableSource {}
 
+// Object handles can be reused after reconnecting, even on the same source object.
+private protocol CameraCatalog: PhotoSource {
+    var importGeneration: UInt64 { get async }
+}
+extension PTPCardSource: CameraCatalog {}
+extension FujiWifiCamera: CameraCatalog {}
+#if canImport(ImageCaptureCore)
+extension ImageCaptureFileSource: CameraCatalog {}
+#endif
+
+struct ImportSession: Sendable {
+    private weak var source: (any PhotoSource)?
+    private let route: ImportRoute
+    private let generation: UInt64?
+    private let size: PhotoSize?
+
+    init(_ source: any PhotoSource) async {
+        self.source = source
+        route = source.route
+        generation = await (source as? any CameraCatalog)?.importGeneration
+        size = await (source as? any SizeSelectableSource)?.photoSize
+    }
+
+    func matches(_ other: any PhotoSource) async -> Bool {
+        guard source === other, route == other.route else { return false }
+        let current = await ImportSession(other)
+        return current.generation == generation && current.size == size
+    }
+}
+
+/// A snapshot of the caller's JPEG previews for a single open gallery.
+/// Build it from the exact items returned by the listing, before importing them.
+public struct ImportThumbnailCache: Sendable {
+    private let session: ImportSession
+    private let thumbnails: [ImportItem: Data]
+
+    public init(for source: any PhotoSource, thumbnails: [ImportItem: Data]) async {
+        self.session = await ImportSession(source)
+        self.thumbnails = thumbnails
+    }
+
+    fileprivate func jpeg(for item: ImportItem, from source: any PhotoSource) async -> Data? {
+        guard let data = thumbnails[item], data.starts(with: [0xFF, 0xD8]),
+              data.suffix(2).elementsEqual([0xFF, 0xD9]), await session.matches(source) else { return nil }
+        return data
+    }
+}
+
 public enum PhotoImporter {
     private static func validate(_ options: ImportOptions) throws {
         guard !(options.requireOriginal && options.thumbsOnly) else {
@@ -129,20 +177,47 @@ public enum PhotoImporter {
         )
     }
 
+    /// Retry only failed full files on the same open source. Preserves the original
+    /// size policy. No new listing, thumbnail requests, automatic loop or session close.
+    public static func retryFailed(
+        _ previous: ImportSummary, from source: any PhotoSource, into library: ImportLibrary,
+        events: @escaping @Sendable (ImportEvent) -> Void = { _ in }
+    ) async throws -> ImportSummary {
+        try Task.checkCancellation()
+        let items = previous.failedItems
+        var options = ImportOptions(thumbnails: false)
+        options.requireOriginal = previous.retryRequiresOriginal
+        return try await importSelected(
+            items, listedTotal: items.count, tooOld: 0, undated: 0, otherKinds: 0, started: .now,
+            from: source, into: library, options: options, retrySession: previous.retrySession, events: events
+        )
+    }
+
     private static func importSelected(
         _ inRange: [ImportItem], listedTotal: Int, tooOld: Int, undated: Int, otherKinds: Int,
         started: ContinuousClock.Instant, from source: any PhotoSource, into library: ImportLibrary,
-        options: ImportOptions, events: @escaping @Sendable (ImportEvent) -> Void
+        options: ImportOptions, retrySession: ImportSession? = nil, events: @escaping @Sendable (ImportEvent) -> Void
     ) async throws -> ImportSummary {
         let route = source.route
+        let session: ImportSession
+        let retrying = retrySession != nil
+        if let retrySession, !inRange.isEmpty {
+            guard await retrySession.matches(source) else {
+                throw ImportError.invalid("The source, camera session or transfer size changed. Refresh the listing and select files again.")
+            }
+            session = retrySession
+        } else {
+            session = await ImportSession(source)
+        }
         let camera = source as? any SizeSelectableSource
         // A client can wrap a Wi-Fi gallery in its own PhotoSource. In that case
         // only the downloaded bytes can disambiguate a missing size.
         let deferredSizes = (await camera?.fastBrowse ?? (route == .wifi)) && !options.thumbsOnly
-        var todo: [(item: ImportItem, day: String, fileName: String)] = []
+        var todo: [(item: ImportItem, day: String, fileName: String, listed: ImportItem)] = []
         var selectionFailures: [(ImportItem, String)] = []
         var already = 0
-        for var item in inRange {
+        for listed in inRange {
+            var item = listed
             try ImportPath.check(item.name)
             let day = item.dayKey
             if deferredSizes, item.size == nil, let camera {
@@ -162,13 +237,13 @@ public enum PhotoImporter {
                 }
                 try Task.checkCancellation()
             }
-            if options.reimport || (deferredSizes && item.size == nil) {
-                todo.append((item, day, item.name))
+            if retrying || options.reimport || (deferredSizes && item.size == nil) {
+                todo.append((item, day, item.name, listed))
                 continue
             }
             switch try await library.status(of: item, day: day, route: route, recordAdoption: !options.dryRun,
                                             requireOriginal: options.requireOriginal) {
-            case .new(let fileName): todo.append((item, day, fileName))
+            case .new(let fileName): todo.append((item, day, fileName, listed))
             case .already: already += 1
             case .adopted:
                 already += 1
@@ -181,8 +256,11 @@ public enum PhotoImporter {
                                      tooOld: tooOld, undated: undated, otherKinds: otherKinds)
         events(.planned(plan))
         var summary = ImportSummary(route: route, plan: plan)
+        summary.retrySession = session
+        summary.retryRequiresOriginal = options.requireOriginal
         for (item, reason) in selectionFailures {
-            summary.failures.append((item.name, reason))
+            if options.dryRun { summary.failures.append((item.name, reason)) }
+            else { summary.recordFailure(item, reason: reason) }
             events(.failed(item, reason))
         }
         var folders = Set<URL>()
@@ -200,8 +278,16 @@ public enum PhotoImporter {
                     break
                 }
                 do {
-                    guard let data = try await source.thumbnail(for: entry.item), !data.isEmpty else { continue }
-                    let url = try await library.saveThumbnail(data, for: entry.item, day: entry.day)
+                    let data: Data
+                    if let cached = await options.cachedThumbnails?.jpeg(for: entry.listed, from: source) {
+                        data = cached
+                    } else {
+                        guard let fetched = try await source.thumbnail(for: entry.item), !fetched.isEmpty else { continue }
+                        data = fetched
+                    }
+                    try Task.checkCancellation()
+                    let url = try await library.saveThumbnail(data, for: entry.item, day: entry.day,
+                                                              byContent: options.cachedThumbnails != nil)
                     summary.thumbnails += 1
                     folders.insert(library.folder(for: entry.day))
                     events(.thumbnail(entry.item, url))
@@ -225,6 +311,7 @@ public enum PhotoImporter {
         }
 
         // 2. Full files, newest first: a run cut short has already brought the photos just taken.
+        var completed = Set<ImportItem>()
         for (index, entry) in todo.enumerated() {
             if Task.isCancelled {
                 summary.interrupted = true
@@ -235,6 +322,9 @@ public enum PhotoImporter {
             events(.downloading(item, index: index + 1, of: todo.count))
             let t0 = ContinuousClock.now
             do {
+                if retrying, !(await session.matches(source)) {
+                    throw ImportError.link("Session changed before retry. Refresh the listing.")
+                }
                 if options.requireOriginal, (item.size ?? 0) <= 0 {
                     throw ImportError.incomplete("\(item.name): original size unknown. Use a source that reports the original byte count.")
                 }
@@ -250,6 +340,9 @@ public enum PhotoImporter {
                     got, total in events(.progress(item, bytes: got, total: total))
                 }
                 try Task.checkCancellation()
+                if retrying, !(await session.matches(source)) {
+                    throw ImportError.link("Session changed during retry. The download remains in .incoming. Refresh the listing.")
+                }
                 let staging = try ImportDirectory.pin(staged.deletingLastPathComponent())
                 let leaf = staged.lastPathComponent
                 guard bytes > 0, let file = try staging.info(leaf),
@@ -277,11 +370,10 @@ public enum PhotoImporter {
                 let captured = exif?.captured ?? item.captured
                 var day = entry.day
                 var fileName = entry.fileName
-                // The strict lookup also considers the capture second. A listing
-                // rounded to minutes must not produce a fresh duplicate on every run.
-                // If the size is still unknown, compare both local files after downloading.
-                // Never suppress an original based only on its name and timestamp.
-                let compareDownload = deferredSizes && item.size == nil && !options.reimport
+                // Compare bytes for unknown sizes and retries. A different handle may
+                // have succeeded with the same name, size and timestamp. Strict lookups
+                // also recheck the capture second if the listing rounded it.
+                let compareDownload = retrying || (deferredSizes && item.size == nil && !options.reimport)
                 let actualDay = captured?.dayKey ?? day
                 if compareDownload || actualDay != day || (options.requireOriginal && captured != item.captured) {
                     day = actualDay
@@ -297,6 +389,7 @@ public enum PhotoImporter {
                         fileName = n
                     } else {
                         unlinkat(staging.fd, leaf, 0)
+                        completed.insert(item)
                         events(.skipped(item, "already imported under \(day)"))
                         continue
                     }
@@ -307,6 +400,7 @@ public enum PhotoImporter {
                 let (url, record) = try await library.commit(staged: staged, item: stamped, fileName: fileName, day: day,
                                                              captured: captured, route: route, camera: stamped.camera)
                 folders.insert(library.folder(for: day))
+                completed.insert(item)
                 summary.saved.append(record)
                 summary.bytes += bytes
                 events(.saved(item, url, bytes: bytes, seconds: seconds(since: t0)))
@@ -316,15 +410,16 @@ public enum PhotoImporter {
                 break
             } catch let e as ImportError where e.isLinkFailure {
                 events(.failed(item, e.description))
-                summary.failures.append((item.name, e.description))
+                summary.recordFailure(item, reason: e.description)
                 summary.interrupted = true
                 summary.interruption = e.description
                 break
             } catch {
                 events(.failed(item, "\(error)"))
-                summary.failures.append((item.name, "\(error)"))
+                summary.recordFailure(item, reason: "\(error)")
             }
         }
+        summary.failedItems.removeAll { completed.contains($0) }
         summary.folders = folders.sorted { $0.path < $1.path }
         summary.seconds = seconds(since: started)
         return summary

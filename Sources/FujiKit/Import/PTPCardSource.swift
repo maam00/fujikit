@@ -65,6 +65,7 @@ public actor PTPCardSource: PhotoSource {
     // PTP handles are only unique within a source. Keep this ID across
     // reconnects of this card, never infer a physical identity from a filename.
     private let sourceID = UUID().uuidString
+    private(set) var importGeneration: UInt64 = 0
     // Several partials may predate a reconnect. Finishing one cannot vouch for the others.
     private var reconnectedSinceDownload = false
     private var downloading = false
@@ -93,6 +94,7 @@ public actor PTPCardSource: PhotoSource {
 
     /// Replace the handle list (after a Wi-Fi reconnect re-reads D621).
     public func setHandles(_ h: [UInt32]) {
+        importGeneration &+= 1
         handles = Array(Set(h)).sorted()
         described.removeAll()
         previousDescriptionDenied = false
@@ -106,6 +108,7 @@ public actor PTPCardSource: PhotoSource {
 
     /// After a reconnect the camera forgets D226/D227: put them back before the next command.
     public func sessionReopened() {
+        importGeneration &+= 1
         reconnectedSinceDownload = true
         appliedPhotoSize = nil
         realSizeApplied = false
@@ -406,6 +409,7 @@ public actor PTPCardSource: PhotoSource {
     }
 
     public func close() async {
+        importGeneration &+= 1
         if layout == .fujiWifi && appliedPhotoSize != nil {
             _ = try? await setProp(FujiWifiProp.forceCompression, u16: 0)
             if realSizeApplied { _ = try? await setProp(FujiWifiProp.realSizeInfo, u16: 0) }
