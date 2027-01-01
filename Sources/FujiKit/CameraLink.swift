@@ -335,7 +335,9 @@ public actor CameraLink: CameraLinking {
         for slot in backup.slots { try slot.requireLosslessRestore(for: info.model) }
         let fresh = try await snapshot(backup.slots.map(\.slot))
         try backup.requireSameCamera(as: fresh)
-        for slot in fresh.slots { try slot.requireLosslessRestore(for: info.model) }
+        for (current, target) in zip(fresh.slots, backup.slots) {
+            try current.requireUndoForRestore(of: target, model: info.model)
+        }
         lastBackup = fresh
         try onBackup(fresh)
         let reports = try await camera.restore(backup.slots, checking: fresh.slots)

@@ -106,6 +106,24 @@ struct CameraLinkTests {
         #expect(await wire.slots == before)
     }
 
+    @Test("A checked restore needs an undo even for a saved hidden temperature")
+    func hiddenRestorePreflight() async throws {
+        let wire = FaultInjectingPTPTransport()
+        let link = CameraLink(transport: wire, timing: .immediate)
+        let reader = FujiCamera(transport: wire, timing: .immediate)
+        try await reader.connect()
+        var target = try await reader.backup()
+        target.slots = Array(target.slots.prefix(2))
+        target.slots[0].name = "New"
+        target.slots[1].props.append(.init(id: Int(FujiProp.colorTemperature), hex: PTPPack.u16(5800).hexString))
+        let before = await wire.slots
+        await #expect(throws: CameraError.invalid("C2 lacks a backup of Kelvin (0xd19c). Nothing was written.")) {
+            try await link.restore(target) { _ in Issue.record("Cannot back up hidden Kelvin") }
+        }
+        #expect(await wire.writes.allSatisfy { $0.propID == FujiProp.slot })
+        #expect(await wire.slots == before)
+    }
+
     @Test("Each state stream starts with the current state")
     func streamStartsWithCurrent() async throws {
         let link = CameraLink(transport: FakePTPCamera(), timing: .immediate)

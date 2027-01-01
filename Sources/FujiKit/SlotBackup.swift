@@ -83,6 +83,21 @@ public struct SlotSnapshot: Codable, Equatable, Hashable, Sendable {
         try requireLosslessRestore(for: model, covering: nil)
     }
 
+    /// A checked restore can also write saved values hidden by the destination look.
+    /// Read-only properties such as image quality are verified but never sent.
+    package func requireUndoForRestore(of target: SlotSnapshot, model: String) throws {
+        guard target.slot == slot else { throw CameraError.invalid("Mismatched safety backup.") }
+        let raw = target.rawProps
+        var writes = SlotEncoder.writes(for: target.values, base: raw, model: model)
+        var hidden = FujiProp.monoTint
+        hidden.insert(FujiProp.colorTemperature)
+        if target.values.isMonochrome { hidden.formUnion(FujiProp.colorOnly) }
+        for p in raw where hidden.contains(p.id) && !writes.contains(where: { $0.propID == p.id }) {
+            writes.append(PropWrite(propID: p.id, bytes: p.bytes))
+        }
+        try requireLosslessRestore(for: model, covering: writes)
+    }
+
     package func requireLosslessRestore(for model: String, covering writes: [PropWrite]?) throws {
         guard isComplete(for: model) else {
             throw CameraError.invalid("C\(slot) could not be fully backed up. Nothing was written.")

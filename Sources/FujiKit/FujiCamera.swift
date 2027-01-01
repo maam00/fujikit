@@ -619,16 +619,16 @@ public actor FujiCamera {
         try claimCursor(owner)
         defer { cursorBusy = false }
         try SlotBackup.validateTargets(slots.map(\.slot), protected: [])
+        for slot in slots { try slot.requireLosslessRestore(for: model) }
         if let fresh {
             try SlotBackup.validateTargets(fresh.map(\.slot), protected: [])
             for target in slots {
                 guard let current = fresh.first(where: { $0.slot == target.slot }) else {
                     throw CameraError.invalid("Incomplete safety backup.")
                 }
-                try current.requireLosslessRestore(for: model)
+                try current.requireUndoForRestore(of: target, model: model)
             }
         }
-        for slot in slots { try slot.requireLosslessRestore(for: model) }
         var reports: [WriteReport] = []
         for s in slots {
             let props = s.rawProps
