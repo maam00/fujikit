@@ -10,15 +10,21 @@
 
 | Destination | What you get | Start |
 | --- | --- | --- |
-| **1. Swift 6 SDK (`FujiKit`)** | Zero-dependency Swift package for macOS 15+ and iOS 18+ (`ImageCaptureCore`, `CoreBluetooth`, `Network`, `Foundation`). USB custom slots, photo import, in-camera RAW conversion, BLE wake/backup, and `.dat` inspection. **Note:** macOS USB hardware verification in [`records/verified/`](records/verified/) does **not** automatically verify iOS hardware (see [platform scope](docs/COMPATIBILITY.md#platform--transport-verification-scope)). | [Add `FujiKit`](#use-fujikit-in-your-swift-ios--macos-app) · [Swift starter](examples/SDKStarter) · [Shared USB session](docs/SHARED-SESSION.md) · [Upgrade to `v0.10.1`](docs/UPGRADING.md#from-0100-to-0101) |
+| **1. Swift 6 SDK (`FujiKit`)** | Zero-dependency Swift package for macOS 15+ and iOS 18+ (`ImageCaptureCore`, `CoreBluetooth`, `Network`, `Foundation`). USB custom slots, photo import, in-camera RAW conversion, BLE wake/backup, and `.dat` inspection. **Note:** macOS USB hardware verification in [`records/verified/`](records/verified/) does **not** automatically verify iOS hardware (see [platform scope](docs/COMPATIBILITY.md#platform--transport-verification-scope)). | [Add `FujiKit`](#use-fujikit-in-your-swift-ios--macos-app) · [Swift starter](examples/SDKStarter) · [Shared USB session](docs/SHARED-SESSION.md) · [Upgrade to `v0.11.0`](docs/UPGRADING.md#from-0101-to-0110) |
 | **2. macOS CLI (`fuji`)** | Apple Silicon binary via `brew install maam00/tap/fuji` (no Xcode required). Qualify firmware (`qualify-usb`), inspect/diff/backup/load slots (`backup`, `load`, `set`, `restore`), import photos (`import-usb`, `import-wifi`), develop RAFs (`rawconv`, `develop`), and connect agents via built-in stdio MCP (`fuji mcp`). | [Install & quickstart](#quickstart-macos-cli) · [Qualification guide](docs/QUALIFICATION-GUIDE.md) · [MCP & agent skill](#use-with-claude-code-codex-cursor-or-claude-desktop) |
 | **3. Protocol spec & conformance vectors** | Evidence-tagged wire specification for USB PTP, BLE, `FUJIFILMX-BACKUP`, and Wi-Fi PTP/IP, backed by verified hardware records and language-neutral conformance suites for Rust, TypeScript, Python, and other clients. | [`docs/FUJIFILM-PROTOCOL.md`](docs/FUJIFILM-PROTOCOL.md) · [`records/verified/`](records/verified/) · [`conformance/safety-contract.v1.json`](conformance/safety-contract.v1.json) · [`conformance/`](conformance/) |
+
+### Changes in 0.11.0
+
+Reuse thumbnails from the current gallery and [retry only the photos that failed](docs/IMPORT-RETRIES.md) without listing the card again. When editing a RAW file, [schedule camera renders](docs/RENDER-QUEUE.md) so the newest preview replaces older waiting previews while full exports stay in order.
+
+Both features are opt-in Swift APIs inspired by [Koma](https://github.com/danielzmeow/Koma) and [Cassini](https://github.com/charlesbeaumont/cassini). [Upgrade notes](docs/UPGRADING.md#from-0101-to-0110) · [Release details](RELEASE.md)
 
 ### Changes in 0.10.1
 
 Fast Wi-Fi imports now distinguish a smaller Photos copy from an original. Targeted slot edits preserve monochrome tint. Checked loads and restores stop before changing the first slot if any planned write lacks an undo value. This patch also fixes short RAW profiles and USB qualification report checks.
 
-[Experimental X-E5 dial editing](docs/SETTINGS-FILE-MAP.md#x-e5-still-photo-dial-on-firmware-112) works offline on firmware 1.12 backups with explicit opt-in. [Upgrade notes](docs/UPGRADING.md#from-0100-to-0101) · [Release details](RELEASE.md)
+[Experimental X-E5 dial editing](docs/SETTINGS-FILE-MAP.md#x-e5-still-photo-dial-on-firmware-112) works offline on firmware 1.12 backups with explicit opt-in. [Upgrade notes](docs/UPGRADING.md#from-0100-to-0101) · [Release details](https://github.com/maam00/fujikit/releases/tag/v0.10.1)
 
 ### Changes in 0.10.0
 
@@ -54,7 +60,7 @@ Add `FujiKit` via Swift Package Manager:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/maam00/fujikit.git", from: "0.9.1")
+    .package(url: "https://github.com/maam00/fujikit.git", from: "0.11.0")
 ]
 ```
 
@@ -101,8 +107,8 @@ For real hardware, `CameraLink.usb()` uses `ImageCaptureTransport` (`ImageCaptur
 | --- | --- |
 | Change and restore a simulated slot | [`examples/SDKStarter`](examples/SDKStarter) |
 | Share USB across slot editing, RAW conversion, and card-reader import | [`docs/SHARED-SESSION.md`](docs/SHARED-SESSION.md) |
-| Prioritize the newest RAW preview while keeping full exports in order (on `main` after 0.10.1) | [Render queue](docs/RENDER-QUEUE.md) |
-| Reuse gallery thumbnails and retry failed downloads (on `main` after 0.10.1) | [Selected imports](docs/IMPORT-RETRIES.md) |
+| Prioritize the newest RAW preview while keeping full exports in order | [Render queue](docs/RENDER-QUEUE.md) |
+| Reuse gallery thumbnails and retry failed downloads | [Selected imports](docs/IMPORT-RETRIES.md) |
 | Develop a folder of RAFs in Swift or the CLI | [`docs/BATCH-RAW.md`](docs/BATCH-RAW.md) · [`FujiRawConverter.swift`](Sources/FujiKit/RawConv/FujiRawConverter.swift) |
 | Recover a dropped Wi-Fi import without duplicates | [`examples/WirelessStarter`](examples/WirelessStarter) |
 | Rehearse tethering recovery & inspect USB capabilities | [`examples/TetherStarter`](examples/TetherStarter) · [`docs/TETHER.md`](docs/TETHER.md) · [`TetherProbe.swift`](Sources/FujiKit/Tether/TetherProbe.swift) |
@@ -277,7 +283,7 @@ Building a client in Rust, TypeScript, Python, or another language? Verify again
 - **USB qualification trace:** [`conformance/qualify-usb.trace.json`](conformance/qualify-usb.trace.json) (12 simulated scenarios)
 - **Executable safety contract:** [`conformance/safety-contract.v1.json`](conformance/safety-contract.v1.json) (USB slot writes, import allowlist, BLE GATT guard)
 - **Portable protocol fixtures:** [`conformance/ble-wake-v1/`](conformance/ble-wake-v1/) (BLE AP-wake state machine), [`conformance/x-t4-usb-v1/`](conformance/x-t4-usb-v1/) (X-T4 slot preflight), and [`conformance/raw-usb.v1.json`](conformance/raw-usb.v1.json) (USB RAW conversion sequence)
-- **Recipe interchange:** [Recipe Exchange v1](docs/RECIPE-EXCHANGE.md) ([vectors](conformance/recipe-v1/)) and [Recipe Archive v2](docs/RECIPE-ARCHIVE.md) ([adapters](conformance/recipe-archive-v2/), [client survival matrix](conformance/clients/), or download the standalone [RecipeStarter](https://github.com/maam00/fujikit/releases/download/v0.9.1/RecipeStarter.zip))
+- **Recipe interchange:** [Recipe Exchange v1](docs/RECIPE-EXCHANGE.md) ([vectors](conformance/recipe-v1/)) and [Recipe Archive v2](docs/RECIPE-ARCHIVE.md) ([adapters](conformance/recipe-archive-v2/), [client survival matrix](conformance/clients/), or download the standalone [RecipeStarter](https://github.com/maam00/fujikit/releases/download/v0.11.0/RecipeStarter.zip))
 - **Firmware lookup helpers:** [`records/usb-slots-v1.json`](records/usb-slots-v1.json), [Python lookup](examples/usb_catalog/), and [report preflight](examples/usb_catalog/preflight.py)
 
 ---

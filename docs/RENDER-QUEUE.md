@@ -1,5 +1,7 @@
 # Schedule RAW previews and exports
 
+Requires FujiKit 0.11.0 or later.
+
 Keep one `RenderQueue` and one [`SharedCameraSession`](SHARED-SESSION.md) per camera.
 Submit the whole operation to the queue, including the upload and save. This lets
 an editor skip obsolete slider positions while a conversion is running.

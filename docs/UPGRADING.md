@@ -1,8 +1,8 @@
 # Upgrading an existing FujiKit client
 
-## On main after 0.10.1
+## From 0.10.1 to 0.11.0
 
-These optional SDK features are available on `main` after the 0.10.1 tag. Existing clients keep their current scheduling and import behavior until they opt in.
+Set your Swift package minimum to `0.11.0` to use these APIs. Existing clients keep their current scheduling and import behavior until they opt in.
 
 - **Selected imports.** Pass an `ImportThumbnailCache` to reuse previews fetched for the current gallery. Use `PhotoImporter.retryFailed` with the latest summary to transfer just the failed files. [Import and retry example](IMPORT-RETRIES.md)
 - **RAW development.** Share a `RenderQueue` across operations on one camera. It replaces waiting previews when you move a slider again and keeps full exports in order. [Queue and cancellation example](RENDER-QUEUE.md)

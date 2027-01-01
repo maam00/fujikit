@@ -1,5 +1,7 @@
 # Reuse gallery previews and retry failed downloads
 
+Requires FujiKit 0.11.0 or later.
+
 If your app already fetched previews for a selection, pass those JPEGs to the importer. Keep the source open while the user reviews the results.
 
 ```swift
