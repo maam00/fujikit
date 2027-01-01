@@ -2,6 +2,7 @@
 import io
 import os
 from pathlib import Path
+import plistlib
 import stat
 import subprocess
 import sys
@@ -23,6 +24,25 @@ class ReleaseChecks(unittest.TestCase):
         result = subprocess.run(["scripts/verify-release-paths.sh", archive], cwd=ROOT, capture_output=True)
         self.assertEqual(result.returncode, 0 if accepted else 1, result.stderr)
         self.assertNotIn(b"private-fixture", result.stderr)
+
+    def test_darkroom_only_for_matching_app_tag(self):
+        plist = self.work / "Apps/Darkroom/Info.plist"
+        plist.parent.mkdir(parents=True)
+
+        def output(tag):
+            return subprocess.check_output(
+                [sys.executable, ROOT / "scripts/darkroom-release.py"], cwd=self.work,
+                env=dict(os.environ, GITHUB_REF_NAME=tag), stderr=subprocess.PIPE, text=True,
+            ).strip()
+
+        self.assertEqual(output("v0.11.0"), "matches=false")
+        plist.write_bytes(b"invalid")
+        self.assertEqual(output("v0.11.0"), "matches=false")
+        for version in (None, "", "0.7.1", "0.11.0"):
+            plist.write_bytes(plistlib.dumps({} if version is None else {"CFBundleShortVersionString": version}))
+            self.assertEqual(output("v0.11.0"), "matches=true" if version == "0.11.0" else "matches=false")
+        for tag in ("0.11.0", "v0.11.0-rc1", "v0.11.01"):
+            self.assertEqual(output(tag), "matches=false")
 
     def test_make_handles_spaces_in_checkout_and_private_prefix(self):
         # Record the exact last linker argument without compiling Swift or

@@ -12,6 +12,8 @@ jobs:
   build-macos:
     name: Publish the Swift SDK and macOS CLI
     runs-on: macos-latest
+    outputs:
+      publish_darkroom: ${{ steps.darkroom_version.outputs.matches }}
     steps:
       - uses: actions/checkout@v7
 
@@ -42,6 +44,12 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+
+      # Use the tagged checkout before the Homebrew sync switches to main.
+      - name: Check whether the tag matches the bundled Darkroom version
+        id: darkroom_version
+        run: python3 scripts/darkroom-release.py >> "$GITHUB_OUTPUT"
+
       - name: Build and verify both standalone starter downloads
         run: |
           python3 scripts/package-builders.py HEAD dist
@@ -190,24 +198,14 @@ jobs:
   darkroom:
     name: Publish Darkroom for a matching app version
     needs: build-macos
+    if: needs.build-macos.outputs.publish_darkroom == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Check the app version at the tagged commit
-        id: version
-        run: |
-          version="$(plutil -extract CFBundleShortVersionString raw -o - Apps/Darkroom/Info.plist)"
-          if [[ "$GITHUB_REF_NAME" == "v$version" ]]; then
-            echo "matches=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Skipping Darkroom $version for SDK and CLI tag $GITHUB_REF_NAME."
-          fi
-
       - name: Test Darkroom with Swift Testing
-        if: steps.version.outputs.matches == 'true'
         timeout-minutes: 10
         env:
           NSUnbufferedIO: "YES"
@@ -215,7 +213,6 @@ jobs:
         run: swift test --package-path Apps/Darkroom --disable-xctest --no-parallel
 
       - name: Package and verify the Mac disk image and ZIP
-        if: steps.version.outputs.matches == 'true'
         timeout-minutes: 15
         # Public hosted builds use ad hoc preview signing. No Apple submission credentials.
         run: |
@@ -225,7 +222,6 @@ jobs:
           Apps/Darkroom/package-release.sh "$GITHUB_REF_NAME" dist
 
       - name: Attach the verified preview to the published release
-        if: steps.version.outputs.matches == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
