@@ -101,6 +101,8 @@ For real hardware, `CameraLink.usb()` uses `ImageCaptureTransport` (`ImageCaptur
 | --- | --- |
 | Change and restore a simulated slot | [`examples/SDKStarter`](examples/SDKStarter) |
 | Share USB across slot editing, RAW conversion, and card-reader import | [`docs/SHARED-SESSION.md`](docs/SHARED-SESSION.md) |
+| Prioritize the newest RAW preview while keeping full exports in order (on `main` after 0.10.1) | [Render queue](docs/RENDER-QUEUE.md) |
+| Reuse gallery thumbnails and retry failed downloads (on `main` after 0.10.1) | [Selected imports](docs/IMPORT-RETRIES.md) |
 | Develop a folder of RAFs in Swift or the CLI | [`docs/BATCH-RAW.md`](docs/BATCH-RAW.md) · [`FujiRawConverter.swift`](Sources/FujiKit/RawConv/FujiRawConverter.swift) |
 | Recover a dropped Wi-Fi import without duplicates | [`examples/WirelessStarter`](examples/WirelessStarter) |
 | Rehearse tethering recovery & inspect USB capabilities | [`examples/TetherStarter`](examples/TetherStarter) · [`docs/TETHER.md`](docs/TETHER.md) · [`TetherProbe.swift`](Sources/FujiKit/Tether/TetherProbe.swift) |

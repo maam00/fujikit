@@ -30,4 +30,4 @@ if !result.failedItems.isEmpty {
 - A different source, a changed camera session or a changed transfer size requires a fresh selection. For a custom `PhotoSource`, use a new instance for each card or session. A filename or handle alone cannot identify a card.
 - The caller owns the session. Call `await source.close()` when finished.
 
-This workflow was inspired by [Koma’s gallery and transfer service](https://github.com/danielzmeow/Koma/tree/9d3afea2d2de356726d9f362d359e00660f51eba). See [import options](IMPORT.md) for the underlying transfer routes.
+This workflow was inspired by [Koma’s gallery and transfer service](https://github.com/danielzmeow/Koma/blob/9d3afea2d2de356726d9f362d359e00660f51eba/Koma/Services/FujiKit/PhotoTransferService.swift#L1418-L1455). See [import options](IMPORT.md) for the underlying transfer routes.
